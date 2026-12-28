@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Arab tili 1-kitob</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo">ع</div>
+        <div>
+          <div class="app-title">Arab tili 1-kitob</div>
+          <div class="app-sub">Rasimli qo'llanma · 23 dars</div>
+        </div>
+      </div>
+      <button class="profile-chip" id="profileBtn" title="Profil">
+        <span id="profileName">...</span>
+        <span class="chip-badge" id="profileBadge">...</span>
+      </button>
+    </header>
+
+    <!-- Hero -->
+    <section class="hero" id="hero">
+      <div class="hero-text">
+        <h1>Arab tilini<br>rasimli darslar bilan</h1>
+        <p>Har darsda: qoida · misollar · mashq · 5 ta test. Kitobdagi sahifalar bilan birga.</p>
+        <div class="hero-stats">
+          <div class="stat"><b id="statLessons">23</b><span>dars</span></div>
+          <div class="stat"><b id="statQuizzes">115</b><span>test</span></div>
+          <div class="stat"><b id="statFree">3</b><span>bepul</span></div>
+        </div>
+      </div>
+      <div class="hero-art">اقرأ<br>باللغة<br>العربية</div>
+    </section>
+
+    <!-- Lessons -->
+    <main id="view"></main>
+
+    <!-- Paywall modal -->
+    <div class="modal-backdrop" id="paywall" hidden>
+      <div class="modal">
+        <button class="modal-x" id="paywallX">✕</button>
+        <div class="pay-emoji">🎓</div>
+        <h2>Premium obuna</h2>
+        <p class="pay-sub">Barcha <b>23 dars</b> va <b>115 test</b> bir muddatga ochiladi.</p>
+        <div class="pay-price"><span id="payPrice">49 000</span> so'm <span class="pay-days">/ <span id="payDays">30</span> kun</span></div>
+        <div class="pay-card">
+          <div class="pay-card-row"><span>💳 Karta</span><b id="payCard">—</b><button class="copy-btn" data-copy="payCard">nusxa</button></div>
+          <div class="pay-card-row"><span>👤 Sohibi</span><b id="payHolder">—</b></div>
+          <div class="pay-card-row"><span>🏦 Bank</span><b id="payBank">—</b></div>
+        </div>
+        <ol class="pay-steps">
+          <li>Karta raqamiga to'lov qiling (izohga Telegram ID yozing)</li>
+          <li>«Chek yubordim» tugmasini bosing — bot ochiladi</li>
+          <li>Botga chek (skrinshot) rasmini yuboring</li>
+          <li>Admin tasdiqlagach barcha darslar ochiladi ✅</li>
+        </ol>
+        <button class="btn btn-primary" id="btnSendReceipt">🧾 Chek yubordim</button>
+        <button class="btn btn-ghost demo-only" id="btnDemoActivate" hidden>🧪 Demo rejim: obunani faollashtirish</button>
+        <p class="pay-note">Savollar bo'lsa: botdagi admin bilan bog'laning.</p>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

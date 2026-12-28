@@ -1,0 +1,1313 @@
+{
+ "1": [
+  {
+   "q": "«Bu kitob» arabchada qanday yoziladi?",
+   "opts": [
+    "هَٰذَا كِتَابٌ",
+    "هَٰذِهِ كِتَابٌ",
+    "ذَٰلِكَ كِتَابٌ",
+    "هَٰذَا كِتَابَ"
+   ],
+   "a": 0,
+   "ex": "هَٰذَا — yaqindagi MUZAKKAR (erkak jins) narsaga ishora. كِتَابٌ muzakkar bo'lgani uchun هَٰذَا keladi."
+  },
+  {
+   "q": "Odam so'ralganda qaysi so'roq ishlatiladi?",
+   "opts": [
+    "مَا هَٰذَا؟",
+    "مَنْ هَٰذَا؟",
+    "كَمْ هَٰذَا؟",
+    "أَيْنَ هَٰذَا؟"
+   ],
+   "a": 1,
+   "ex": "Jonsiz narsaga مَا, odamga مَنْ («kim?») so'roq'i beriladi: مَنْ هَٰذَا؟ — Bu kim?"
+  },
+  {
+   "q": "هَٰذَا طَبِيبٌ. — gapning tarjimasi?",
+   "opts": [
+    "Bu hamshira.",
+    "Bu shifokor.",
+    "Bu o'qituvchi.",
+    "Bu talaba."
+   ],
+   "a": 1,
+   "ex": "طَبِيبٌ — shifokor. «Bu shifokor» degani."
+  },
+  {
+   "q": "«Bu uymi?» savolining to'g'ri arabcha shakli?",
+   "opts": [
+    "هَٰذَا بَيْتٌ؟",
+    "مَا بَيْتٌ؟",
+    "أَهَٰذَا بَيْتٌ؟",
+    "لَا هَٰذَا بَيْتٌ؟"
+   ],
+   "a": 2,
+   "ex": "Tasdiq savoli («-mi?») gap boshiga أَ qo'yiladi: أَهَٰذَا بَيْتٌ؟"
+  },
+  {
+   "q": "«Yo'q, bu do'kon» javobi qanday yoziladi?",
+   "opts": [
+    "نَعَمْ، هَٰذَا دُكَّانٌ",
+    "لَا، هَٰذَا دُكَّانٌ",
+    "لَا، هَٰذَا بَيْتٌ",
+    "نَعَمْ، هَٰذَا بَيْتٌ"
+   ],
+   "a": 1,
+   "ex": "Inkorda لَا (yo'q), tasdiqda نَعَمْ (ha) deyiladi. دُكَّانٌ — do'kon."
+  }
+ ],
+ "2": [
+  {
+   "q": "Uzoqdagi muzakkar narsaga qaysi olmosh bilan ishora qilinadi?",
+   "opts": [
+    "هَٰذَا",
+    "هَٰذِهِ",
+    "ذَٰلِكَ",
+    "تِلْكَ"
+   ],
+   "a": 2,
+   "ex": "ذَٰلِكَ — uzoqdagi muzakkar («u», «anavi»). تِلْكَ esa uzoqdagi muannasga ishlatiladi."
+  },
+  {
+   "q": "مَا ذَٰلِكَ؟ — savolning ma'nosi?",
+   "opts": [
+    "Bu nima?",
+    "Anavi kim?",
+    "Anavi nima?",
+    "Bu kim?"
+   ],
+   "a": 2,
+   "ex": "ذَٰلِكَ uzoqda — «anavi»; مَا — «nima». Demak: Anavi nima?"
+  },
+  {
+   "q": "«U yulduz» arabchada?",
+   "opts": [
+    "ذَٰلِكَ نَجْمٌ",
+    "هَٰذَا نَجْمٌ",
+    "ذَٰلِكَ قَمَرٌ",
+    "هَٰذَا شَمْسٌ"
+   ],
+   "a": 0,
+   "ex": "نَجْمٌ — yulduz. Uzoqdagi narsa: ذَٰلِكَ نَجْمٌ."
+  },
+  {
+   "q": "«Bu uy va anavi ofis» qanday yoziladi?",
+   "opts": [
+    "هَٰذَا بَيْتٌ وَذَٰلِكَ مَكْتَبٌ",
+    "هَٰذَا بَيْتٌ وَهَٰذَا مَكْتَبٌ",
+    "ذَٰلِكَ بَيْتٌ وَهَٰذَا مَكْتَبٌ",
+    "هَٰذَا بَيْتٌ ذَٰلِكَ مَكْتَبٌ"
+   ],
+   "a": 0,
+   "ex": "وَ («va») keyingi so'zga qo'shib yoziladi: وَذَٰلِكَ. يaqinga هَٰذَا, uzoqqa ذَٰلِكَ."
+  },
+  {
+   "q": "مَنْ ذَٰلِكَ؟ ذَٰلِكَ مُدَرِّسٌ. — tarjimasi?",
+   "opts": [
+    "Bu kim? Bu shifokor.",
+    "Anavi kim? U o'qituvchi.",
+    "Anavi nima? U o'qituvchi.",
+    "Bu kim? Bu talaba."
+   ],
+   "a": 1,
+   "ex": "مُدَرِّسٌ — o'qituvchi; ذَٰلِكَ bilan uzoqqa ishora: «Anavi kim? U o'qituvchi»."
+  }
+ ],
+ "3": [
+  {
+   "q": "كِتَابٌ so'ziga الْـ artikl qo'shilsa nima bo'ladi?",
+   "opts": [
+    "الْكِتَابَ",
+    "الْكِتَابُ",
+    "الْكِتَابٍ",
+    "الْكِتَابٌ"
+   ],
+   "a": 1,
+   "ex": "الْـ qo'shilganda tanvin tushib, bitta damma qoladi: كِتَابٌ ← الْكِتَابُ."
+  },
+  {
+   "q": "Qaysi harf QAMARIY harf hisoblanadi?",
+   "opts": [
+    "شَ (sheen)",
+    "سَ (sin)",
+    "قَ (qof)",
+    "رَ (ro)"
+   ],
+   "a": 2,
+   "ex": "قَ — qamariy: لَ aniq o'qiladi (الْقَلَمُ — «al-qalamu»). شَ, سَ, رَ — shamsiy."
+  },
+  {
+   "q": "الشَّمْسُ da لَ nega o'qilmaydi?",
+   "opts": [
+    "شَ — qamariy harf",
+    "شَ — shamsiy harf, keyingi harf shadda oladi",
+    "لَ hech qachon o'qilmaydi",
+    "Gap boshida لَ tushadi"
+   ],
+   "a": 1,
+   "ex": "شَ — shamsiy harf: الْـ dagi لَ yutib ketadi, شَ shaddali o'qiladi: «ash-shamsu»."
+  },
+  {
+   "q": "الْقَلَمُ مَكْسُورٌ. — tarjimasi?",
+   "opts": [
+    "Qalam chiroyli.",
+    "Qalam singan.",
+    "Kitob singan.",
+    "Qalam yangi."
+   ],
+   "a": 1,
+   "ex": "مَكْسُورٌ — singan. الْقَلَمُ mubtado, مَكْسُورٌ xabar."
+  },
+  {
+   "q": "تَاجِرٌ so'zining aniq (الْـ bilan) shakli?",
+   "opts": [
+    "التَّاجِرُ",
+    "الْتَاجِرُ",
+    "التَّاجِرٌ",
+    "تَاجِرُ"
+   ],
+   "a": 0,
+   "ex": "تَ — shamsiy harf: لَ yutib, keyingi harf shaddali bo'ladi: التَّاجِرُ («at-tajiru»)."
+  }
+ ],
+ "4": [
+  {
+   "q": "فِي ko'makchisi qanday ma'no beradi?",
+   "opts": [
+    "ustida",
+    "ichida / -da",
+    "-dan",
+    "-ga"
+   ],
+   "a": 1,
+   "ex": "فِي — ichida/-da; عَلَى — ustida; مِنْ — -dan; إِلَى — -ga."
+  },
+  {
+   "q": "Ko'makchidan (حَرْفُ جَرِّ) keyin kelgan ot qanday harakat oladi?",
+   "opts": [
+    "damma",
+    "fatha",
+    "kasra (majrur)",
+    "sukun"
+   ],
+   "a": 2,
+   "ex": "Barcha ko'makchilardan keyin ot majrur bo'ladi — oxiri kasra: الْمَكْتَبِ، الْغُرْفَةِ."
+  },
+  {
+   "q": "الْكِتَابُ عَلَى الْمَكْتَبِ. — tarjimasi?",
+   "opts": [
+    "Kitob partaning ustida.",
+    "Kitob xonaning ichida.",
+    "Kitob stolning ostida.",
+    "Kitob maktabning oldida."
+   ],
+   "a": 0,
+   "ex": "عَلَى — ustida; الْمَكْتَبِ kasrali (majrur)."
+  },
+  {
+   "q": "«Talaba uydan maktabga bordi» — qaysi javod to'liq to'g'ri?",
+   "opts": [
+    "ذَهَبَ الطَّالِبُ الْبَيْتِ الْمَدْرَسَةِ",
+    "ذَهَبَ الطَّالِبُ مِنَ الْبَيْتِ إِلَى الْمَدْرَسَةِ",
+    "الطَّالِبُ ذَهَبَ مِنَ الْمَدْرَسَةِ إِلَى الْبَيْتِ",
+    "ذَهَبَتْ الطَّالِبُ مِنَ الْبَيْتِ إِلَى الْمَدْرَسَةِ"
+   ],
+   "a": 1,
+   "ex": "مِنَ الْبَيْتِ (uydan) + إِلَى الْمَدْرَسَةِ (maktabga). Ikkala ot ham kasrali, fe'l ذَهَبَ (muzakkar)."
+  },
+  {
+   "q": "Ayol ismlari tanvin olmaydi — قaysi javob to'g'ri?",
+   "opts": [
+    "سُعَادٌ",
+    "سُعَادُ",
+    "سُعَادٍ",
+    "سُعَادًا"
+   ],
+   "a": 1,
+   "ex": "Ayol ismlari (سُعَادُ، رَيْحَانَةُ) hech qachon tanvin olmaydi — bitta damma bilan o'qiladi."
+  }
+ ],
+ "5": [
+  {
+   "q": "Izofada (مُضَافٌ) 1-so'z nimalarni olmaydi?",
+   "opts": [
+    "Faqat tanvin",
+    "Faqat الْـ",
+    "الْـ ham, tanvin ham",
+    "Hech narsa olmaydi"
+   ],
+   "a": 2,
+   "ex": "Muzoaf na الْـ oladi na tanvin: كِتَابُ خَالِدٍ («Xolidning kitobi»)."
+  },
+  {
+   "q": "Izofada 2-so'z (مُضَافٌ إِلَيْهِ) qanday harakatlanadi?",
+   "opts": [
+    "Doim dammali",
+    "Doim kasrali",
+    "Doim fathali",
+    "Doim tanvinli"
+   ],
+   "a": 1,
+   "ex": "Muzoaf ilayh doim majrur — kasrali: خَالِدٍ، الْمَدْرَسَةِ."
+  },
+  {
+   "q": "كِتَابُ خَالِدٍ عَلَى الْمَكْتَبِ. — tarjimasi?",
+   "opts": [
+    "Kitob Xolidga tegishli emas.",
+    "Xolidning kitobi stol ustida.",
+    "Xolid kitobi stol ustida olib ketdi.",
+    "Kitob Xolidning uyida."
+   ],
+   "a": 1,
+   "ex": "كِتَابُ خَالِدٍ — «Xolidning kitobi» (izofa birikmasi)."
+  },
+  {
+   "q": "بَابُ الْمَدْرَسَةِ مَفْتُوحٌ. da الْمَدْرَسَةِ oxiri bitta kasra. Nega tanvinli emas?",
+   "opts": [
+    "Chunki الْـ bilan aniq bo'ldi (muzoaf ilayh)",
+    "Chunki muzakkar",
+    "Chunki fe'l oldidan keldi",
+    "Chunki savol gapida"
+   ],
+   "a": 0,
+   "ex": "Izofaning 2-so'zi aniq (الْـ) bo'lsa, oxiri bitta kasra bo'ladi: بَابُ الْمَدْرَسَةِ."
+  },
+  {
+   "q": "يَا سَمِيرُ da tanvin tushib damma qoldi. Bu qanday qoida?",
+   "opts": [
+    "Chaqirish yuklamasi (يَا) dan keyin tanvin tushadi",
+    "Izofa qoidasi",
+    "Ko'makchi qoidasi",
+    "Ikkilik son qoidasi"
+   ],
+   "a": 0,
+   "ex": "يَا («ey») nidosidan keyingi ot tanvinsiz, dammali bo'ladi: يَا سَمِيرُ."
+  }
+ ],
+ "6": [
+  {
+   "q": "هَٰذِهِ qaysi jinsga ishlatiladi?",
+   "opts": [
+    "Muzakkar (erkak)",
+    "Muannas (ayol)",
+    "Ko'plik",
+    "Ikkilik"
+   ],
+   "a": 1,
+   "ex": "هَٰذِهِ — yaqindagi muannas (ayol jinsi): ـَة bilan tugagan otlar, juft a'zolar (عَيْنٌ، يَدٌ)."
+  },
+  {
+   "q": "«Bu chiroyli mashina» arabchada?",
+   "opts": [
+    "هَٰذَا سَيَّارَةٌ جَمِيلَةٌ",
+    "هَٰذِهِ سَيَّارَةٌ جَمِيلَةٌ",
+    "هَٰذِهِ سَيَّارَةٌ جَمِيلٌ",
+    "تِلْكَ سَيَّارَةٌ جَمِيلَةٌ"
+   ],
+   "a": 1,
+   "ex": "سَيَّارَةٌ muannas → هَٰذِهِ; sifati ham muannas bo'ladi: جَمِيلَةٌ."
+  },
+  {
+   "q": "لِـ (lomu milki) otni qanday harakatga keltiradi?",
+   "opts": [
+    "Dammali",
+    "Kasrali",
+    "Fathali",
+    "Tanvinli"
+   ],
+   "a": 1,
+   "ex": "لِـ («...niki») otni majrur qiladi — kasra: لِخَالِدٍ («Xolidniki»)."
+  },
+  {
+   "q": "لِمَنْ هَٰذِهِ السَّاعَةُ؟ — savolning ma'nosi?",
+   "opts": [
+    "Bu soat qayerda?",
+    "Bu soat nechta?",
+    "Bu soat kimniki?",
+    "Bu soat qanday?"
+   ],
+   "a": 2,
+   "ex": "لِمَنْ — «kimniki?». Javob: هِيَ لِخَالِدٍ — «U Xolidniki»."
+  },
+  {
+   "q": "«Bu o'qituvchining o'g'li» — qaysi shakl to'g'ri?",
+   "opts": [
+    "هَٰذِهِ ابْنُ الْمُدَرِّسِ",
+    "هَٰذَا ابْنُ الْمُدَرِّسِ",
+    "هَٰذَا ابْنِ الْمُدَرِّسِ",
+    "هَٰذَا الْابْنُ مُدَرِّسٌ"
+   ],
+   "a": 1,
+   "ex": "ابْنٌ (o'g'il) — muzakkar → هَٰذَا; izofada ابْنُ (muzoaf), الْمُدَرِّسِ (muzoaf ilayh)."
+  }
+ ],
+ "7": [
+  {
+   "q": "Uzoqdagi muannas narsaga qaysi olmosh ishlatiladi?",
+   "opts": [
+    "ذَٰلِكَ",
+    "تِلْكَ",
+    "هَٰذِهِ",
+    "هُؤُلَاءِ"
+   ],
+   "a": 1,
+   "ex": "تِلْكَ — uzoqdagi muannas («anavi»). ذَٰلِكَ — uzoqdagi muzakkar."
+  },
+  {
+   "q": "تِلْكَ مُمَرِّضَةٌ. — tarjimasi?",
+   "opts": [
+    "Bu hamshira.",
+    "Anavi hamshira.",
+    "Anavi shifokor.",
+    "Bu o'qituvchi."
+   ],
+   "a": 1,
+   "ex": "تِلْكَ — anavi (uzoq, muannas); مُمَرِّضَةٌ — hamshira."
+  },
+  {
+   "q": "سُعَادَ (izofada) oxiri nega fatha, kasra emas?",
+   "opts": [
+    "Ayol ismlari izofada kasra o'rniga fatha oladi",
+    "Savol gapida fatha bo'ladi",
+    "Ikkilik son qo'shilgan",
+    "الْـ bilan aniq bo'lgan"
+   ],
+   "a": 0,
+   "ex": "سَاعَةُ سُعَادَ — «Suodning soati»: ayol ismi muzoaf ilayh bo'lsa fatha oladi."
+  },
+  {
+   "q": "هَٰذِهِ بَطَّةٌ وَتِلْكَ دَجَاجَةٌ. — tarjimasi?",
+   "opts": [
+    "Bu tovuq va anavi o'rdak.",
+    "Bu o'rdak va anavi tovuq.",
+    "Anavi o'rdak va bu tovuq.",
+    "Bu it va anavi mushuk."
+   ],
+   "a": 1,
+   "ex": "بَطَّةٌ — o'rdak (yaqin: هَٰذِهِ), دَجَاجَةٌ — tovuq (uzoq: تِلْكَ)."
+  },
+  {
+   "q": "Bo'sh joyni to'ldiring: ... طَالِبَةٌ. («Anavi talaba qiz.»)",
+   "opts": [
+    "ذَٰلِكَ",
+    "تِلْكَ",
+    "هَٰذَا",
+    "هَٰذِهِ"
+   ],
+   "a": 1,
+   "ex": "طَالِبَةٌ muannas va uzoqda → تِلْكَ طَالِبَةٌ."
+  }
+ ],
+ "8": [
+  {
+   "q": "هَٰذَا التَّاجِرُ غَنِيٌّ. da التَّاجِرُ qanday a'zo (badal)?",
+   "opts": [
+    "Izofaning 2-so'zi",
+    "«Bu savdogar» degan badal birikma",
+    "Xabar",
+    "Fe'l"
+   ],
+   "a": 1,
+   "ex": "هَٰذَا + الْ-lik ot = badal («bu savdogar»); keyin xabar keladi: غَنِيٌّ (boydir)."
+  },
+  {
+   "q": "أَمَامَ ko'makchisi qanday ma'no beradi?",
+   "opts": [
+    "orqasida",
+    "oldida",
+    "ichida",
+    "ustida"
+   ],
+   "a": 1,
+   "ex": "أَمَامَ — oldida; خَلْفَ — orqasida. Ikkalasidan keyin ot kasrali (muzoaf ilayh)."
+  },
+  {
+   "q": "خَلْفَ so'zining ma'nosi?",
+   "opts": [
+    "oldida",
+    "orqasida",
+    "yonida",
+    "ostida"
+   ],
+   "a": 1,
+   "ex": "خَلْفَهَا — «uning orqasida»."
+  },
+  {
+   "q": "الْحَدِيقَةُ أَمَامَ الْمَدْرَسَةِ. — tarjimasi?",
+   "opts": [
+    "Bog' maktabning orqasida.",
+    "Bog' maktabning oldida.",
+    "Maktab bog'ning oldida.",
+    "Bog' maktabning ichida."
+   ],
+   "a": 1,
+   "ex": "الْحَدِيقَةُ — bog'; أَمَامَ — oldida; الْمَدْرَسَةِ — maktabning (muzoaf ilayh)."
+  },
+  {
+   "q": "هَٰذَا بَيْتٌ va هَٰذَا الْبَيْتُ orasidagi farq?",
+   "opts": [
+    "Farqi yo'q",
+    "1-si «bu uy», 2-si «bu uy» badali bilan — gap davom etadi",
+    "1-si uzoq, 2-si yaqin",
+    "1-si ko'plik, 2-si birlik"
+   ],
+   "a": 1,
+   "ex": "هَٰذَا بَيْتٌ — «Bu uy» (gap tugaydi); هَٰذَا الْبَيْتُ كَبِيرٌ — «Bu uy katta» (badal + xabar)."
+  }
+ ],
+ "9": [
+  {
+   "q": "Arab tilida sifat (na't) otdan qayerda turadi va nimaga moslashadi?",
+   "opts": [
+    "Otdan keyin; aniqlik, jins, son, harakatda",
+    "Otdan oldin; faqat sonida",
+    "Otdan keyin; faqat jinsida",
+    "Gap oxirida; harakatda"
+   ],
+   "a": 0,
+   "ex": "Sifat o'zi ta'riflagan otdan keyin keladi va 4 narsada moslashadi: aniqlik, jins, son, harakat."
+  },
+  {
+   "q": "خَالِدٌ تَاجِرٌ غَنِيٌّ. — tarjimasi?",
+   "opts": [
+    "Xolid boy savdogardir.",
+    "Xolid yangi talabadir.",
+    "Xolidning savdosi boy.",
+    "Xolid boy savdogar emas."
+   ],
+   "a": 0,
+   "ex": "تَاجِرٌ غَنِيٌّ — ikkala sifat noaniq, tanvinli (noaniq otga mos)."
+  },
+  {
+   "q": "الطَّالِبُ الْجَدِيدُ da الْجَدِيدُ nega الْـ oldi?",
+   "opts": [
+    "Sifat bo'lgani uchun otdan alohida",
+    "Ot aniq (الْـ) bo'lsa, sifati ham الْـ oladi",
+    "Xabar bo'lgani uchun",
+    "Faqat ko'plikda"
+   ],
+   "a": 1,
+   "ex": "Sifat otga aniqlik bo'yicha moslashadi: ot الْ-lik bo'lsa, sifat ham الْ-lik."
+  },
+  {
+   "q": "الَّذِي nima vazifani bajaradi?",
+   "opts": [
+    "Savol olmoshi",
+    "Birlik muzakkar otni keyingi fe'lli gapga bog'lovchi (nisbiy olmosh)",
+    "Ko'makchi",
+    "Egalik olmoshi"
+   ],
+   "a": 1,
+   "ex": "الْوَلَدُ الَّذِي خَرَجَ — «chiqqan bola». Muannasga الَّتِي keladi."
+  },
+  {
+   "q": "Qaysi sifatlar tanvin olmaydi?",
+   "opts": [
+    "كَبِيرٌ، جَمِيلٌ",
+    "ـَانُ bilan tugagan sifatlar (كَسْلَانُ، جَوْعَانُ)",
+    "الْ-lik sifatlar",
+    "Barcha sifatlar"
+   ],
+   "a": 1,
+   "ex": "كَسْلَانُ، جَوْعَانُ، عَطْشَانُ kabi ـَانُ-li sifatlar tanvin olmaydi — bitta damma bilan."
+  }
+ ],
+ "10": [
+  {
+   "q": "ـِي egalik qo'shimchasi qanday ma'no beradi?",
+   "opts": [
+    "sening",
+    "mening",
+    "uning (erkak)",
+    "uning (ayol)"
+   ],
+   "a": 1,
+   "ex": "كِتَابِي — kitobim; ـَكَ — kitobing; ـُهُ — kitobi (erkak); ـهَا — kitobi (ayol)."
+  },
+  {
+   "q": "مَا اسْمُكَ؟ اسْمِي كَرِيمٌ. — tarjimasi?",
+   "opts": [
+    "Ismi nima? Ismi Karim.",
+    "Isming nima? Ismim Karim.",
+    "Isming qayerda? Karim.",
+    "Kim ular? Karim va..."
+   ],
+   "a": 1,
+   "ex": "اسْمُكَ — isming; اسْمِي — ismim (اسْم muzoaf, egalik ulanadi)."
+  },
+  {
+   "q": "أَخُوهُ («uning akasi») qanday yasalgan?",
+   "opts": [
+    "أَخٌ + ـُهُ, v bilan ulanadi: أَخُوهُ",
+    "أَخٌ + ـِي",
+    "أَخٌ + ـهَا",
+    "أَخٌ + ـَكَ"
+   ],
+   "a": 0,
+   "ex": "أَبٌ va أَخٌ izofada وَ oladi: أَبُوكَ (otang), أَخُوهُ (uning akasi)."
+  },
+  {
+   "q": "عِنْدِي qanday ma'no beradi?",
+   "opts": [
+    "men bilan",
+    "menda bor",
+    "mening uchun",
+    "men yashayman"
+   ],
+   "a": 1,
+   "ex": "عِنْدِي سَيَّارَةٌ — «Menda mashina bor». Buyum uchun عِنْدِي, qarindosh uchun لِي."
+  },
+  {
+   "q": "«uning (ayol) kitobi» qanday yoziladi?",
+   "opts": [
+    "كِتَابُهُ",
+    "كِتَابُهَا",
+    "كِتَابُكِ",
+    "كِتَابِهِ"
+   ],
+   "a": 1,
+   "ex": "ـهَا — uning (ayol): كِتَابُهَا. ـُهُ — uning (erkak): كِتَابُهُ."
+  }
+ ],
+ "11": [
+  {
+   "q": "بَيْتٌ (muzakkar) uchun «unda / uning ichida» qanday aytiladi?",
+   "opts": [
+    "فِيهَا",
+    "فِيهِ",
+    "عَلَيْهِ",
+    "لَهُ"
+   ],
+   "a": 1,
+   "ex": "فِي + هُ (uning) → فِيهِ (muzakkar); فِي + هَا → فِيهَا (muannas)."
+  },
+  {
+   "q": "غُرْفَةٌ (muannas) uchun «unda» — qaysi?",
+   "opts": [
+    "فِيهِ",
+    "فِيهَا",
+    "فِيهِمْ",
+    "مِنْهُ"
+   ],
+   "a": 1,
+   "ex": "هَٰذِهِ غُرْفَتِي، فِيهَا نَافِذَةٌ — «Bu xonam, unda deraza bor»."
+  },
+  {
+   "q": "أُحِبُّ fe'lidan keyingi ot qanday harakat oladi?",
+   "opts": [
+    "damma",
+    "fatha",
+    "kasra",
+    "sukun"
+   ],
+   "a": 1,
+   "ex": "أُحِبُّ اللُّغَةَ — to'ldiruvchi fathali: «arab tilini yaxshi ko'raman»."
+  },
+  {
+   "q": "هَٰذَا بَيْتِي، فِيهِ حَدِيقَةٌ صَغِيرَةٌ. — tarjimasi?",
+   "opts": [
+    "Bu mening uyim, unda kichik bog' bor.",
+    "Bu mening xonam, unda katta deraza bor.",
+    "Bu uyim, bog' kichik emas.",
+    "Bu uyda bog' yo'q."
+   ],
+   "a": 0,
+   "ex": "بَيْتِي — uyim (muzakkar → فِيهِ); حَدِيقَةٌ صَغِيرَةٌ — kichik bog'."
+  },
+  {
+   "q": "أُحِبُّ اللُّغَةَ الْعَرَبِيَّةَ. da اللُّغَةَ nega fathali?",
+   "opts": [
+    "Mubtado bo'lgani uchun",
+    "To'ldiruvchi (maf'ulun bihi) bo'lgani uchun",
+    "Izofa bo'lgani uchun",
+    "Muannas bo'lgani uchun"
+   ],
+   "a": 1,
+   "ex": "أُحِبُّ fe'lidan keyingi to'ldiruvchi fatha oladi: أُحِبُّ أَبِي، أُمِّي، اللُّغَةَ."
+  }
+ ],
+ "12": [
+  {
+   "q": "Birlikdagi ayolga «sen» deganda qaysi shakl?",
+   "opts": [
+    "أَنْتَ",
+    "أَنْتِ",
+    "أَنْتُمْ",
+    "أَنْتُنَّ"
+   ],
+   "a": 1,
+   "ex": "أَنْتِ — ayolga; أَنْتَ — erkakka; أَنْتُمْ — sizlar (erkak); أَنْتُنَّ — sizlar (ayol)."
+  },
+  {
+   "q": "Ayolga egalikda qaysi qo'shimcha?",
+   "opts": [
+    "ـَكَ",
+    "ـِكِ",
+    "ـكُمْ",
+    "ـكُنَّ"
+   ],
+   "a": 1,
+   "ex": "بَيْتُكِ — uying (ayol); بَيْتُكَ — uying (erkak)."
+  },
+  {
+   "q": "ذَهَبَ (u bordi — erkak) ning muannas shakli?",
+   "opts": [
+    "ذَهَبْتُ",
+    "ذَهَبَتْ",
+    "ذَهَبُوا",
+    "ذَهَبْنَ"
+   ],
+   "a": 1,
+   "ex": "O'tgan zamonda muannasga sukunli تْ qo'shiladi: ذَهَبَتْ سُعَادُ."
+  },
+  {
+   "q": "Muannas uchun nisbiy olmosh qaysi?",
+   "opts": [
+    "الَّذِي",
+    "الَّتِي",
+    "الَّذِينَ",
+    "الْكِي"
+   ],
+   "a": 1,
+   "ex": "الْبِنْتُ الَّتِي خَرَجَتْ — «chiqqan qiz». Muzakkarga الَّذِي."
+  },
+  {
+   "q": "كَيْفَ حَالُكِ يَا أُمِّي؟ — tarjimasi?",
+   "opts": [
+    "Ahvoling qalay, ey otajon?",
+    "Ahvoling qalay, ey onajon?",
+    "Qayerdansan, ey onajon?",
+    "Isming nima, ey onajon?"
+   ],
+   "a": 1,
+   "ex": "حَالُكِ — ahvoling (ayolga); أُمِّي — onajon (أُمٌ + ـِي, v orqali: أُمِّي)."
+  }
+ ],
+ "13": [
+  {
+   "q": "هُؤُلَاءِ qanday ma'no beradi?",
+   "opts": [
+    "ular (uzoq)",
+    "bular (yaqin)",
+    "bu (birlik)",
+    "anavi"
+   ],
+   "a": 1,
+   "ex": "هُؤُلَاءِ — yaqindagi AQLLI ko'plik («bular»); أُولَٰئِكَ — uzoqdagilar («ular»)."
+  },
+  {
+   "q": "أُولَٰئِكَ qachon ishlatiladi?",
+   "opts": [
+    "Yaqindagi birlik uchun",
+    "Uzoqdagi aqlli ko'plik uchun",
+    "Aqlsiz ko'plik uchun",
+    "Faqat ayollar uchun"
+   ],
+   "a": 1,
+   "ex": "أُولَٰئِكَ التُّجَّارُ كِبَارٌ — «Anavi savdogarlar kattadirlar»."
+  },
+  {
+   "q": "طَالِبٌ so'zining siniq ko'pligi?",
+   "opts": [
+    "طَالِبُونَ",
+    "طُلَّابٌ",
+    "طَالِبَاتٌ",
+    "طَالِبَانِ"
+   ],
+   "a": 1,
+   "ex": "طُلَّابٌ — siniq ko'plik; m.v. رِجَالٌ، تُجَّارٌ."
+  },
+  {
+   "q": "هُمْ va هِنَّ farqi?",
+   "opts": [
+    "هُمْ — ular (ayollar), هِنَّ — ular (erkaklar)",
+    "هُمْ — ular (erkaklar), هِنَّ — ular (ayollar)",
+    "Farqi yo'q",
+    "هُمْ — biz, هِنَّ — sizlar"
+   ],
+   "a": 1,
+   "ex": "هُمْ مُهَنْدِسُونَ وَهِنَّ مُمَرِّضَاتٌ — «Ular (e.) muhandislar va ular (a.) hamshiralardir»."
+  },
+  {
+   "q": "«Bordingizlar» — erkaklar uchun va ayollar uchun to'g'ri juftlik?",
+   "opts": [
+    "ذَهَبْتُمْ / ذَهَبْتُنَّ",
+    "ذَهَبُوا / ذَهَبْنَ",
+    "ذَهَبَتْ / ذَهَبَ",
+    "ذَهَبْنَا / ذَهَبْتُ"
+   ],
+   "a": 0,
+   "ex": "3-shaxs ko'plik fe'li: erkaklarga ذَهَبُوا, ayollarga ذَهَبْنَ; 2-shaxs: ذَهَبْتُمْ / ذَهَبْتُنَّ."
+  }
+ ],
+ "14": [
+  {
+   "q": "نَحْنُ olmoshining ma'nosi?",
+   "opts": [
+    "siz",
+    "biz",
+    "ular",
+    "men"
+   ],
+   "a": 1,
+   "ex": "نَحْنُ طُلَّابٌ — «Biz talabalarmiz»."
+  },
+  {
+   "q": "ـُنَا qo'shimchasi qanday ma'no beradi?",
+   "opts": [
+    "sizning",
+    "bizning",
+    "ularning",
+    "uning"
+   ],
+   "a": 1,
+   "ex": "مَدْرَسَتُنَا — maktabimiz; مُدَرِّسُنَا — o'qituvchimiz."
+  },
+  {
+   "q": "أَنْتُمْ bilan egalik qo'shimchasi qanday?",
+   "opts": [
+    "ـَكَ",
+    "ـكُمْ",
+    "ـكُنَّ",
+    "ـُنَا"
+   ],
+   "a": 1,
+   "ex": "بَيْتُكُمْ — uyingiz (sizlar, erkaklar); fe'lda ـتُمْ: ذَهَبْتُمْ."
+  },
+  {
+   "q": "أَيُّ so'zi o'zidan keyingi otni qanday qiladi?",
+   "opts": [
+    "Fathali",
+    "Muzoaf bo'ladi va keyingi ot kasrali",
+    "Dammali",
+    "Ikkilik shaklga keltiradi"
+   ],
+   "a": 1,
+   "ex": "فِي أَيِّ مَدْرَسَةٍ؟ — أَيُّ muzoaf, مَدْرَسَةٍ muzoaf ilayh (kasrali tanvinli)."
+  },
+  {
+   "q": "«Direktorga bordingizmi?» — قaysi shakl?",
+   "opts": [
+    "ذَهَبْتُمْ إِلَى الْمُدِيرِ؟",
+    "ذَهَبْتُنَّ إِلَى الْمُدِيرِ؟",
+    "ذَهَبْنَا إِلَى الْمُدِيرِ؟",
+    "ذَهَبْتَ إِلَى الْمُدِيرِ؟"
+   ],
+   "a": 0,
+   "ex": "2-shaxs ko'plik (erkaklar) fe'li: ذَهَبْتُمْ; مُدِير majrur: إِلَى الْمُدِيرِ."
+  }
+ ],
+ "15": [
+  {
+   "q": "أَنْتُنَّ qanday ma'no beradi?",
+   "opts": [
+    "siz (birlik ayol)",
+    "sizlar (ayollar)",
+    "sizlar (erkaklar)",
+    "ular"
+   ],
+   "a": 1,
+   "ex": "مَنْ أَنْتُنَّ يَا بَنَاتُ؟ — «Sizlar kimsiz, qizlar?»"
+  },
+  {
+   "q": "بَيْتُكُنَّ ning ma'nosi?",
+   "opts": [
+    "uyingiz (sizlar, erkaklar)",
+    "uyingiz (sizlar, ayollar)",
+    "uyimiz",
+    "uying (birlik)"
+   ],
+   "a": 1,
+   "ex": "Ayollar ko'pligida egalik ـكُنَّ: مَدْرَسَتُكُنَّ — maktabingiz."
+  },
+  {
+   "q": "«Bordingizlar» (ayollarga) fe'l shakli?",
+   "opts": [
+    "ذَهَبْتُمْ",
+    "ذَهَبْتُنَّ",
+    "ذَهَبُوا",
+    "ذَهَبْنَ"
+   ],
+   "a": 1,
+   "ex": "أَيْنَ ذَهَبْتُنَّ بَعْدَ الدَّرْسِ؟ — «Darsdan keyin qayerga bordingizlar?»"
+  },
+  {
+   "q": "قَبْلَ va بَعْدَ ma'nolari?",
+   "opts": [
+    "oldin / keyin (keyingi ot kasrali)",
+    "keyin / oldin",
+    "ustida / ostida",
+    "ichida / tashqarisida"
+   ],
+   "a": 0,
+   "ex": "قَبْلَ سَاعَةٍ — bir soat oldin; بَعْدَ الدَّرْسِ — darsdan keyin. Ikkalasi otini kasrali qiladi."
+  },
+  {
+   "q": "رَجَعْتُ مِنَ الْجَامِعَةِ قَبْلَ سَاعَةٍ. — tarjimasi?",
+   "opts": [
+    "Universitetga bir soat bordim.",
+    "Universitetdan bir soat oldin qaytdim.",
+    "Universitetdan keyin qaytdim.",
+    "Bir soat universitetda o'qidim."
+   ],
+   "a": 1,
+   "ex": "رَجَعْتُ — qaytdim; مِنَ الْجَامِعَةِ — universitetdan; قَبْلَ سَاعَةٍ — bir soat oldin."
+  }
+ ],
+ "16": [
+  {
+   "q": "MUHIM QOIDA: aqlsiz otlar (narsa, hayvon) ko'plikda qanday hukmda bo'ladi?",
+   "opts": [
+    "Ko'plik muzakkar",
+    "Birlik muannas hukmida",
+    "Ko'plik muannas",
+    "Ikkilik hukmida"
+   ],
+   "a": 1,
+   "ex": "كُتُبٌ، بُيُوتٌ، أَقْلَامٌ — aqlsiz ko'pliklar birligiday muomalada: sifati ـَة, olmoshi هَٰذِهِ / تِلْكَ."
+  },
+  {
+   "q": "كُتُبٌ (kitoblar) ga qaysi ishora olmoshi mos keladi?",
+   "opts": [
+    "هَٰذَا",
+    "هَٰذِهِ",
+    "هُؤُلَاءِ",
+    "ذَٰلِكَ"
+   ],
+   "a": 1,
+   "ex": "Aqlsiz ko'plik: هَٰذِهِ كُتُبٌ جَدِيدَةٌ — هُؤُلَاءِ EMAS!"
+  },
+  {
+   "q": "تِلْكَ بُيُوتٌ كَبِيرَةٌ. — tarjimasi?",
+   "opts": [
+    "Anavi katta uy.",
+    "Anavilar katta uylardir.",
+    "Bu katta uylardir.",
+    "Anavilar katta talabalar."
+   ],
+   "a": 1,
+   "ex": "أُولَٰئِكَ emas — aqlsiz ko'plikda تِلْكَ ishlatiladi; sifat جَدِيدَة uslubida: كَبِيرَةٌ."
+  },
+  {
+   "q": "سَيَّارَاتٌ (mashinalar) uchun to'g'ri olmosh?",
+   "opts": [
+    "هُؤُلَاءِ",
+    "هَٰذِهِ",
+    "هَٰذَا",
+    "هُمْ"
+   ],
+   "a": 1,
+   "ex": "سَيَّارَاتٌ — aqlsiz (mashina odam emas) → هَٰذِهِ سَيَّارَاتٌ."
+  },
+  {
+   "q": "هُؤُلَاءِ طُلَّابٌ صِغَارٌ. da صِغَار ko'plikda. Bu qanday ko'plik?",
+   "opts": [
+    "Aqlsiz (odam emas)",
+    "Aqlli (odamlar) — sifat ham ko'plikka mos",
+    "Ikkilik",
+    "To'g'ri ko'plik"
+   ],
+   "a": 1,
+   "ex": "طُلَّابٌ — odamlar (aqlli) → sifat ham ko'plik: صِغَارٌ. Aqlsizda sifat birlik muannas bo'lardi."
+  }
+ ],
+ "17": [
+  {
+   "q": "أَبْوَابُ الْمَدْرَسَةِ مَفْتُوحَةٌ. da xabar مَفْتُوحَةٌ (birlik muannas). Nega?",
+   "opts": [
+    "أَبْوَابٌ — aqlsiz ko'plik",
+    "أَبْوَابٌ — odamlar",
+    "Xabar har doim muannas",
+    "Ikkilik qo'shilgan"
+   ],
+   "a": 0,
+   "ex": "Aqlsiz ko'plikning xabari, sifati, olmoshi va fe'li birlik muannas: مَفْتُوحَةٌ."
+  },
+  {
+   "q": "«Ular kutubxonada» (kitoblar haqida) — qaysi olmosh bilan?",
+   "opts": [
+    "هُمْ فِي الْمَكْتَبَةِ",
+    "هِيَ فِي الْمَكْتَبَةِ",
+    "هِنَّ فِي الْمَكْتَبَةِ",
+    "نَحْنُ فِي الْمَكْتَبَةِ"
+   ],
+   "a": 1,
+   "ex": "Aqlsiz ko'plik uchun «ular» = هِيَ (birlik muannas), هُمْ EMAS."
+  },
+  {
+   "q": "الْبُيُوتُ الْكَبِيرَةُ لِلْمُدِيرِ. — tarjimasi?",
+   "opts": [
+    "Katta uy direktorniki.",
+    "Katta uylar direktornikidir.",
+    "Direktor katta uyda.",
+    "Katta uylar direktorning qarorgohi emas."
+   ],
+   "a": 1,
+   "ex": "الْكَبِيرَةُ sifat الْبُيُوتُ ga birlik muannas bo'lib moslashdi; لِلْمُدِيرِ — direktornikidir."
+  },
+  {
+   "q": "الْأَقْلَامُ + to'g'ri xabar?",
+   "opts": [
+    "مَكْسُورٌ",
+    "مَكْسُورَةٌ",
+    "مَكْسُورَانِ",
+    "مَكْسُورُونَ"
+   ],
+   "a": 1,
+   "ex": "أَقْلَامٌ — aqlsiz ko'plik → xabar birlik muannas: الْأَقْلَامُ مَكْسُورَةٌ."
+  },
+  {
+   "q": "الْكُتُبُ الْجَدِيدَةُ da الْجَدِيدَةُ nima uchun ـَة bilan?",
+   "opts": [
+    "Sifat aqlsiz ko'plikka birlik muannas bo'lib moslashadi",
+    "Kitoblar ayol jinsli",
+    "Sifat ko'plikni oladi",
+    "الْـ talab qiladi"
+   ],
+   "a": 0,
+   "ex": "الْكُتُبُ (aqlsiz ko'plik) + الْجَدِيدَةُ (birlik muannas sifat) — «yangi kitoblar»."
+  }
+ ],
+ "18": [
+  {
+   "q": "Ikkilik son (مُثَنَّى) qanday qo'shimcha bilan yasaladi?",
+   "opts": [
+    "ـَاتٌ",
+    "ـَانِ",
+    "ـُونَ",
+    "ـُوNذ"
+   ],
+   "a": 1,
+   "ex": "كِتَابٌ → كِتَابَانِ (ikkita kitob); m.v. قَلَمَانِ."
+  },
+  {
+   "q": "سَاعَةٌ so'zining ikkiligi?",
+   "opts": [
+    "سَاعَةَانِ",
+    "سَاعَتَانِ",
+    "سَاعَتَيْنِ",
+    "سَاعَاتٌ"
+   ],
+   "a": 1,
+   "ex": "Muannasda ة ochiq ت ga aylanadi: سَاعَةٌ → سَاعَتَانِ."
+  },
+  {
+   "q": "Ikkilik ishora olmoshlari juftligi?",
+   "opts": [
+    "هَٰذَا / هَٰذِهِ",
+    "هَٰذَانِ / هَاتَانِ",
+    "ذَٰلِكَ / تِلْكَ",
+    "هُؤُلَاءِ / أُولَٰئِكَ"
+   ],
+   "a": 1,
+   "ex": "هَٰذَانِ — bu ikkisi (muzakkar); هَاتَانِ — bu ikkisi (muannas)."
+  },
+  {
+   "q": "كَمْ («nechta?») dan keyingi ot qanday shaklda keladi?",
+   "opts": [
+    "Ko'plik kasrali",
+    "Birlik mansub (tanvinli fatha: قَلَمًا)",
+    "Ikkilik",
+    "Birlik dammali"
+   ],
+   "a": 1,
+   "ex": "كَمْ قَلَمًا عِنْدَكَ؟ — «Senda nechta qalam bor?» — doim birlik, tanvinli fatha."
+  },
+  {
+   "q": "كَمْ قَلَمًا عِنْدَكَ؟ — javobning tarjimasi: عِنْدِي قَلَمَانِ.",
+   "opts": [
+    "Menda uchta qalam bor.",
+    "Menda ikkita qalam bor.",
+    "Senda ikkita qalam bor.",
+    "Menda bitta qalam bor."
+   ],
+   "a": 1,
+   "ex": "قَلَمَانِ — ikkita qalam (musanno); عِنْدِي — menda bor."
+  }
+ ],
+ "19": [
+  {
+   "q": "3–10 sonlarda muzakkar sanalmish bilan son qanday oxir oladi?",
+   "opts": [
+    "ـَة siz (خَمْسُ)",
+    "ـَة bilan (خَمْسَةُ)",
+    "ـَانِ bilan",
+    "ـُونَ bilan"
+   ],
+   "a": 1,
+   "ex": "Jins TESKARI: muzakkar ot + ـَة-li son: خَمْسَةُ طُلَّابٍ."
+  },
+  {
+   "q": "خَمْسَةُ طُلَّابٍ. da sanalmish (طُلَّابٍ) qanday shaklda?",
+   "opts": [
+    "Birlik dammali",
+    "Ko'plik kasrali (majrur)",
+    "Ko'plik dammali",
+    "Ikkilik"
+   ],
+   "a": 1,
+   "ex": "Sanalmish sonidan keyin ko'plik va kasrali: خَمْسَةُ طُلَّابٍ، ثَلَاثَةُ كُتُبٍ."
+  },
+  {
+   "q": "عِنْدِي ثَلَاثَةُ كُتُبٍ. — tarjimasi?",
+   "opts": [
+    "Menda uchta kitob bor.",
+    "Menda uchta qalam bor.",
+    "Uning uchta kitobi bor.",
+    "Menda o'nta kitob bor."
+   ],
+   "a": 0,
+   "ex": "ثَلَاثَةُ كُتُبٍ — uchta kitob (كِتَاب muzakkar → son ـَة bilan)."
+  },
+  {
+   "q": "عَشَرَةُ رِيَالَاتٍ — soni va ma'nosi?",
+   "opts": [
+    "3 riyol",
+    "10 riyol",
+    "10 ta avtobus",
+    "7 riyol"
+   ],
+   "a": 1,
+   "ex": "عَشَرَةُ — o'n (muzakkar sanalmish bilan ـَة bilan, شَ fathali); رِيَالَاتٍ — riyollar."
+  },
+  {
+   "q": "«Yettita erkak» arabchada?",
+   "opts": [
+    "سَبْعُ رِجَالٍ",
+    "سَبْعَةُ رِجَالٍ",
+    "سَبْعَةُ رِجَالَاتٍ",
+    "سَبْعَانِ رِجَالٍ"
+   ],
+   "a": 1,
+   "ex": "رِجَالٌ muzakkar → سَبْعَةُ (ـَة bilan) + ko'plik kasrali: سَبْعَةُ رِجَالٍ."
+  }
+ ],
+ "20": [
+  {
+   "q": "Muannas sanalmish (غُرْفَةٌ) bilan son qanday shaklda keladi?",
+   "opts": [
+    "ـَة bilan: ثَلَاثَةُ",
+    "ـَة siz: ثَلَاثُ",
+    "Ikkilik: ثَلَاثَانِ",
+    "To'g'ri ko'plik: ثَلَاثُونَ"
+   ],
+   "a": 1,
+   "ex": "Muannasda son ـَة siz: ثَلَاثُ غُرَفٍ — «uchta xona»."
+  },
+  {
+   "q": "لِي أَرْبَعُ أَخَوَاتٍ. — tarjimasi?",
+   "opts": [
+    "Mening to'rtta akam bor.",
+    "Mening to'rtta opa-singlim bor.",
+    "Uning to'rtta opasi bor.",
+    "Menda to'rtta kitob bor."
+   ],
+   "a": 1,
+   "ex": "أَخَوَاتٌ — opa-singillar (muannas) → son muzakkar: أَرْبَعُ; لِي — menda bor (qarindosh)."
+  },
+  {
+   "q": "عَشْرُ حَافِلَاتٍ — ma'nosi va o'qilishi?",
+   "opts": [
+    "O'nta avtobus; شْ fathali",
+    "O'nta avtobus; شْ sukunli",
+    "Uchta avtobus; شَ fathali",
+    "O'n riyol"
+   ],
+   "a": 1,
+   "ex": "حَافِلَة muannas → عَشْرُ (ـَة siz, شْ sukunli); حَافِلَاتٍ — avtobuslar."
+  },
+  {
+   "q": "سَيَّارَاتٌ (muannas) bilan «oltita» qaysi?",
+   "opts": [
+    "سِتَّةُ",
+    "سِتُّ",
+    "سَادِسَةُ",
+    "سَادِسُ"
+   ],
+   "a": 1,
+   "ex": "Muannas sanalmish → سِتُّ سَيَّارَاتٌ; muzakkar → سِتَّةُ كُتُبٌ."
+  },
+  {
+   "q": "كُتُبٌ (muzakkar) bilan «oltita» qaysi?",
+   "opts": [
+    "سِتُّ",
+    "سِتَّةُ",
+    "سِتَّانِ",
+    "سَادِسُ"
+   ],
+   "a": 1,
+   "ex": "Muzakkar sanalmish → son ـَة bilan: سِتَّةُ كُتُبٍ."
+  }
+ ],
+ "21": [
+  {
+   "q": "قَرِيبَةٌ مِنَ الْمَكْتَبَةِ — ma'nosi?",
+   "opts": [
+    "kutubxonadan uzoq",
+    "kutubxonaga yaqin",
+    "kutubxonda",
+    "kutubxoning yonida emas"
+   ],
+   "a": 1,
+   "ex": "قَرِيبٌ مِنْ — «...ga yaqin»; بَعِيدٌ عَنْ — «...dan uzoq»."
+  },
+  {
+   "q": "فُصُولٌ كَثِيرَةٌ da كَثِيرَةٌ ـَة bilan. Nega?",
+   "opts": [
+    "فُصُولٌ — aqlsiz ko'plik (sinflar)",
+    "فُصُولٌ — odamlar",
+    "فُصُولٌ — ikkilik",
+    "لُg'at xatosi"
+   ],
+   "a": 0,
+   "ex": "فُصُولٌ (sinflar) aqlsiz ko'plik → sifat birlik muannas: كَثِيرَةٌ."
+  },
+  {
+   "q": "ذَاكَ qanday olmosh?",
+   "opts": [
+    "Yaqindagi muzakkar",
+    "Uzoqdagi muzakkar (ذَٰلِكَ kabi)",
+    "Yaqindagi muannas",
+    "Ko'plik olmoshi"
+   ],
+   "a": 1,
+   "ex": "هَٰذَا مَكْتَبُ الْمُدَرِّسِ وَذَاكَ مَكْتَبُ الطُّلَّابِ — «Bu o'qituvchi stoli, anavi talabalar partasi»."
+  },
+  {
+   "q": "نَحْنُ نُحِبُّ مَدْرَسَتَنَا. — tarjimasi?",
+   "opts": [
+    "Biz maktabga bordik.",
+    "Biz maktabimizni yaxshi ko'ramiz.",
+    "Bizning maktab katta.",
+    "Biz maktabda o'qiymiz."
+   ],
+   "a": 1,
+   "ex": "نُحِبُّ — yaxshi ko'ramiz (1-shaxs ko'plik); مَدْرَسَتَنَا — maktabimizni."
+  },
+  {
+   "q": "بَعِيدٌ عَنْ ... birikmasi qanday ma'no?",
+   "opts": [
+    "«...ga yaqin»",
+    "«...dan uzoq»",
+    "«...ning ichida»",
+    "«...niki»"
+   ],
+   "a": 1,
+   "ex": "بَعِيدٌ عَنِ الْمَدِينَةِ — «shahardan uzoq». قَرِيبٌ مِنْ — «...ga yaqin»."
+  }
+ ],
+ "22": [
+  {
+   "q": "Qaysi guruh HECH QACHON tanvin olmaydi?",
+   "opts": [
+    "كِتَابٌ، قَلَمٌ",
+    "Ayol ismlari, chet el nomlari, ranglar, مَفَاعِل ko'pliklar",
+    "Barcha otlar",
+    "Faqat erkak ismlari"
+   ],
+   "a": 1,
+   "ex": "سُعَادُ، لَنْدَنُ، أَحْمَرُ، مَدَارِسُ — tanvinsiz, oxirida bitta damma."
+  },
+  {
+   "q": "أَحْمَرُ rangning ma'nosi?",
+   "opts": [
+    "oq",
+    "qizil",
+    "qora",
+    "yashil"
+   ],
+   "a": 1,
+   "ex": "أَحْمَرُ — qizil; أَبْيَضُ — oq; أَسْوَدُ — qora; أَخْضَرُ — yashil; أَصْفَرُ — sariq; أَزْرَقُ — ko'k."
+  },
+  {
+   "q": "مَدَارِسُ (maktablar) nega tanvin olmaydi?",
+   "opts": [
+    "مَفَاعِل qolipi tanvinsiz bo'ladi",
+    "الْـ bilan aniq",
+    "Muannas jins",
+    "Ikkilik son"
+   ],
+   "a": 0,
+   "ex": "مَفَاعِل qolipidagi ko'pliklar (مَدَارِسُ، مَصَارِفُ) tanvin olmaydi."
+  },
+  {
+   "q": "مَرْوَانُ وَأَنْوَرُ طُلَّابٌ. — ismlarning oxirgi harakati?",
+   "opts": [
+    "Tanvinli (مَرْوَانٌ)",
+    "Bitta damma (مَرْوَانُ)",
+    "Kasra",
+    "Fatha"
+   ],
+   "a": 1,
+   "ex": "ـَانُ qo'shimchali so'zlar (مَرْوَانُ) va chet el nomlari (وِلْيَمُ، لَنْدَنُ) tanvinsiz."
+  },
+  {
+   "q": "أَبْيَضُ rangning ma'nosi?",
+   "opts": [
+    "qizil",
+    "oq",
+    "ko'k",
+    "sariq"
+   ],
+   "a": 1,
+   "ex": "هَٰذَا مِنْدِيلٌ أَبْيَضُ — «Bu oq ro'molcha»; أَبْيَضُ — oq."
+  }
+ ],
+ "23": [
+  {
+   "q": "Tanvin olmaydigan ot majrur bo'lsa (ko'makchi bilan) qanday harakat oladi?",
+   "opts": [
+    "Kasra",
+    "Fatha",
+    "Damma",
+    "Sukun"
+   ],
+   "a": 1,
+   "ex": "إِلَى لَنْدَنَ، فِي مَدَارِسَ، فِي فَنَادِقَ — g'ayri munsarif otlar majrurda FATHA oladi!"
+  },
+  {
+   "q": "سَافَرْتُ إِلَى لَنْدَنَ. da لَنْدَنَ fathali. Sababi?",
+   "opts": [
+    "Ikkilik son",
+    "Tanvinsiz ot majrur bo'ldi — fatha",
+    "الْـ bilan aniq",
+    "Muzoaf ilayh"
+   ],
+   "a": 1,
+   "ex": "لَنْدَنُ chet el nomi (tanvinsiz); إِلَى dan keyin kasra o'rniga fatha."
+  },
+  {
+   "q": "G'ayri munsarif otga الْـ qo'shilsa yoki muzoaf bo'lsa, majrurda qanday harakat?",
+   "opts": [
+    "Fatha",
+    "Oddiy kasra qaytadi",
+    "Damma",
+    "Tanvin"
+   ],
+   "a": 1,
+   "ex": "الْ-lik bo'lsa: فِي الْمَدَارِسِ (kasra); muzoaf bo'lsa ham kasra qaytadi — faqat alohida ko'makchi/muzoaf ilayh oldida fatha bo'ladi: فِي مَدَارِسَ."
+  },
+  {
+   "q": "دَرَسْتُ فِي مَدَارِسَ كَثِيرَةٍ. — مَدَارِسَ وَ كَثِيرَةٍ harakatlari?",
+   "opts": [
+    "Ikkalasi fatha",
+    "مَدَارِسَ — fatha, كَثِيرَةٍ — kasra (oddiy sifat)",
+    "Ikkalasi kasra",
+    "مَدَارِسَ — kasra, كَثِيرَةٍ — fatha"
+   ],
+   "a": 1,
+   "ex": "مَدَارِسَ — g'ayri munsarif → fatha; كَثِيرَةٍ — oddiy sifat → kasra (majrur)."
+  },
+  {
+   "q": "فِي الْفَنَادِقِ da oxirgi harakat nima va nega?",
+   "opts": [
+    "Fatha — tanvinsiz",
+    "Kasra — chunki الْـ qo'shildi",
+    "Damma — mubtado",
+    "Tanvin — ko'plik"
+   ],
+   "a": 1,
+   "ex": "الْـ qo'shilgach, ot odatiy majrur bo'ladi: فِي الْفَنَادِقِ (kasra)."
+  }
+ ]
+}

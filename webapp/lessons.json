@@ -1,0 +1,258 @@
+{
+  "free_lessons": [1, 2, 3],
+  "lessons": [
+    {
+      "n": 1,
+      "title": "هَٰذَا — «Bu ...» (Yaqindagi muzakkar)",
+      "rule": "Yaqindagi birlik (muzakkar) narsani ko‘rsatish uchun هَٰذَا («bu») ishlatiladi. Narsa so‘ralganda مَا هَٰذَا؟ (Bu nima?), odam so‘ralganda مَنْ هَٰذَا؟ (Bu kim?), tasdiq savolida esa gap boshiga أَ («-mi?») qo‘yiladi.",
+      "examples": [
+        {"ar": "مَا هَٰذَا؟ هَٰذَا كِتَابٌ.", "uz": "Bu nima? Bu kitob.", "note": "Jonsiz narsa uchun مَا («nima?») so‘roq‘i keladi."},
+        {"ar": "مَنْ هَٰذَا؟ هَٰذَا طَبِيبٌ.", "uz": "Bu kim? Bu shifokor.", "note": "Odam (shaxs) uchun مَنْ («kim?») so‘roq‘i keladi."},
+        {"ar": "أَهَٰذَا بَيْتٌ؟ لَا، هَٰذَا دُكَّانٌ.", "uz": "Bu uymi? Yo‘q, bu do‘kon.", "note": "Tasdiq javobida نَعَمْ (ha), inkorda لَا (yo‘q) deyiladi."}
+      ],
+      "drill": "O‘qing va o‘zbekchaga tarjima qiling: أَهَٰذَا قَلَمٌ؟ نَعَمْ، هَٰذَا قَلَمٌ."
+    },
+    {
+      "n": 2,
+      "title": "ذَٰلِكَ — «U / Anavi» (Uzoqdagi muzakkar)",
+      "rule": "Uzoqdagi birlik (muzakkar) narsa yoki kishiga ishora qilish uchun ذَٰلِكَ («u», «anavi») olmoshi ishlatiladi. Ikki so‘z yoki gapni bog‘lash uchun وَ («va») keyingi so‘zga qo‘shib yoziladi.",
+      "examples": [
+        {"ar": "مَا ذَٰلِكَ؟ ذَٰلِكَ نَجْمٌ.", "uz": "Anavi nima? U yulduz.", "note": "Uzoqdagi narsani مَا ذَٰلِكَ؟ deb so‘raymiz."},
+        {"ar": "هَٰذَا بَيْتٌ وَذَٰلِكَ مَكْتَبٌ.", "uz": "Bu uy va anavi ofis (yoki stol).", "note": "هَٰذَا — yaqinga, ذَٰلِكَ — uzoqqa ishora qiladi."},
+        {"ar": "مَنْ ذَٰلِكَ؟ ذَٰلِكَ مُدَرِّسٌ.", "uz": "Anavi kim? U o‘qituvchi.", "note": "Uzoqdagi shaxsni مَنْ ذَٰلِكَ؟ deb so‘raymiz."}
+      ],
+      "drill": "Arabchaga o‘giring: «Bu kitob va anavi qalam» (كِتَابٌ / قَلَمٌ)."
+    },
+    {
+      "n": 3,
+      "title": "الْـ artikli · Qamariy va Shamsiy harflar",
+      "rule": "Ot boshiga الْـ qo‘shilsa, u aniq bo‘ladi va oxiridagi tanvin (ٌـ) tushib, bitta damma (ُـ) qoladi: كِتَابٌ ← الْكِتَابُ. Qamariy harflarda لْ aniq o‘qiladi, shamsiy harflarda esa keyingi harf shaddali o‘qiladi.",
+      "examples": [
+        {"ar": "الْقَلَمُ مَكْسُورٌ.", "uz": "Qalam singan.", "note": "قَ — qamariy harf; الْقَلَمُ mubtado, مَكْسُورٌ xabar."},
+        {"ar": "الشَّمْسُ جَمِيلَةٌ.", "uz": "Quyosh chiroyli.", "note": "شَ — shamsiy harf: لَ o‘qilmaydi, شَ shadda oladi."},
+        {"ar": "الْبَيْتُ قَرِيبٌ وَالْمَطَارُ بَعِيدٌ.", "uz": "Uy yaqin va aeroport uzoq.", "note": "Mubtado aniq (dammali), xabar esa noaniq (tanvinli) keldi."}
+      ],
+      "drill": "الْـ qo‘shib, oxirgi harakatini to‘g‘ri o‘qing: بَابٌ va تَاجِرٌ."
+    },
+    {
+      "n": 4,
+      "title": "فِي · عَلَى · مِنْ · إِلَى — Ko‘makchilar",
+      "rule": "فِي (ichida/-da), عَلَى (ustida), مِنْ (-dan), إِلَى (-ga) ko‘makchilaridan (حُرُوفِ الْجَرِّ) keyin kelgan ot majrur bo‘ladi — oxiri kasra (ِـ) oladi. Ayol ismlari tanvin olmaydi (سُعَادُ).",
+      "examples": [
+        {"ar": "الْكِتَابُ عَلَى الْمَكْتَبِ.", "uz": "Kitob partaning ustida.", "note": "عَلَى sababli الْمَكْتَبِ oxiri kasra bo‘ldi."},
+        {"ar": "سَمِيرٌ فِي الْغُرْفَةِ.", "uz": "Samir xonaning ichida.", "note": "Muzakkar ot o‘rniga هُوَ (u), muannasga هِيَ (u) keladi."},
+        {"ar": "ذَهَبَ الطَّالِبُ مِنَ الْبَيْتِ إِلَى الْمَدْرَسَةِ.", "uz": "Talaba uydan maktabga bordi.", "note": "ذَهَبَ — bordi; ikkala ko‘makchidan keyin kasra keldi."}
+      ],
+      "drill": "Oxirgi harakatni to‘g‘ri o‘qing: السَّاعَةُ عَلَى السَّرِيرِ va فِي الْمَكْتَبَةِ."
+    },
+    {
+      "n": 5,
+      "title": "الْإِضَافَةُ — Qaratqich birikma va «يَا» nidosi",
+      "rule": "«...ning ...i» birikmasida 1-so‘z (muzoaf) الْـ ham, tanvin ham olmaydi; 2-so‘z (muzoaf ilayh) doim kasrali bo‘ladi. Chaqirish yuklamasi يَا dan keyin ham tanvin tushib, bitta damma qoladi: يَا سَمِيرُ.",
+      "examples": [
+        {"ar": "كِتَابُ خَالِدٍ عَلَى الْمَكْتَبِ.", "uz": "Xolidning kitobi stol ustida.", "note": "كِتَابُ — muzoaf (tanvinsiz), خَالِدٍ — muzoaf ilayh (kasrali)."},
+        {"ar": "بَابُ الْمَدْرَسَةِ مَفْتُوحٌ.", "uz": "Maktabning eshigi ochiq.", "note": "الْمَدْرَسَةِ aniq bo‘lgani uchun bitta kasra (ِـ) oldi."},
+        {"ar": "أَيْنَ قَلَمُكَ يَا سَمِيرُ؟ هُوَ تَحْتَ الْمَكْتَبِ.", "uz": "Qalaming qayerda, ey Samir? U stol ostida.", "note": "تَحْتَ («ostida») zarfidan keyin ham ot kasrali bo‘ladi."}
+      ],
+      "drill": "Ikki so‘zdan izofa tuzing: «Ustozning kitobi» (كِتَابٌ + الْمُدَرِّسُ)."
+    },
+    {
+      "n": 6,
+      "title": "هَٰذِهِ — Muannas ko‘rsatish olmoshi va «لِـ»",
+      "rule": "Oxirida ـَة (to marbuta) bo‘lgan otlar hamda juft tana a’zolari (عَيْنٌ، يَدٌ، أُذُنٌ) muannas (ayol jinsi) bo‘ladi. Ularga yaqindan هَٰذِهِ («bu») ishlatiladi. لِـ («...niki») otni kasrali qiladi.",
+      "examples": [
+        {"ar": "هَٰذَا ابْنُ الْمُدَرِّسِ وَهَٰذِهِ بِنْتُ الطَّبِيبِ.", "uz": "Bu o‘qituvchining o‘g‘li va bu shifokorning qizi.", "note": "O‘g‘ilga هَٰذَا, qizga esa هَٰذِهِ ishlatildi."},
+        {"ar": "هَٰذِهِ سَيَّارَةٌ جَمِيلَةٌ.", "uz": "Bu chiroyli mashina.", "note": "Muannas otning xabari va sifati ham ـَة oladi."},
+        {"ar": "لِمَنْ هَٰذِهِ السَّاعَةُ؟ هِيَ لِخَالِدٍ.", "uz": "Bu soat kimniki? U Xolidniki.", "note": "لِمَنْ؟ — kimniki?; لِخَالِدٍ — Xolidniki."}
+      ],
+      "drill": "Mos olmoshni qo‘ying (هَٰذَا yoki هَٰذِهِ): ... حَقِيبَةٌ, ... مِفْتَاحٌ."
+    },
+    {
+      "n": 7,
+      "title": "تِلْكَ — «U / Anavi» (Uzoqdagi muannas)",
+      "rule": "Uzoqdagi birlik muannas shaxs yoki narsani ko‘rsatish uchun تِلْكَ («u», «anavi») olmoshi ishlatiladi. Eslab qoling: uzoqdagi muzakkarga ذَٰلِكَ, muannasga esa تِلْكَ keladi.",
+      "examples": [
+        {"ar": "مَنْ تِلْكَ؟ تِلْكَ مُمَرِّضَةٌ.", "uz": "Anavi kim? U hamshira.", "note": "Uzoqdagi ayol kishiga تِلْكَ bilan ishora qilinadi."},
+        {"ar": "هَٰذِهِ بَطَّةٌ وَتِلْكَ دَجَاجَةٌ.", "uz": "Bu o‘rdak va anavi tovuq.", "note": "Yaqindagi muannasga هَٰذِهِ, uzoqdagisiga تِلْكَ keldi."},
+        {"ar": "أَتِلْكَ سَاعَةُ سُعَادَ؟ نَعَمْ، تِلْكَ سَاعَتُهَا.", "uz": "Anavi Suodning soatimi? Ha, u uning soati.", "note": "Ayol ismlari izofada kasra o‘rniga fatha oladi: سُعَادَ."}
+      ],
+      "drill": "Bo‘sh joyga ذَٰلِكَ yoki تِلْكَ qo‘ying: ... طَالِبٌ وَ ... طَالِبَةٌ."
+    },
+    {
+      "n": 8,
+      "title": "«هَٰذَا الْكِتَابُ» — Badal va «أَمَامَ / خَلْفَ»",
+      "rule": "Ishora olmoshidan (هَٰذَا، ذَٰلِكَ، هَٰذِهِ، تِلْكَ) keyin darhol الْ-lik ot kelsa, u badal bo‘lib «bu ...» birikmasini yasaydi (gap tugamaydi, keyin xabar keladi). أَمَامَ (oldida) va خَلْفَ (orqasida) otni kasrali qiladi.",
+      "examples": [
+        {"ar": "هَٰذَا التَّاجِرُ غَنِيٌّ.", "uz": "Bu savdogar boydir.", "note": "هَٰذَا تَاجِرٌ — «Bu savdogar»; هَٰذَا التَّاجِرُ غَنِيٌّ — «Bu savdogar boy»."},
+        {"ar": "ذَٰلِكَ الرَّجُلُ مُدَرِّسٌ جَدِيدٌ.", "uz": "Anavi kishi yangi o‘qituvchidir.", "note": "الرَّجُلُ — badal, مُدَرِّسٌ — xabar."},
+        {"ar": "الْحَدِيقَةُ أَمَامَ الْمَدْرَسَةِ وَالْبَيْتُ خَلْفَهَا.", "uz": "Bog‘ maktabning oldida, uy esa uning orqasida.", "note": "Zarf bo‘lgan أَمَامَ va خَلْفَ dan keyin muzoaf ilayh keladi."}
+      ],
+      "drill": "Ma’no farqini tushuntiring: هَٰذِهِ سَاعَةٌ va هَٰذِهِ السَّاعَةُ جَمِيلَةٌ."
+    },
+    {
+      "n": 9,
+      "title": "Sifat va «الَّذِي»",
+      "rule": "Arab tilida sifat (na’t) o‘zi ta’riflayotgan otdan keyin keladi va unga 4 narsada moslashadi: aniqlik, jins, son va harakatda. ـَانُ bilan tugagan sifatlar (كَسْلَانُ، جَوْعَانُ، عَطْشَانُ) tanvin olmaydi. الَّذِي — «... bo‘lgan».",
+      "examples": [
+        {"ar": "خَالِدٌ تَاجِرٌ غَنِيٌّ.", "uz": "Xolid boy savdogardir.", "note": "تَاجِرٌ va غَنِيٌّ ikkalasi ham noaniq, muzakkar va tanvinli."},
+        {"ar": "الطَّالِبُ الْجَدِيدُ مُجْتَهِدٌ.", "uz": "Yangi talaba tirishqoqdir.", "note": "الْجَدِيدُ sifat bo‘lgani uchun الطَّالِبُ kabi الْـ oldi."},
+        {"ar": "الْوَلَدُ الَّذِي خَرَجَ مِنَ الْقَصْلِ طَالِبٌ.", "uz": "Sinfdan chiqqan bola talabadir.", "note": "الَّذِي birlik muzakkar otni keyingi fe’lli gapga bog‘laydi."}
+      ],
+      "drill": "Sifatni otga moslab tarjima qiling: بَيْتٌ كَبِيرٌ va اللُّغَةُ الْعَرَبِيَّةُ سَهْلَةٌ."
+    },
+    {
+      "n": 10,
+      "title": "الْمُلْحَقَاتُ — Egalik qo‘shimchalari",
+      "rule": "Otga ulanadigan egalik olmoshlari: ـِي (mening), ـَكَ (sening), ـُهُ (uning — erkak), ـهَا (uning — ayol). أَبٌ va أَخٌ izofada وَ oladi: أَبُوكَ، أَخُوهُ. عِنْدِي — menda bor; مَعَ — bilan.",
+      "examples": [
+        {"ar": "مَا اسْمُكَ؟ اسْمِي كَرِيمٌ.", "uz": "Isming nima? Ismim Karim.", "note": "كِتَابِي — kitobim, كِتَابُكَ — kitobing, كِتَابُهُ — kitobi."},
+        {"ar": "أَبُوكَ طَبِيبٌ وَأَخُوهُ مُهَنْدِسٌ.", "uz": "Sening otang shifokor va uning akasi muhandis.", "note": "أَبٌ va أَخٌ egalik olmoshiga ـو orqali ulanadi."},
+        {"ar": "عِنْدِي سَيَّارَةٌ، وَخَرَجَ كَرِيمٌ مَعَ خَالِدٍ.", "uz": "Menda mashina bor va Karim Xolid bilan chiqdi.", "note": "Buyumga عِنْدِي, aka-uka va qarindoshga لِي («menda bor») deyiladi."}
+      ],
+      "drill": "قَلَمٌ so‘ziga qo‘shib ayting: «mening qalamim», «sening qalaming», «uning (ayol) qalami»."
+    },
+    {
+      "n": 11,
+      "title": "«بَيْتِي» — Mening uyim (فِيهِ · فِيهَا · أُحِبُّ)",
+      "rule": "فِي ko‘makchisiga egalik olmoshi qo‘shilganda muzakkar ot uchun فِيهِ («unda / uning ichida»), muannas ot uchun esa فِيهَا bo‘ladi. أُحِبُّ («yaxshi ko‘raman») fe’lidan keyingi ot fatha (َـ) oladi.",
+      "examples": [
+        {"ar": "هَٰذَا بَيْتِي، فِيهِ حَدِيقَةٌ صَغِيرَةٌ.", "uz": "Bu mening uyim, unda kichik bog‘ bor.", "note": "بَيْتٌ muzakkar bo‘lgani uchun فِيهِ ishlatildi."},
+        {"ar": "هَٰذِهِ غُرْفَتِي، فِيهَا نَافِذَةٌ كَبِيرَةٌ.", "uz": "Bu mening xonam, unda katta deraza bor.", "note": "غُرْفَةٌ muannas bo‘lgani uchun فِيهَا ishlatildi."},
+        {"ar": "أُحِبُّ أَبِي وَأُمِّي وَأُحِبُّ اللُّغَةَ الْعَرَبِيَّةَ.", "uz": "Otamni, onamni va arab tilini yaxshi ko‘raman.", "note": "اللُّغَةَ — to‘ldiruvchi (maf‘ulun bihi), shuning uchun fathali."}
+      ],
+      "drill": "Mosini tanlang (فِيهِ yoki فِيهَا): هَٰذَا قَصْلٌ كَبِيرٌ، ... طُلَّابٌ."
+    },
+    {
+      "n": 12,
+      "title": "أَنْتِ · ـكِ · ذَهَبَتْ · الَّتِي — Muannas shakllar",
+      "rule": "Birlikdagi ayol kishiga «sen» deganda أَنْتِ, egalikda esa kasrali ـِكِ (بَيْتُكِ — uying) ishlatiladi. O‘tgan zamon fe’liga muannas uchun sukunli ـَتْ qo‘shiladi: ذَهَبَتْ. Nisbiy olmoshi: الَّتِي.",
+      "examples": [
+        {"ar": "مِنْ أَيْنَ أَنْتِ؟ كَيْفَ حَالُكِ يَا أُمِّي؟", "uz": "Qayerdansiz? Ahvoling qalay, ey onajon?", "note": "Erkakka أَنْتَ / حَالُكَ, ayolga esa أَنْتِ / حَالُكِ deyiladi."},
+        {"ar": "ذَهَبَتْ سُعَادُ إِلَى الْمَدْرَسَةِ.", "uz": "Suod maktabga bordi.", "note": "ذَهَبَ (u bordi — erkak) ← ذَهَبَتْ (u bordi — ayol)."},
+        {"ar": "الْبِنْتُ الَّتِي خَرَجَتْ مِنَ الْبَيْتِ طَالِبَةٌ.", "uz": "Uydan chiqqan qiz talabadir.", "note": "Muzakkarga الَّذِي kelsa, muannasga الَّتِي keladi."}
+      ],
+      "drill": "Gapni muannas shaklga o‘zgartiring: خَرَجَ كَرِيمٌ مِنَ الْقَصْلِ ← ... سُعَادُ مِنَ الْقَصْلِ."
+    },
+    {
+      "n": 13,
+      "title": "هُؤُلَاءِ · أُولَٰئِكَ — Odamlar ko‘pligi",
+      "rule": "Ko‘plik ikki xil bo‘ladi: to‘g‘ri ko‘plik (مُدَرِّسُونَ / طَبِيبَاتٌ) va siniq ko‘plik (طُلَّابٌ، رِجَالٌ، تُجَّارٌ). Aqlli ko‘plikka yaqindan هُؤُلَاءِ («bular»), uzoqdan أُولَٰئِكَ («ular») deyiladi. Olmoshlar: هُمْ / هِنَّ.",
+      "examples": [
+        {"ar": "مَنْ هُؤُلَاءِ؟ هُؤُلَاءِ طُلَّابٌ جُدُدٌ.", "uz": "Bular kimlar? Bular yangi talabalardir.", "note": "هُؤُلَاءِ erkaklar va ayollar ko‘pligi uchun bir xil ishlatiladi."},
+        {"ar": "هُمْ مُهَنْدِسُونَ وَهِنَّ مُمَرِّضَاتٌ.", "uz": "Ular (erkaklar) muhandislar va ular (ayollar) hamshiralardir.", "note": "Fe’lda: erkaklarga ذَهَبُوا, ayollarga ذَهَبْنَ bo‘ladi."},
+        {"ar": "أُولَٰئِكَ التُّجَّارُ كِبَارٌ.", "uz": "Anavi savdogarlar kattadirlar.", "note": "Uzoqdagi ko‘plik uchun ذَٰلِكَ / تِلْكَ o‘rniga أُولَٰئِكَ keladi."}
+      ],
+      "drill": "Ko‘plik shaklga aylantiring: هَٰذَا طَالِبٌ جَدِيدٌ ← هُؤُلَاءِ ..."
+    },
+    {
+      "n": 14,
+      "title": "نَحْنُ · أَنْتُمْ · أَيُّ — Ko‘plik olmoshlar va so‘roq",
+      "rule": "نَحْنُ — biz (بَيْتُنَا — uyimiz, ذَهَبْنَا — bordik); أَنْتُمْ — sizlar (بَيْتُكُمْ — uyingiz, ذَهَبْتُمْ — bordingiz). أَيُّ («qaysi?») doim muzoaf bo‘lib keladi va o‘zidan keyingi otni kasrali qiladi.",
+      "examples": [
+        {"ar": "نَحْنُ طُلَّابٌ، هَٰذِهِ مَدْرَسَتُنَا وَهَٰذَا مُدَرِّسُنَا.", "uz": "Biz talabalarmiz, bu maktabimiz va bu o‘qituvchimizdir.", "note": "ـُنَا qo‘shimchasi «bizning» ma’nosini bildiradi."},
+        {"ar": "أَيْنَ بَيْتُكُمْ يَا أَصْدِقَاءُ؟ ذَهَبْتُمْ إِلَى الْمُدِيرِ؟", "uz": "Uyingiz qayerda, do‘stlar? Direktorga bordingizmi?", "note": "Ko‘plik erkaklarga أَنْتُمْ, egalikda ـكُمْ, fe’lda ـتُمْ keladi."},
+        {"ar": "فِي أَيِّ مَدْرَسَةٍ أَنْتَ؟", "uz": "Sen qaysi maktabdasan?", "note": "فِي sababli أَيُّ kasra oldi, مَدْرَسَةٍ esa muzoaf ilayh."}
+      ],
+      "drill": "Ko‘plikda ayting: نَحْنُ ... (بَيْتٌ ← بَيْتُنَا) va أَنْتُمْ ... (مُدَرِّسٌ ← مُدَرِّسُونَ)."
+    },
+    {
+      "n": 15,
+      "title": "أَنْتُنَّ · ـكُنَّ · قَبْلَ · بَعْدَ — Ayollar ko‘pligi va payt",
+      "rule": "Ko‘plikdagi ayollarga «sizlar» deganda أَنْتُنَّ, egalikda ـكُنَّ (بَيْتُكُنَّ — uyingiz), o‘tgan zamon fe’lida ـتُنَّ (ذَهَبْتُنَّ — bordingizlar) qo‘llanadi. قَبْلَ (oldin) va بَعْدَ (keyin) otni kasrali qiladi.",
+      "examples": [
+        {"ar": "مَنْ أَنْتُنَّ يَا بَنَاتُ؟ نَحْنُ بَنَاتُ الْمُدَرِّسِ.", "uz": "Sizlar kimsiz, qizlar? Biz o‘qituvchining qizlarimiz.", "note": "نَحْنُ («biz») erkak va ayollar uchun bir xil qo‘llanadi."},
+        {"ar": "أَيْنَ ذَهَبْتُنَّ بَعْدَ الدَّرْسِ؟", "uz": "Darsdan keyin qayerga bordingizlar?", "note": "بَعْدَ — keyin; undan keyin kelgan الدَّرْسِ kasra oldi."},
+        {"ar": "رَجَعْتُ مِنَ الْجَامِعَةِ قَبْلَ سَاعَةٍ.", "uz": "Universitetdan bir soat oldin qaytdim.", "note": "رَجَعَ — qaytdi; قَبْلَ سَاعَةٍ — bir soat oldin."}
+      ],
+      "drill": "O‘zbekchaga tarjima qiling: قَبْلَ الدَّرْسِ va أَيْنَ مَدْرَسَتُكُنَّ؟"
+    },
+    {
+      "n": 16,
+      "title": "جَمْعُ غَيْرِ الْعَاقِلِ — Aqlsiz otlar ko‘pligi (1)",
+      "rule": "MUHIM QOIDA: Odamdan boshqa barcha narsa va hayvonlar (aqlsiz otlar) ko‘plikda BIRLIK MUANNAS hukmida bo‘ladi! Ularga هُؤُلَاءِ emas, balki هَٰذِهِ (yaqin) va تِلْكَ (uzoq) ishlatiladi.",
+      "examples": [
+        {"ar": "هَٰذَا كِتَابٌ جَدِيدٌ ← هَٰذِهِ كُتُبٌ جَدِيدَةٌ.", "uz": "Bu yangi kitob ← Bular yangi kitoblardir.", "note": "كُتُبٌ aqlsiz ko‘plik bo‘lgani uchun هَٰذِهِ va جَدِيدَةٌ keldi!"},
+        {"ar": "تِلْكَ بُيُوتٌ كَبِيرَةٌ.", "uz": "Anavilar katta uylardir.", "note": "أُولَٰئِكَ emas, birlik muannas bo‘lgan تِلْكَ tanlandi."},
+        {"ar": "هُؤُلَاءِ طُلَّابٌ صِغَارٌ وَهَٰذِهِ أَقْلَامٌ جَمِيلَةٌ.", "uz": "Bular kichik talabalar, bular esa chiroyli qalamlardir.", "note": "Aqlli va aqlsiz ko‘plikning farqini bir gapda ko‘ring."}
+      ],
+      "drill": "Mos olmoshni tanlang (هَٰذِهِ yoki هُؤُلَاءِ): ... سَيَّارَاتٌ va ... أَطِبَّاءُ."
+    },
+    {
+      "n": 17,
+      "title": "Aqlsiz ko‘plikning gapdagi hukmi (2)",
+      "rule": "Aqlsiz ko‘plik otlar mubtado bo‘lib kelganda ularning xabari, sifati, olmoshi (هِيَ) va fe’li ham doim birlik muannas shaklida bo‘ladi (مَفْتُوحَةٌ، جَدِيدَةٌ، خَرَجَتْ).",
+      "examples": [
+        {"ar": "أَبْوَابُ الْمَدْرَسَةِ مَفْتُوحَةٌ.", "uz": "Maktabning eshiklari ochiqdir.", "note": "أَبْوَابٌ — eshiklar (aqlsiz ko‘plik), xabari مَفْتُوحَةٌ bo‘ldi."},
+        {"ar": "أَيْنَ الْكُتُبُ الْجَدِيدَةُ؟ هِيَ فِي الْمَكْتَبَةِ.", "uz": "Yangi kitoblar qayerda? Ular kutubxonada.", "note": "«Ular» ma’nosida هُمْ emas, balki هِيَ ishlatildi."},
+        {"ar": "الْبُيُوتُ الْكَبِيرَةُ لِلْمُدِيرِ.", "uz": "Katta uylar direktornikidir.", "note": "الْكَبِيرَةُ sifati الْبُيُوتُ ga birlik muannas bo‘lib moslashdi."}
+      ],
+      "drill": "To‘g‘ri xabarni tanlang (مَكْسُورٌ yoki مَكْسُورَةٌ): الْأَقْلَامُ ..."
+    },
+    {
+      "n": 18,
+      "title": "الْمُثَنَّى وَكَمْ — Ikkilik son va «Nechta?» so‘roq‘i",
+      "rule": "Birlik ot oxiriga ـَانِ qo‘shilsa, ikkilik son (musanno) yasaladi: كِتَابَانِ (ikkita kitob). Ishora olmoshlari: هَٰذَانِ (muzakkar) va هَاتَانِ (muannas). كَمْ («nechta?») dan keyingi ot birlik mansub (tanvinli fatha) bo‘ladi!",
+      "examples": [
+        {"ar": "هَٰذَانِ كِتَابَانِ جَدِيدَانِ.", "uz": "Bu ikkisi yangi kitoblardir.", "note": "Ot ham, ishora ham, sifat ham ikkilik shaklida keldi."},
+        {"ar": "هَاتَانِ سَاعَتَانِ جَمِيلَتَانِ.", "uz": "Bu ikkisi chiroyli soatlardir.", "note": "Muannas otda ة ochiq ت ga aylanib ـتَانِ qo‘shiladi."},
+        {"ar": "كَمْ قَلَمًا عِنْدَكَ؟ عِنْدِي قَلَمَانِ.", "uz": "Senda nechta qalam bor? Menda ikkita qalam bor.", "note": "كَمْ dan keyin doim birlik va fathali tanvin (قَلَمًا) keladi."}
+      ],
+      "drill": "So‘roq gap tuzing: «Sinfda nechta talaba bor?» (كَمْ + طَالِبٌ)."
+    },
+    {
+      "n": 19,
+      "title": "الْأَعْدَادُ — Sonlar 3–10 (Muzakkar sanalmish bilan)",
+      "rule": "3 dan 10 gacha sanoq sonlarda jins TESKARI bo‘ladi: sanalmish ot birlikda muzakkar bo‘lsa (كِتَابٌ، طَالِبٌ), son oxirida ـَة keladi (ثَلَاثَةُ ... عَشَرَةُ). Sanalmish esa ko‘plik va kasrali (majrur) bo‘ladi!",
+      "examples": [
+        {"ar": "فِي الْقَصْلِ خَمْسَةُ طُلَّابٍ.", "uz": "Sinfda beshta talaba bor.", "note": "طَالِبٌ muzakkar → son خَمْسَةُ (ـَة bilan), sanalmish ko‘plik kasrali."},
+        {"ar": "عِنْدِي ثَلَاثَةُ كُتُبٍ وَأَرْبَعَةُ أَقْلَامٍ.", "uz": "Menda uchta kitob va to‘rtta qalam bor.", "note": "Son muzoaf bo‘lgani uchun tanvin olmaydi."},
+        {"ar": "ثَمَنُ هَٰذَا الْكِتَابِ عَشَرَةُ رِيَالَاتٍ.", "uz": "Bu kitobning narxi o‘n riyoldir.", "note": "Muzakkar sanalmish bilan عَشَرَةُ dagi شَ fathali o‘qiladi."}
+      ],
+      "drill": "Arabchaga o‘giring: «Yettita erkak» (سَبْعَةٌ + رِجَالٌ)."
+    },
+    {
+      "n": 20,
+      "title": "الْأَعْدَادُ — Sonlar 3–10 (Muannas sanalmish bilan)",
+      "rule": "Agar sanalmish ot birlikda MUANNAS bo‘lsa (غُرْفَةٌ، بِنْتٌ، سَيَّارَةٌ), 3 dan 10 gacha bo‘lgan sonlardan ـَة tushib qoladi (ثَلَاثُ، أَرْبَعُ، خَمْسُ ... عَشْرُ). Sanalmish bu yerda ham ko‘plik va kasrali bo‘ladi.",
+      "examples": [
+        {"ar": "فِي هَٰذَا الْبَيْتِ ثَلَاثُ غُرَفٍ.", "uz": "Bu uyda uchta xona bor.", "note": "Birligi غُرْفَةٌ (muannas) bo‘lgani uchun son ثَلَاثُ bo‘ldi."},
+        {"ar": "لِي أَرْبَعُ أَخَوَاتٍ وَخَمْسُ بَنَاتٍ.", "uz": "Mening to‘rtta opa-singlim va beshta qizim bor.", "note": "Son muannas sanalmishga teskari ravishda muzakkar shaklda keldi."},
+        {"ar": "فِي الْجَامِعَةِ عَشْرُ حَافِلَاتٍ.", "uz": "Universitetda o‘nta avtobus bor.", "note": "Muannas sanalmish oldida عَشْرُ dagi شْ sukunli o‘qiladi."}
+      ],
+      "drill": "Mos sonni tanlang (سِتُّ yoki سِتَّةُ): ... سَيَّارَاتٌ va ... كُتُبٌ."
+    },
+    {
+      "n": 21,
+      "title": "«مَدْرَسَتِي» — Mening maktabim (Umumlashtiruvchi dars)",
+      "rule": "Ushbu takrorlash darsida o‘tilgan barcha qoidalar bir matnda jamlanadi: ishora olmoshlari (هَٰذِهِ، ذَاكَ), ko‘makchilar, izofa, sanoq sonlar, aqlsiz ko‘plik va نُحِبُّ («yaxshi ko‘ramiz») fe’li.",
+      "examples": [
+        {"ar": "هَٰذِهِ مَدْرَسَتِي، هِيَ قَرِيبَةٌ مِنَ الْمَكْتَبَةِ.", "uz": "Bu mening maktabim, u kutubxonaga yaqindir.", "note": "قَرِيبٌ مِنْ — «...ga yaqin»; بَعِيدٌ عَنْ — «...dan uzoq»."},
+        {"ar": "فِيهَا ثَلَاثَةُ أَبْوَابٍ وَفُصُولٌ كَثِيرَةٌ.", "uz": "Unda uchta eshik va ko‘p sinflar bor.", "note": "بَابٌ muzakkar → ثَلَاثَةُ أَبْوَابٍ; فُصُولٌ aqlsiz ko‘plik → كَثِيرَةٌ."},
+        {"ar": "هَٰذَا مَكْتَبُ الْمُدَرِّسِ وَذَاكَ مَكْتَبُ الطُّلَّابِ.", "uz": "Bu o‘qituvchining stoli va anavi talabalarning partasi.", "note": "ذَاكَ ham ذَٰلِكَ kabi uzoqdagi muzakkarga ishora qiladi."}
+      ],
+      "drill": "Gapni tarjima qiling: نَحْنُ نُحِبُّ مَدْرَسَتَنَا وَنُحِبُّ مُدَرِّسَنَا."
+    },
+    {
+      "n": 22,
+      "title": "Tanvin olmaydigan otlar",
+      "rule": "Ayrim ot va sifatlar hech qachon tanvin (ٌـ ٍـ ًـ) olmaydi, oxirida bitta damma (ُـ) turadi: ayol ismlari (رَيْحَانَةُ، سُعَادُ), chet el nomlari (وِلْيَمُ، لَنْدَنُ), ـَانُ qo‘shimchali so‘zlar (مَرْوَانُ), ranglar (أَحْمَرُ، أَبْيَضُ) va مَفَاعِل ko‘pliklar (مَدَارِسُ).",
+      "examples": [
+        {"ar": "مَرْوَانُ وَأَنْوَرُ وَوِلْيَمُ طُلَّابٌ مُجْتَهِدُونَ.", "uz": "Marvon, Anvar va Uilyam tirishqoq talabalardir.", "note": "Uchala atoqli ot ham tanvinsiz — bitta damma bilan o‘qiladi."},
+        {"ar": "هَٰذَا قَلَمٌ أَحْمَرُ وَذَٰلِكَ مِنْدِيلٌ أَبْيَضُ.", "uz": "Bu qizil qalam va anavi oq ro‘molcha.", "note": "Ranglar (أَحْمَرُ، أَبْيَضُ، أَسْوَدُ، أَصْفَرُ، أَخْضَرُ، أَزْرَقُ) tanvin olmaydi."},
+        {"ar": "فِي الْمَدِينَةِ مَدَارِسُ وَفَنَادِقُ كَثِيرَةٌ.", "uz": "Shaharda maktablar va mehmonxonalar ko‘pdir.", "note": "مَدَارِسُ va فَنَادِقُ qolipidagi ko‘pliklar tanvin olmaydi."}
+      ],
+      "drill": "Qaysi so‘zlar tanvin olmasligini ayting: خَالِدٌ · سُعَادُ · لَنْدَنُ · كِتَابٌ · أَخْضَرُ."
+    },
+    {
+      "n": 23,
+      "title": "Kasra o‘rniga Fatha!",
+      "rule": "Tanvin olmaydigan (g‘ayri munsarif) otlar ko‘makchi yoki muzoafdan keyin majrur bo‘lganda kasra (ِـ) emas, FATHA (َـ) oladi! Ammo boshiga الْـ qo‘shilsa yoki o‘zi muzoaf bo‘lsa, oddiy kasra (ِـ) qaytadi.",
+      "examples": [
+        {"ar": "سَافَرْتُ إِلَى لَنْدَنَ وَذَهَبْتُ إِلَى أَنْوَرَ.", "uz": "Londonga safar qildim va Anvarga bordim.", "note": "إِلَى dan keyin kasra o‘rniga fatha oldi!"},
+        {"ar": "دَرَسْتُ فِي مَدَارِسَ كَثِيرَةٍ.", "uz": "Ko‘p maktablarda o‘qidim.", "note": "مَدَارِسَ — fatha oldi; oddiy sifat كَثِيرَةٍ esa kasra oldi."},
+        {"ar": "دَرَسْتُ فِي الْمَدَارِسِ الْكَثِيرَةِ.", "uz": "Ko‘p maktablarda o‘qidim.", "note": "الْـ qo‘shilgani sababli الْمَدَارِسِ yana odatdagidek kasrali bo‘ldi!"}
+      ],
+      "drill": "Oxirgi harakatiga e’tibor berib o‘qing: كِتَابُ رَيْحَانَةَ، فِي فَنَادِقَ، فِي الْفَنَادِقِ."
+    }
+  ]
+}

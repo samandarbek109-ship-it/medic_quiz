@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin — Arab tili 1-kitob</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#faf6f0; margin:0; padding:20px; color:#2b2118; }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 20px; }
+    .card { background:#fff; border-radius:14px; padding:14px 16px; border:1px solid #ece4d8; margin-bottom:10px; box-shadow:0 4px 14px rgba(60,42,20,.06); }
+    .row { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
+    .btn { border:none; border-radius:10px; padding:8px 14px; font-weight:700; cursor:pointer; font-size:13px; }
+    .ok { background:#3a9d5d; color:#fff; } .no { background:#d64545; color:#fff; }
+    .tag { border-radius:999px; padding:2px 10px; font-size:11px; font-weight:700; }
+    .pending { background:#fff3d6; color:#9a7412; } .approved { background:#e6f6ea; color:#2c7a44; } .rejected { background:#fdeaea; color:#b03a3a; }
+    input { padding:9px 12px; border-radius:10px; border:1px solid #d8cfc0; font-size:14px; width:280px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛠 Admin panel — to'lovlar</h1>
+  <div class="card">
+    <div class="row"><b>Admin secret:</b> <input id="secret" type="password" placeholder="ADMIN_SECRET (.env)"><button class="btn ok" onclick="load()">Yuklash</button></div>
+  </div>
+  <div id="list"></div>
+  <h1 style="margin-top:24px;font-size:16px">👥 Foydalanuvchilar</h1>
+  <div id="users"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+async function api(p, m) {
+  const r = await fetch(p, { method: m || 'GET', headers: { 'X-Admin-Secret': $('secret').value } });
+  if (!r.ok) { alert(r.status === 403 ? 'Secret noto\'g\'ri' : 'Xatolik'); return null; }
+  return r.json();
+}
+async function load() {
+  const d = await api('/api/admin/payments');
+  if (!d) return;
+  $('list').innerHTML = d.payments.length ? d.payments.map(p => `
+    <div class="card"><div class="row">
+      <div><b>${p.id}</b> · ${esc(p.name||'')} (id: <code>${p.user_id}</code>)<br><small>${p.days} kun · ${p.amount} so'm · ${new Date(p.created*1000).toLocaleString()}</small></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="tag ${p.status}">${p.status}</span>
+        ${p.status==='pending' ? `<button class="btn ok" onclick="decide('${p.id}','approved')">✅</button>
+        <button class="btn no" onclick="decide('${p.id}','rejected')">❌</button>` : ''}
+      </div>
+    </div></div>`).join('') : '<div class="card">To\'lovlar yo\'q</div>';
+  const u = await api('/api/admin/users');
+  if (u) {
+    const now = Date.now()/1000;
+    $('users').innerHTML = u.users.length ? u.users.map(x => `
+      <div class="card"><div class="row">
+        <div><b>${esc(x.name||'')}</b> <code>${x.id}</code><br><small>Testlar: ${Object.keys(x.results||{}).length} · ${new Date(x.created*1000).toLocaleDateString()}</small></div>
+        <span class="tag ${x.sub_until>now?'approved':'pending'}">${x.sub_until>now ? 'PREMIUM '+Math.ceil((x.sub_until-now)/86400)+' kun' : 'bepul'}</span>
+      </div></div>`).join('') : '<div class="card">Foydalanuvchilar yo\'q</div>';
+  }
+}
+async function decide(id, act) { const d = await api('/api/admin/payment/'+id+'/'+act, 'POST'); if (d && d.ok) load(); }
+function esc(s){return String(s==null?'':s).replace(/</g,'&lt;');}
+</script>
+</body>
+</html>
