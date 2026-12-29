@@ -1,12 +1,395 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-:root{ --tg-theme-bg-color:#0f172a; --tg-theme-text-color:#f1f5f9; --tg-theme-hint-color:#94a3b8; --tg-theme-link-color:#38bdf8; --tg-theme-button-color:#0ea5e9; --tg-theme-button-text-color:#ffffff; --tg-theme-secondary-bg-color:#1e293b; }
-html,body,#root{ height:100%; }
-body{ background:var(--tg-theme-bg-color); color:var(--tg-theme-text-color); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overscroll-behavior:none; }
-.no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{scrollbar-width:none}
-.card{ background:var(--tg-theme-secondary-bg-color); border:1px solid rgba(255,255,255,.08); border-radius:16px; }
-.btn-primary{ background:var(--tg-theme-button-color); color:var(--tg-theme-button-text-color); border-radius:12px; font-weight:600; }
-.btn-primary:active{ transform:scale(.98); opacity:.9; }
-.chip{ border-radius:999px; padding:4px 10px; font-size:12px; font-weight:600; }
-input,select,textarea{ outline:none; }
+
+/* ============================================================
+   Telegram dizayn tizimi (Telegram Web/Android bilan bir xil)
+   Ranglar `themeParams` dan keladi; quyidagilar — zaxira palitralar.
+   ============================================================ */
+:root {
+  color-scheme: light;
+
+  /* Telegram light palitrasi */
+  --tg-bg: #ffffff;
+  --tg-sec: #efeff4;
+  --tg-text: #000000;
+  --tg-hint: #707579;
+  --tg-link: #2481cc;
+  --tg-btn: #2481cc;
+  --tg-btn-text: #ffffff;
+  --tg-header: #ffffff;
+  --tg-line: rgba(0, 0, 0, 0.09);
+  --tg-surface: rgba(0, 0, 0, 0.045);
+  --tg-surface-2: rgba(0, 0, 0, 0.07);
+  --tg-accent: #2481cc;
+  --tg-chat: #e6ebee;
+  --tg-bubble-in: #ffffff;
+  --tg-bubble-out: #eeffde;
+  --tg-bubble-text-in: #000000;
+  --tg-bubble-text-out: #000000;
+  --tg-shadow: 0 1px 2px rgba(16, 35, 47, 0.06);
+  --tg-ok: #0f9d58;
+  --tg-warn: #b8791b;
+  --tg-bad: #d93025;
+
+  /* Eski nomlar (moslik uchun) */
+  --tg-theme-bg-color: var(--tg-bg);
+  --tg-theme-secondary-bg-color: var(--tg-sec);
+  --tg-theme-text-color: var(--tg-text);
+  --tg-theme-hint-color: var(--tg-hint);
+  --tg-theme-link-color: var(--tg-link);
+  --tg-theme-button-color: var(--tg-btn);
+  --tg-theme-button-text-color: var(--tg-btn-text);
+}
+
+:root[data-scheme='dark'] {
+  color-scheme: dark;
+
+  /* Telegram dark palitrasi */
+  --tg-bg: #17212b;
+  --tg-sec: #232e3c;
+  --tg-text: #f5f5f5;
+  --tg-hint: #7d8b99;
+  --tg-link: #6ab2f2;
+  --tg-btn: #5288c1;
+  --tg-btn-text: #ffffff;
+  --tg-header: #17212b;
+  --tg-line: rgba(255, 255, 255, 0.08);
+  --tg-surface: rgba(255, 255, 255, 0.06);
+  --tg-surface-2: rgba(255, 255, 255, 0.1);
+  --tg-accent: #64b5f6;
+  --tg-chat: #0e1621;
+  --tg-bubble-in: #182533;
+  --tg-bubble-out: #2b5278;
+  --tg-bubble-text-in: #ffffff;
+  --tg-bubble-text-out: #ffffff;
+  --tg-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --tg-ok: #4fd18b;
+  --tg-warn: #e2a93b;
+  --tg-bad: #ff7b72;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--tg-bg);
+  color: var(--tg-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Tez ishlash uchun: og'ir blur/soya yo'q, transition'lar qisqa */
+*,
+*::before,
+*::after {
+  transition-duration: 120ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+img,
+video {
+  -webkit-user-drag: none;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--tg-accent) 35%, transparent);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+/* ---------------- Telegram komponentlari ---------------- */
+.card {
+  background: var(--tg-sec);
+  border: 1px solid var(--tg-line);
+  border-radius: 12px;
+}
+
+.card-flat {
+  background: var(--tg-sec);
+  border-radius: 12px;
+}
+
+.btn-primary {
+  background: var(--tg-btn);
+  color: var(--tg-btn-text);
+  border-radius: 10px;
+  font-weight: 500;
+  font-size: 15px;
+  min-height: 40px;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.btn-primary:active {
+  opacity: 0.82;
+  transform: scale(0.985);
+}
+.btn-primary:disabled {
+  opacity: 0.55;
+}
+
+.btn-ghost {
+  background: var(--tg-surface);
+  color: var(--tg-text);
+  border-radius: 10px;
+  font-weight: 500;
+  min-height: 36px;
+}
+.btn-ghost:active {
+  background: var(--tg-surface-2);
+}
+
+.chip {
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--tg-surface);
+  color: var(--tg-hint);
+}
+
+/* ro'yxat qatori — Telegram settings uslubi */
+.list {
+  background: var(--tg-sec);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  background: var(--tg-sec);
+  transition: background 90ms ease;
+}
+.list-row + .list-row {
+  box-shadow: inset 0 1px 0 var(--tg-line);
+}
+.list-row:active {
+  background: var(--tg-surface);
+}
+
+.section-title {
+  font-size: 13px;
+  color: var(--tg-hint);
+  padding: 0 14px 6px;
+  font-weight: 500;
+}
+
+.avatar {
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--tg-surface);
+  flex: none;
+}
+
+/* header/tabbar */
+.tg-header {
+  background: var(--tg-header);
+  box-shadow: 0 1px 0 var(--tg-line);
+}
+
+.tg-tabbar {
+  background: var(--tg-sec);
+  box-shadow: 0 -1px 0 var(--tg-line);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tg-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 1;
+  padding: 6px 0 4px;
+  font-size: 10px;
+  color: var(--tg-hint);
+  position: relative;
+}
+.tg-tab[data-active='true'] {
+  color: var(--tg-accent);
+}
+.tg-tab svg {
+  width: 26px;
+  height: 26px;
+}
+.tg-tab:active {
+  opacity: 0.7;
+}
+
+/* input */
+.tg-input {
+  background: var(--tg-surface);
+  color: var(--tg-text);
+  border-radius: 18px;
+  padding: 8px 14px;
+  font-size: 15px;
+  border: none;
+}
+.tg-input::placeholder {
+  color: var(--tg-hint);
+}
+
+input,
+select,
+textarea,
+button {
+  outline: none;
+  font-family: inherit;
+}
+input,
+select,
+textarea {
+  color: var(--tg-text);
+}
+select option {
+  background: var(--tg-bg);
+  color: var(--tg-text);
+}
+
+/* ---------------- chat ---------------- */
+.chat-bg {
+  background: var(--tg-chat);
+}
+
+.bubble {
+  position: relative;
+  max-width: 82%;
+  padding: 7px 10px 6px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.3;
+  box-shadow: var(--tg-shadow);
+  word-break: break-word;
+  animation: bubble-in 140ms ease-out;
+}
+.bubble-out {
+  background: var(--tg-bubble-out);
+  color: var(--tg-bubble-text-out);
+  border-bottom-right-radius: 4px;
+}
+.bubble-in {
+  background: var(--tg-bubble-in);
+  color: var(--tg-bubble-text-in);
+  border-bottom-left-radius: 4px;
+}
+.bubble-time {
+  font-size: 11px;
+  opacity: 0.62;
+  margin-left: 6px;
+  float: right;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.date-sep {
+  align-self: center;
+  background: color-mix(in srgb, var(--tg-hint) 22%, transparent);
+  color: var(--tg-text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin: 6px auto;
+}
+
+/* ovozli xabar — Telegram uslubidagi pleer */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 190px;
+}
+.voice-play {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--tg-btn);
+  color: var(--tg-btn-text);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.voice-play:active {
+  opacity: 0.8;
+}
+.voice-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  flex: 1;
+  cursor: pointer;
+}
+.voice-wave span {
+  width: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.35;
+}
+.voice-wave span.on {
+  opacity: 1;
+}
+.voice-meta {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+/* skeleton (tez yuklanish hissi) */
+.skeleton {
+  background: linear-gradient(90deg, var(--tg-surface) 25%, var(--tg-surface-2) 37%, var(--tg-surface) 63%);
+  background-size: 400% 100%;
+  animation: sk 1.1s ease infinite;
+  border-radius: 10px;
+}
+@keyframes sk {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+/* Telegram'da tizim shrifti — shrift yuklamaymiz (tezroq) */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

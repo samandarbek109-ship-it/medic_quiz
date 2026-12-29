@@ -85,18 +85,18 @@ export default function Recitation() {
     <div className="space-y-3">
       <div className="card p-4 space-y-2">
         <p className="text-sm font-semibold">🎬 Video yodlash</p>
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-tg-hint">
           Faqat shu yerda yozib olish mumkin (galereyadan yuklash bloklangan). Maksimal {LIMIT_SEC / 60} daqiqa, video avtomatik siqiladi.
         </p>
-        <select value={taskId} onChange={(e) => setTaskId(e.target.value)} className="w-full bg-white/10 rounded-xl px-3 py-2 text-sm">
+        <select value={taskId} onChange={(e) => setTaskId(e.target.value)} className="w-full bg-tg-surface rounded-xl px-3 py-2 text-sm">
           <option value="">Topshiriqni tanlang…</option>
           {tasks.map((t: any) => <option key={t.id} value={t.id}>{t.title} — {t.lessons?.title ?? ''}</option>)}
         </select>
 
         {recording ? (
           <div className="text-center py-3">
-            <p className="text-rose-400 text-2xl font-bold tabular-nums">● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
-            <button onClick={stop} className="mt-2 px-4 py-2 rounded-xl bg-rose-500/20 text-rose-300 text-sm">Yozishni to'xtatish</button>
+            <p className="text-bad text-2xl font-bold tabular-nums">● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
+            <button onClick={stop} className="mt-2 px-4 py-2 rounded-xl bg-bad/15 text-bad text-sm">Yozishni to'xtatish</button>
           </div>
         ) : (
           <button onClick={start} className="btn-primary w-full py-2.5 text-sm">Kamerani yoqish va yozish</button>
@@ -113,12 +113,12 @@ export default function Recitation() {
       </div>
 
       <div className="card p-4">
-        <p className="text-xs text-slate-400 mb-2">Yuborilgan videolar</p>
-        {mine.length === 0 && <p className="text-xs text-slate-500">Hali yuborilmagan</p>}
+        <p className="text-xs text-tg-hint mb-2">Yuborilgan videolar</p>
+        {mine.length === 0 && <p className="text-xs text-tg-hint">Hali yuborilmagan</p>}
         {mine.map((r: any) => (
-          <div key={r.id} className="flex justify-between text-xs py-1.5 border-b border-white/5 last:border-0">
+          <div key={r.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
             <span>{fmtDate(r.created_at)} · {r.duration_sec}s</span>
-            <span className={r.status === 'approved' ? 'text-emerald-400' : r.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'}>
+            <span className={r.status === 'approved' ? 'text-ok' : r.status === 'rejected' ? 'text-bad' : 'text-warn'}>
               {r.status === 'approved' ? `${r.score} ball ${'★'.repeat(r.stars ?? 0)}` : r.status === 'rejected' ? 'rad etildi' : 'tekshirilmoqda'}
             </span>
           </div>

@@ -23,7 +23,7 @@ export default function TeacherPanel() {
       <div className="flex gap-1 overflow-x-auto no-scrollbar">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`whitespace-nowrap flex-1 px-2 py-1.5 rounded-lg text-[11px] ${tab === t.id ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+            className={`whitespace-nowrap flex-1 px-2 py-1.5 rounded-lg text-[11px] ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
             {t.label}
           </button>
         ))}
@@ -62,31 +62,31 @@ function QueueTab({ q }: any) {
         <div key={r.id} className="card p-3 space-y-2">
           <div className="flex justify-between text-xs">
             <span className="font-semibold">{r.profiles?.first_name} {r.profiles?.last_name}</span>
-            <span className="text-slate-400">{fmtDateTime(r.created_at)} · {r.duration_sec}s</span>
+            <span className="text-tg-hint">{fmtDateTime(r.created_at)} · {r.duration_sec}s</span>
           </div>
-          <p className="text-[11px] text-slate-400">{r.tasks?.title}</p>
+          <p className="text-[11px] text-tg-hint">{r.tasks?.title}</p>
           {r.video_url && <video src={r.video_url} controls className="w-full rounded-lg max-h-56 bg-black" />}
           <div className="flex gap-2">
-            <input placeholder="Ball" type="number" className="w-16 bg-white/10 rounded-lg px-2 py-1 text-xs"
+            <input placeholder="Ball" type="number" className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
               onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), score: e.target.value } })} />
-            <input placeholder="★1-3" type="number" min={1} max={3} className="w-16 bg-white/10 rounded-lg px-2 py-1 text-xs"
+            <input placeholder="★1-3" type="number" min={1} max={3} className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
               onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), stars: e.target.value } })} />
-            <input placeholder="Izoh" className="flex-1 bg-white/10 rounded-lg px-2 py-1 text-xs"
+            <input placeholder="Izoh" className="flex-1 bg-tg-surface rounded-lg px-2 py-1 text-xs"
               onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), feedback: e.target.value } })} />
           </div>
           <div className="flex gap-2">
-            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs">Tasdiqlash</button>
-            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">Rad etish</button>
+            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg bg-ok/15 text-ok text-xs">Tasdiqlash</button>
+            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-bad/15 text-bad text-xs">Rad etish</button>
           </div>
         </div>
       ))}
       <div className="card p-3">
-        <p className="text-xs text-slate-400 mb-2">Oxirgi test natijalari</p>
-        {(q.data?.attempts ?? []).length === 0 && <p className="text-xs text-slate-500">Hali yo'q</p>}
+        <p className="text-xs text-tg-hint mb-2">Oxirgi test natijalari</p>
+        {(q.data?.attempts ?? []).length === 0 && <p className="text-xs text-tg-hint">Hali yo'q</p>}
         {(q.data?.attempts ?? []).map((a: any) => (
-          <div key={a.id} className="flex justify-between text-xs py-1.5 border-b border-white/5 last:border-0">
+          <div key={a.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
             <span>{a.profiles?.first_name} · {a.tests?.title}</span>
-            <span className="text-sky-400">{a.score}/{a.max_score} {a.status === 'auto_finished' && '🚨'}</span>
+            <span className="text-tg-accent">{a.score}/{a.max_score} {a.status === 'auto_finished' && '🚨'}</span>
           </div>
         ))}
       </div>
@@ -134,25 +134,25 @@ function LiveTab({ s }: any) {
   return (
     <div className="space-y-3">
       <div className="card p-3 space-y-2">
-        <p className="text-xs text-slate-400">Yangi jonli dars</p>
+        <p className="text-xs text-tg-hint">Yangi jonli dars</p>
         <select value={form.groupId} onChange={(e) => setForm({ ...form, groupId: e.target.value })}
-          className="w-full bg-white/10 rounded-lg px-2 py-2 text-xs">
+          className="w-full bg-tg-surface rounded-lg px-2 py-2 text-xs">
           <option value="">Guruhni tanlang</option>
           {(groups.data ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select>
         <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
-          placeholder="Dars nomi (masalan: Anatomiya — 3-mavzu)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+          placeholder="Dars nomi (masalan: Anatomiya — 3-mavzu)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
         <div className="flex gap-2">
           <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
-            className="flex-1 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+            className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
           <input type="number" min={5} value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}
-            placeholder="daqiqa" className="w-20 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+            placeholder="daqiqa" className="w-20 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
         </div>
         <div className="flex gap-2">
           <input value={form.zoomMeetingId} onChange={(e) => setForm({ ...form, zoomMeetingId: e.target.value })}
-            placeholder="Zoom ID (ixtiyoriy)" className="flex-1 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+            placeholder="Zoom ID (ixtiyoriy)" className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
           <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
-            placeholder="Parol" className="w-24 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+            placeholder="Parol" className="w-24 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
         </div>
         <button onClick={create} disabled={busy} className="btn-primary w-full py-2 text-sm disabled:opacity-50">
           {busy ? '⏳' : 'Rejalashtirish'}
@@ -165,19 +165,19 @@ function LiveTab({ s }: any) {
           <div className="flex justify-between items-start gap-2">
             <div>
               <p className="text-sm font-semibold">{x.title}</p>
-              <p className="text-[11px] text-slate-400 mb-1">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
+              <p className="text-[11px] text-tg-hint mb-1">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
             </div>
-            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded bg-rose-500/20 text-rose-300">o'chirish</button>
+            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded bg-bad/15 text-bad">o'chirish</button>
           </div>
-          {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-slate-500">Davomat yo'q</p>}
+          {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-tg-hint">Davomat yo'q</p>}
           {(x.attendance ?? []).map((a: any) => (
             <div key={a.id} className="flex items-center justify-between text-xs py-1">
               <span>{a.profiles?.first_name} {a.profiles?.last_name}</span>
               <span className="flex items-center gap-2">
-                <span className={a.status === 'present' ? 'text-emerald-400' : a.status === 'late' ? 'text-amber-400' : 'text-rose-400'}>
+                <span className={a.status === 'present' ? 'text-ok' : a.status === 'late' ? 'text-warn' : 'text-bad'}>
                   {a.status} · {a.duration_minutes} daq{a.penalty_points ? ` · −${a.penalty_points}` : ''}
                 </span>
-                {a.penalty_points > 0 && <button onClick={() => waive(a)} className="text-sky-400">bekor qilish</button>}
+                {a.penalty_points > 0 && <button onClick={() => waive(a)} className="text-tg-accent">bekor qilish</button>}
               </span>
             </div>
           ))}
@@ -206,11 +206,11 @@ function StudentsTab() {
         <div key={u.id} className="card p-3 flex items-center gap-2">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold truncate">{u.first_name} {u.last_name}</p>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-[11px] text-tg-hint truncate">
               @{u.username ?? '—'}{u.group ? ` · ${u.group}` : ''} · obuna {fmtDate(u.subscription_end)}
             </p>
           </div>
-          <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-sky-500/20 text-sky-300 text-[11px]">💬 yozish</button>
+          <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-tg-btn/20 text-tg-accent text-[11px]">💬 yozish</button>
         </div>
       ))}
     </div>
@@ -226,10 +226,10 @@ function ProctorTab({ q }: any) {
       {logs.map((l: any) => (
         <div key={l.id} className="card p-3 text-xs flex justify-between">
           <div>
-            <p className="font-semibold text-amber-300">{l.event}</p>
-            <p className="text-slate-400">{l.profiles?.first_name} {l.profiles?.last_name}</p>
+            <p className="font-semibold text-warn">{l.event}</p>
+            <p className="text-tg-hint">{l.profiles?.first_name} {l.profiles?.last_name}</p>
           </div>
-          <span className="text-slate-500">{fmtDateTime(l.created_at)}</span>
+          <span className="text-tg-hint">{fmtDateTime(l.created_at)}</span>
         </div>
       ))}
     </div>

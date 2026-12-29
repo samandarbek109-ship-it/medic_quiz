@@ -33,10 +33,10 @@ export default function StudentFinance() {
   const secs = Math.floor((diff % 6e4) / 1000);
 
   const state = data.is_blocked || diff <= 0
-    ? { label: 'Bloklangan', cls: 'bg-rose-500/20 text-rose-300', hint: 'Obuna muddati tugagan. Faqat moliya va admin bilan chat ochiq.' }
-    : days >= 7 ? { label: 'Faol', cls: 'bg-emerald-500/20 text-emerald-300', hint: 'Obuna faol — barcha bo\'limlar ochiq.' }
-    : days >= 3 ? { label: 'Ogohlantirish', cls: 'bg-amber-500/20 text-amber-300', hint: 'Muddat yaqinlashdi — bot eslatma yubordi.' }
-    : { label: 'Kritik', cls: 'bg-rose-500/20 text-rose-300', hint: '1–3 kun qoldi! Tez to\'lov qiling.' };
+    ? { label: 'Bloklangan', cls: 'bg-bad/15 text-bad', hint: 'Obuna muddati tugagan. Faqat moliya va admin bilan chat ochiq.' }
+    : days >= 7 ? { label: 'Faol', cls: 'bg-ok/15 text-ok', hint: 'Obuna faol — barcha bo\'limlar ochiq.' }
+    : days >= 3 ? { label: 'Ogohlantirish', cls: 'bg-warn/15 text-warn', hint: 'Muddat yaqinlashdi — bot eslatma yubordi.' }
+    : { label: 'Kritik', cls: 'bg-bad/15 text-bad', hint: '1–3 kun qoldi! Tez to\'lov qiling.' };
 
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -61,14 +61,14 @@ export default function StudentFinance() {
         </div>
         <div className="grid grid-cols-4 gap-2 text-center my-3">
           {[['Kun', days], ['Soat', hours], ['Daqiqa', mins], ['Soniya', secs]].map(([l, v]) => (
-            <div key={String(l)} className="bg-white/5 rounded-xl py-2">
+            <div key={String(l)} className="bg-tg-surface rounded-xl py-2">
               <p className="text-xl font-bold tabular-nums">{String(v).padStart(2, '0')}</p>
-              <p className="text-[10px] text-slate-400">{l}</p>
+              <p className="text-[10px] text-tg-hint">{l}</p>
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-slate-400">Tugash sanasi: {fmtDate(data.subscription_end)}</p>
-        <p className="text-[11px] mt-1 text-slate-300">{state.hint}</p>
+        <p className="text-[11px] text-tg-hint">Tugash sanasi: {fmtDate(data.subscription_end)}</p>
+        <p className="text-[11px] mt-1 text-tg-text">{state.hint}</p>
       </div>
 
       <div className="card p-4 space-y-2">
@@ -76,7 +76,7 @@ export default function StudentFinance() {
         <div className="grid grid-cols-2 gap-2">
           {METHODS.map((m) => (
             <button key={m.id} onClick={() => { setMethod(m.id); haptic(); }}
-              className={`p-2 rounded-xl text-xs text-left ${method === m.id ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+              className={`p-2 rounded-xl text-xs text-left ${method === m.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
               <b>{m.label}</b>
               <span className="block opacity-70 text-[10px] mt-0.5">{m.note}</span>
             </button>
@@ -89,16 +89,16 @@ export default function StudentFinance() {
       </div>
 
       <div className="card p-4">
-        <p className="text-xs text-slate-400 mb-2">To'lovlar tarixi</p>
-        {(data.payments ?? []).length === 0 && <p className="text-xs text-slate-500">To'lovlar yo'q</p>}
+        <p className="text-xs text-tg-hint mb-2">To'lovlar tarixi</p>
+        {(data.payments ?? []).length === 0 && <p className="text-xs text-tg-hint">To'lovlar yo'q</p>}
         {(data.payments ?? []).map((p: any) => (
-          <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-white/5 last:border-0">
+          <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
             <div>
               <p>{fmtSum(p.amount_uzs)} · {p.method}</p>
-              <p className="text-[10px] text-slate-500">{fmtDate(p.created_at)}</p>
+              <p className="text-[10px] text-tg-hint">{fmtDate(p.created_at)}</p>
             </div>
             <span className={
-              p.status === 'approved' ? 'text-emerald-400' : p.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'
+              p.status === 'approved' ? 'text-ok' : p.status === 'rejected' ? 'text-bad' : 'text-warn'
             }>
               {p.status === 'approved' ? 'tasdiqlandi' : p.status === 'rejected' ? 'rad etildi' : 'kutilmoqda'}
             </span>

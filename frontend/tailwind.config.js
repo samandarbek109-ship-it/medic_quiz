@@ -1,2 +1,41 @@
 /** @type {import('tailwindcss').Config} */
-export default { content: ["./index.html","./src/**/*.{ts,tsx}"], theme: { extend: { colors: { tg: { bg: 'var(--tg-theme-bg-color,#0f172a)', text: 'var(--tg-theme-text-color,#f1f5f9)', hint: 'var(--tg-theme-hint-color,#94a3b8)', link: 'var(--tg-theme-link-color,#38bdf8)', button: 'var(--tg-theme-button-color,#0ea5e9)', buttonText: 'var(--tg-theme-button-text-color,#ffffff)', secondary: 'var(--tg-theme-secondary-bg-color,#1e293b)' } } } }, plugins: [] }
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        tg: {
+          bg: 'var(--tg-bg)',
+          sec: 'var(--tg-sec)',
+          text: 'var(--tg-text)',
+          hint: 'var(--tg-hint)',
+          link: 'var(--tg-link)',
+          accent: 'var(--tg-accent)',
+          surface: 'var(--tg-surface)',
+          surface2: 'var(--tg-surface-2)',
+          line: 'var(--tg-line)',
+          chat: 'var(--tg-chat)',
+          bubbleIn: 'var(--tg-bubble-in)',
+          bubbleOut: 'var(--tg-bubble-out)',
+          btn: 'var(--tg-btn)',
+          btnText: 'var(--tg-btn-text)',
+          /* eski nomlar */
+          secondary: 'var(--tg-sec)',
+          button: 'var(--tg-btn)',
+          buttonText: 'var(--tg-btn-text)',
+          hint2: 'var(--tg-hint)',
+          ok: 'var(--tg-ok)',
+          warn: 'var(--tg-warn)',
+          bad: 'var(--tg-bad)',
+        },
+      },
+      borderRadius: {
+        tg: '10px',
+      },
+      transitionDuration: {
+        tg: '120ms',
+      },
+    },
+  },
+  plugins: [],
+};

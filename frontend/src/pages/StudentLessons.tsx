@@ -46,15 +46,15 @@ export default function StudentLessons() {
     const task = lesson.tasks?.[0];
     return (
       <div className="space-y-3">
-        <button onClick={() => { setOpenId(null); haptic(); }} className="text-xs text-sky-400">← Darslar ro'yxati</button>
+        <button onClick={() => { setOpenId(null); haptic(); }} className="text-xs text-tg-accent">← Darslar ro'yxati</button>
         <div className="card p-4">
-          <p className="text-[11px] text-slate-400">{lesson.module_title}</p>
+          <p className="text-[11px] text-tg-hint">{lesson.module_title}</p>
           <h2 className="font-bold text-lg">{lesson.title}</h2>
-          <p className="text-sm text-slate-400 mt-1">{lesson.description || 'Tavsif kiritilmagan'}</p>
-          <div className="flex gap-2 text-[11px] mt-2 text-slate-400">
+          <p className="text-sm text-tg-hint mt-1">{lesson.description || 'Tavsif kiritilmagan'}</p>
+          <div className="flex gap-2 text-[11px] mt-2 text-tg-hint">
             <span>⏱ {lesson.duration_min} daq</span>
             <span>📅 {fmtDate(lesson.deadline_at)}</span>
-            {lesson.stars > 0 && <span className="text-amber-400">{'★'.repeat(lesson.stars)}{'☆'.repeat(3 - lesson.stars)}</span>}
+            {lesson.stars > 0 && <span className="text-warn">{'★'.repeat(lesson.stars)}{'☆'.repeat(3 - lesson.stars)}</span>}
           </div>
         </div>
 
@@ -68,31 +68,31 @@ export default function StudentLessons() {
               }}
             />
             <div className="flex items-center gap-2 p-3 text-xs">
-              <span className="text-slate-400">Ko'rilgan: <b className="text-sky-400">{watched}%</b></span>
-              <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
-                <div className="h-full bg-sky-500" style={{ width: `${watched}%` }} />
+              <span className="text-tg-hint">Ko'rilgan: <b className="text-tg-accent">{watched}%</b></span>
+              <div className="flex-1 h-1.5 bg-tg-surface rounded-full overflow-hidden">
+                <div className="h-full bg-tg-btn" style={{ width: `${watched}%` }} />
               </div>
               {[1, 1.25, 1.5, 2].map((s) => (
                 <button key={s} onClick={() => { if (videoRef.current) videoRef.current.playbackRate = s; setSpeed(s); haptic(); }}
-                  className={`px-2 py-0.5 rounded ${speed === s ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>{s}x</button>
+                  className={`px-2 py-0.5 rounded ${speed === s ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>{s}x</button>
               ))}
             </div>
           </div>
         ) : (
-          <div className="card p-6 text-center text-sm text-slate-400">🎬 Video hali yuklanmagan (o'qituvchi joylaydi)</div>
+          <div className="card p-6 text-center text-sm text-tg-hint">🎬 Video hali yuklanmagan (o'qituvchi joylaydi)</div>
         )}
 
         {lesson.pdf_url && (
           <a href={lesson.pdf_url} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
-            <span>📄 Dars materiali (PDF)</span><span className="text-sky-400">Yuklab olish ↓</span>
+            <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
           </a>
         )}
 
         {task && (
           <div className="card p-4 space-y-2">
-            <p className="text-xs text-slate-400">Vazifa</p>
+            <p className="text-xs text-tg-hint">Vazifa</p>
             <p className="font-semibold text-sm">{task.title}</p>
-            <p className="text-[11px] text-slate-400">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
+            <p className="text-[11px] text-tg-hint">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
             {task.kind === 'test' && !guest && (
               <button onClick={() => nav(`/tests?lesson=${lesson.id}`)} className="btn-primary w-full py-2 text-sm">📝 Testni boshlash</button>
             )}
@@ -107,7 +107,7 @@ export default function StudentLessons() {
             {busy ? 'Saqlanmoqda…' : 'Darsni yakunladim ✓'}
           </button>
         )}
-        {guest && <div className="card p-3 text-xs text-slate-400">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
+        {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
       </div>
     );
   }
@@ -119,35 +119,48 @@ export default function StudentLessons() {
   return (
     <div className="space-y-3">
       <div className="card p-4">
-        <div className="flex justify-between text-sm mb-2">
-          <span className="font-semibold">Kurs progressi</span>
-          <span className="text-sky-400">{done}/{total}</span>
+        <div className="flex items-baseline justify-between mb-2">
+          <span className="text-[15px] font-semibold">Kurs progressi</span>
+          <span className="text-tg-accent text-[15px] font-semibold tabular">{done}/{total}</span>
         </div>
-        <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-          <div className="h-full bg-sky-500 transition-all" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+        <div className="h-2 bg-tg-surface rounded-full overflow-hidden">
+          <div className="h-full bg-tg-btn" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </div>
-        <p className="text-[11px] text-slate-400 mt-2">Darslar ketma-ket ochiladi: oldingi dars yakunlangach keyingisi ochiladi.</p>
+        <p className="text-[12px] text-tg-hint mt-2">Darslar ketma-ket ochiladi: oldingi dars yakunlangach keyingisi ochiladi.</p>
       </div>
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 
-      {lessons.map((l: any) => (
-        <button
-          key={l.id} disabled={!l.unlocked} onClick={() => { setOpenId(l.id); haptic(); }}
-          className={`card w-full text-left p-4 flex gap-3 ${l.unlocked ? '' : 'opacity-50'}`}
-        >
-          <div className="text-2xl">{!l.unlocked ? '🔒' : l.completed ? '✅' : '▶️'}</div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[11px] text-slate-400">{l.module_title}</p>
-            <p className="font-semibold text-sm truncate">{l.title}</p>
-            <div className="flex gap-3 text-[11px] text-slate-400 mt-1">
-              <span>⏱ {l.duration_min} daq</span>
-              <span className={l.overdue ? 'text-rose-400' : ''}>📅 {fmtDate(l.deadline_at)}</span>
-              {l.stars > 0 && <span className="text-amber-400">{'★'.repeat(l.stars)}</span>}
-            </div>
-          </div>
-        </button>
-      ))}
+      <div className="list">
+        {lessons.map((l: any, i: number) => (
+          <button
+            key={l.id}
+            disabled={!l.unlocked}
+            onClick={() => { setOpenId(l.id); haptic(); }}
+            className={`list-row w-full text-left ${l.unlocked ? '' : 'opacity-55'}`}
+          >
+            <span
+              className={`w-9 h-9 rounded-full grid place-items-center text-[13px] font-semibold flex-none ${
+                l.completed ? 'bg-ok/15 text-ok' : l.unlocked ? 'bg-tg-btn/15 text-tg-accent' : 'bg-tg-surface text-tg-hint'
+              }`}
+            >
+              {l.completed ? '✓' : l.unlocked ? i + 1 : '🔒'}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-2">
+                <span className="flex-1 text-[15px] font-medium truncate">{l.title}</span>
+                {l.stars > 0 && <span className="text-warn text-[12px] flex-none">{'★'.repeat(l.stars)}</span>}
+              </span>
+              <span className="flex items-center gap-2 text-[12.5px] text-tg-hint">
+                <span className="truncate">{l.module_title || 'Dars'}</span>
+                <span className="flex-none">· {l.duration_min} daq</span>
+                <span className={`flex-none ${l.overdue ? 'text-bad' : ''}`}>· {fmtDate(l.deadline_at)}</span>
+              </span>
+            </span>
+            <span className="text-tg-hint text-[18px] leading-none flex-none">›</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

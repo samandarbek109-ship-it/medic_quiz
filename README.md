@@ -114,6 +114,25 @@ proktoring jurnali.
 reply, o'qilgan belgisi, xabarni o'chirish (o'zi yoki o'qituvchi/admin), realtime yangilanish,
 **1:1 audio/video qo'ng'iroq** (WebRTC + Supabase Realtime signaling).
 
+## Dizayn va tezlik (Telegram uslubi)
+
+- **Dizayn tizimi** — `frontend/src/index.css`: Telegram `themeParams` dan keladigan ranglar
+  (`--tg-bg`, `--tg-sec`, `--tg-text`, `--tg-hint`, `--tg-btn` ...), light **va** dark palitra,
+  Telegram'dagi kabi `.list`/`.list-row`, `.card`, `.bubble`, `.tg-tabbar`, `.chat-bg`.
+  Shrift — tizim shrifti (Facebook/Telegram uslubi), veb-shrift yuklanmaydi.
+- **Mavzu** — `applyTelegramTheme()` `themeChanged` hodisasini tinglaydi: foydalanuvchi Telegram'da
+  tungi rejimni almashtirsa, ilova darhol o'sha palitraga o'tadi (`setHeaderColor`, `setBottomBarColor`).
+- **Chat** — Telegram'dagi kabi chatlar ro'yxati (avatar, oxirgi xabar, vaqt, o'qilmagan badge) →
+  chat oynasi (pufakchalar, sana ajratgichlari, `✓✓`, javob, ovozli xabar pleeri).
+- **Tezlik**:
+  - sahifalar `React.lazy` bilan bo'lingan — birinchi yuklashda faqat kerakli chunk;
+  - `@supabase/supabase-js` (230 KB) faqat chat/mehmon/testlarda dinamik yuklanadi;
+  - vendor chunk'lar (`react`, `supabase`) alohida — yangilanishda kesh saqlanadi;
+  - polling faqat oyna ko'rinib turganda (`visibilitychange`), xabar o'zgarmasa state yangilanmaydi;
+  - imzolangan media URL'lari qayta ishlatiladi — ovoz/rasm qayta yuklanmaydi va **qotmaydi**;
+  - bitta umumiy `<audio>` elementi (ustma-ust pleerlar yo'q), davomiylik bir marta aniqlanib keshlanadi;
+  - skeletons + optimistik yuborish (xabar darhol ko'rinadi).
+
 **Realtime:** xabar saqlangach `tg-api` Supabase Realtime'ga `room:<id>` kanaliga broadcast yuboradi —
 qabul qiluvchining chat oynasi darhol yangilanadi; zaxira sifatida har 6 sekundda polling va
 panellarda (admin/ustoz) 15–30 sekundlik avtomatik yangilanish ishlaydi.

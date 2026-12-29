@@ -20,7 +20,7 @@ export default function AdminPanel() {
       <div className="flex gap-1 overflow-x-auto no-scrollbar">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`whitespace-nowrap flex-1 py-1.5 px-2 rounded-lg text-[11px] ${tab === t.id ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+            className={`whitespace-nowrap flex-1 py-1.5 px-2 rounded-lg text-[11px] ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
             {t.label}
           </button>
         ))}
@@ -75,14 +75,14 @@ function UsersTab() {
   return (
     <div className="space-y-2">
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism / username / telegram_id bo'yicha izlash"
-        className="w-full bg-white/10 rounded-xl px-3 py-2 text-sm" />
+        className="w-full bg-tg-surface rounded-xl px-3 py-2 text-sm" />
       <div className="flex gap-1 text-[11px]">
         {[['all', 'Hammasi'], ['student', 'O\'quvchi'], ['teacher', 'O\'qituvchi'], ['admin', 'Admin'], ['blocked', 'Bloklangan']].map(([k, l]) => (
           <button key={k} onClick={() => setFilter(k)}
-            className={`flex-1 py-1 rounded-lg ${filter === k ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>{l}</button>
+            className={`flex-1 py-1 rounded-lg ${filter === k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>{l}</button>
         ))}
       </div>
-      <p className="text-[11px] text-slate-400">{list.length} ta foydalanuvchi</p>
+      <p className="text-[11px] text-tg-hint">{list.length} ta foydalanuvchi</p>
 
       {list.length === 0 && <Empty text="Foydalanuvchi topilmadi" />}
       {list.map((u: any) => {
@@ -94,35 +94,35 @@ function UsersTab() {
               <img src={u.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.first_name)}`} className="w-9 h-9 rounded-full" alt="" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate">
-                  {u.first_name} {u.last_name} {isMe && <span className="text-[10px] text-sky-400">(siz)</span>}
+                  {u.first_name} {u.last_name} {isMe && <span className="text-[10px] text-tg-accent">(siz)</span>}
                 </p>
-                <p className="text-[11px] text-slate-400 truncate">
+                <p className="text-[11px] text-tg-hint truncate">
                   @{u.username ?? '—'} · tg {u.telegram_id}{u.group_name ? ` · ${u.group_name}` : ''}
                 </p>
               </div>
               <div className="text-right text-[10px]">
-                <span className={`chip ${u.role === 'admin' ? 'bg-sky-500/20 text-sky-300' : u.role === 'teacher' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10'}`}>{u.role}</span>
-                {u.is_blocked && <p className="text-rose-400 mt-1">blok</p>}
+                <span className={`chip ${u.role === 'admin' ? 'bg-tg-btn/20 text-tg-accent' : u.role === 'teacher' ? 'bg-ok/15 text-ok' : 'bg-tg-surface'}`}>{u.role}</span>
+                {u.is_blocked && <p className="text-bad mt-1">blok</p>}
               </div>
             </div>
-            <p className={`text-[11px] ${expired ? 'text-rose-400' : 'text-slate-400'}`}>Obuna: {fmtDate(u.subscription_end)}</p>
+            <p className={`text-[11px] ${expired ? 'text-bad' : 'text-tg-hint'}`}>Obuna: {fmtDate(u.subscription_end)}</p>
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               {!isMe && (
                 <>
                   <select value={u.role} onChange={(e) => setRole(u, e.target.value)}
-                    className="bg-white/10 rounded-lg px-2 py-1">
+                    className="bg-tg-surface rounded-lg px-2 py-1">
                     <option value="student">student</option><option value="teacher">teacher</option><option value="admin">admin</option>
                   </select>
-                  <button onClick={() => block(u)} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                  <button onClick={() => block(u)} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'bg-ok/15 text-ok' : 'bg-bad/15 text-bad'}`}>
                     {u.is_blocked ? 'blokdan chiqarish' : 'bloklash'}
                   </button>
-                  <button onClick={() => extend(u, 30)} className="px-2 py-1 rounded-lg bg-white/10">+30 kun</button>
-                  <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-sky-500/20 text-sky-300">💬 yozish</button>
+                  <button onClick={() => extend(u, 30)} className="px-2 py-1 rounded-lg bg-tg-surface">+30 kun</button>
+                  <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-tg-btn/20 text-tg-accent">💬 yozish</button>
                 </>
               )}
               {u.telegram_id && (
                 <a href={`https://t.me/${u.username ?? ''}`} target="_blank" rel="noreferrer"
-                  className={`px-2 py-1 rounded-lg bg-white/10 ${u.username ? '' : 'hidden'}`}>Telegram</a>
+                  className={`px-2 py-1 rounded-lg bg-tg-surface ${u.username ? '' : 'hidden'}`}>Telegram</a>
               )}
             </div>
           </div>
@@ -168,13 +168,13 @@ function GroupsTab() {
   return (
     <div className="space-y-3">
       <div className="card p-3 space-y-2">
-        <p className="text-xs text-slate-400">Yangi guruh</p>
+        <p className="text-xs text-tg-hint">Yangi guruh</p>
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-          placeholder="Guruh nomi (masalan 102-guruh)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+          placeholder="Guruh nomi (masalan 102-guruh)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
         <input value={form.schedule} onChange={(e) => setForm({ ...form, schedule: e.target.value })}
-          placeholder="Jadval (Du/Cho/Ju 18:00)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-xs" />
+          placeholder="Jadval (Du/Cho/Ju 18:00)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-xs" />
         <select value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })}
-          className="w-full bg-white/10 rounded-lg px-2 py-2 text-xs">
+          className="w-full bg-tg-surface rounded-lg px-2 py-2 text-xs">
           <option value="">O'qituvchi tanlanmagan</option>
           {teachers.map((t: any) => <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>)}
         </select>
@@ -191,25 +191,25 @@ function GroupsTab() {
             <div className="flex justify-between">
               <div>
                 <p className="text-sm font-semibold">{g.name}</p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-tg-hint">
                   {g.schedule ?? 'jadval yo\'q'} · {g.teacher ? `${g.teacher.first_name} ${g.teacher.last_name}` : 'o\'qituvchisiz'} · {members.length} o'quvchi
                 </p>
               </div>
-              <button onClick={() => setOpenId(editing ? null : g.id)} className="text-[11px] px-2 py-1 rounded bg-white/10">
+              <button onClick={() => setOpenId(editing ? null : g.id)} className="text-[11px] px-2 py-1 rounded bg-tg-surface">
                 {editing ? 'yopish' : 'a\'zolar'}
               </button>
             </div>
             {editing && (
               <div className="space-y-1 max-h-64 overflow-y-auto">
-                {students.length === 0 && <p className="text-[11px] text-slate-500">O'quvchilar yo'q — ular botga kirganda paydo bo'ladi</p>}
+                {students.length === 0 && <p className="text-[11px] text-tg-hint">O'quvchilar yo'q — ular botga kirganda paydo bo'ladi</p>}
                 {students.map((s: any) => (
-                  <label key={s.id} className="flex items-center gap-2 text-xs p-1.5 rounded bg-white/5">
+                  <label key={s.id} className="flex items-center gap-2 text-xs p-1.5 rounded bg-tg-surface">
                     <input type="checkbox" checked={set.has(s.id)} onChange={(e) => {
                       const next = new Set(set);
                       e.target.checked ? next.add(s.id) : next.delete(s.id);
                       setSel({ ...sel, [g.id]: next });
                     }} />
-                    <span className="flex-1 truncate">{s.first_name} {s.last_name} <span className="text-slate-500">@{s.username ?? '—'}</span></span>
+                    <span className="flex-1 truncate">{s.first_name} {s.last_name} <span className="text-tg-hint">@{s.username ?? '—'}</span></span>
                   </label>
                 ))}
                 <button onClick={() => saveMembers(g)} className="btn-primary w-full py-2 text-xs mt-1">Saqlash</button>
@@ -240,15 +240,15 @@ function FinanceTab() {
         <div key={p.id} className="card p-3 space-y-2">
           <div className="flex justify-between text-xs">
             <span className="font-semibold">{p.profiles?.first_name} {p.profiles?.last_name}</span>
-            <span className={p.status === 'approved' ? 'text-emerald-400' : p.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'}>{p.status}</span>
+            <span className={p.status === 'approved' ? 'text-ok' : p.status === 'rejected' ? 'text-bad' : 'text-warn'}>{p.status}</span>
           </div>
-          <p className="text-[11px] text-slate-400">{fmtSum(p.amount_uzs)} · {p.method} · {fmtDateTime(p.created_at)}</p>
+          <p className="text-[11px] text-tg-hint">{fmtSum(p.amount_uzs)} · {p.method} · {fmtDateTime(p.created_at)}</p>
           <div className="flex gap-2">
-            {p.receipt_url && <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-400 px-2 py-1 rounded bg-white/10">🧾 Chek</a>}
+            {p.receipt_url && <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[11px] text-tg-accent px-2 py-1 rounded bg-tg-surface">🧾 Chek</a>}
             {p.status === 'pending' && (
               <>
-                <button onClick={() => review(p, 'approved')} className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs">Tasdiqlash</button>
-                <button onClick={() => review(p, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">Rad etish</button>
+                <button onClick={() => review(p, 'approved')} className="flex-1 py-1.5 rounded-lg bg-ok/15 text-ok text-xs">Tasdiqlash</button>
+                <button onClick={() => review(p, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-bad/15 text-bad text-xs">Rad etish</button>
               </>
             )}
           </div>
@@ -275,26 +275,26 @@ function StatsTab() {
         {Object.entries(s).map(([k, v]) => (
           <div key={k} className="card p-3">
             <p className="text-xl font-bold">{k === 'revenue' ? fmtSum(Number(v)) : String(v)}</p>
-            <p className="text-[10px] text-slate-400">{labels[k] ?? k}</p>
+            <p className="text-[10px] text-tg-hint">{labels[k] ?? k}</p>
           </div>
         ))}
       </div>
       <div className="card p-3">
-        <p className="text-xs text-slate-400 mb-2">Qarzdorlar</p>
-        {(stats.data?.debtors ?? []).length === 0 && <p className="text-xs text-slate-500">Yo'q 👍</p>}
+        <p className="text-xs text-tg-hint mb-2">Qarzdorlar</p>
+        {(stats.data?.debtors ?? []).length === 0 && <p className="text-xs text-tg-hint">Yo'q 👍</p>}
         {(stats.data?.debtors ?? []).map((d: any) => (
           <div key={d.id} className="flex justify-between text-xs py-1">
             <span>{d.first_name} {d.last_name}</span>
-            <span className="text-rose-400">{fmtDate(d.subscription_end)}</span>
+            <span className="text-bad">{fmtDate(d.subscription_end)}</span>
           </div>
         ))}
       </div>
       <div className="card p-3">
-        <p className="text-xs text-slate-400 mb-2">Audit jurnali</p>
+        <p className="text-xs text-tg-hint mb-2">Audit jurnali</p>
         {(stats.data?.audit ?? []).map((a: any) => (
-          <div key={a.id} className="flex justify-between text-[11px] py-1 border-b border-white/5 last:border-0">
+          <div key={a.id} className="flex justify-between text-[11px] py-1 border-b border-tg-line last:border-0">
             <span>{a.action} · {a.profiles?.first_name ?? 'system'}</span>
-            <span className="text-slate-500">{fmtDateTime(a.created_at)}</span>
+            <span className="text-tg-hint">{fmtDateTime(a.created_at)}</span>
           </div>
         ))}
       </div>
