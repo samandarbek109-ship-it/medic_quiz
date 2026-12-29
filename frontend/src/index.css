@@ -1101,3 +1101,146 @@ select option {
   background: color-mix(in srgb, var(--tg-accent) 12%, transparent);
 }
 .quick-name { font-size: 11px; font-weight: 600; color: var(--tg-text); }
+
+/* ============================================================
+   «Nafis» qatlam — tipografiya, radius, soyalar, o'yin kartalari
+   (mavjud Telegram palitrasi ustiga yumshoq, toza ko'rinish)
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.006em;
+}
+h1, h2, h3, p, span, button { text-wrap: pretty; }
+.tabular, .num { font-variant-numeric: tabular-nums; }
+
+/* sarlavha: ozgina shaffof, yumshoq chegara */
+.tg-header {
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  background: color-mix(in srgb, var(--tg-header) 88%, transparent);
+  border-bottom: 1px solid var(--tg-line);
+}
+
+/* kartalar */
+.card {
+  border-radius: 16px;
+  border: 1px solid var(--tg-line);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--tg-sec) 96%, var(--tg-bg)) 0%,
+    var(--tg-sec) 100%);
+  box-shadow: 0 1px 2px rgba(16, 35, 47, .05), 0 8px 24px -18px rgba(16, 35, 47, .28);
+}
+
+/* tugmalar */
+.btn-primary {
+  border-radius: 14px;
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 15px;
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--tg-btn) 92%, #fff) 0%, var(--tg-btn) 100%);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--tg-btn) 70%, transparent);
+  transition: transform .13s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease, opacity .15s ease;
+}
+.btn-primary:active { transform: scale(.975); box-shadow: 0 2px 8px -6px rgba(0,0,0,.4); }
+.btn-ghost { border-radius: 13px; min-height: 40px; font-weight: 500; }
+
+/* ro'yxat qatorlari */
+.list-row { transition: background .14s ease; }
+.list-row:active { background: var(--tg-surface); }
+
+/* pastki panel */
+.tg-tabbar {
+  background: color-mix(in srgb, var(--tg-sec) 92%, transparent);
+  backdrop-filter: saturate(1.5) blur(18px);
+  -webkit-backdrop-filter: saturate(1.5) blur(18px);
+  box-shadow: 0 -1px 0 var(--tg-line), 0 -12px 30px -24px rgba(16, 35, 47, .5);
+}
+.tg-tab { gap: 3px; padding: 7px 0 5px; font-weight: 500; transition: color .16s ease, transform .16s ease; }
+.tg-tab:active { transform: translateY(1px); }
+.tg-tab svg { width: 24px; height: 24px; transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.tg-tab[data-active='true'] svg { transform: translateY(-1px) scale(1.04); }
+.tg-tab span[data-active='true'] { font-weight: 600; }
+
+/* hero kartalar */
+.games-hero, .agent-hero {
+  border-radius: 18px;
+  box-shadow: 0 14px 34px -22px rgba(20, 60, 110, .75);
+}
+.ai-card, .games-card-row {
+  border-radius: 18px;
+  box-shadow: 0 12px 30px -20px rgba(20, 60, 110, .7);
+  transition: transform .14s cubic-bezier(.2,.8,.2,1);
+}
+.ai-card:active, .games-card-row:active { transform: scale(.985); }
+
+/* tezkor ikonkalar — besh yo'nalish, ixcham va toza */
+.quick-row { gap: 7px; }
+.quick-tile {
+  border-radius: 18px;
+  padding: 9px 3px 8px;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--tg-sec) 92%, var(--tg-bg)) 0%, var(--tg-sec) 100%);
+  border: 1px solid var(--tg-line);
+  box-shadow: 0 1px 2px rgba(16, 35, 47, .05);
+  transition: transform .13s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease;
+}
+.quick-tile:active { transform: scale(.94); }
+.quick-ico {
+  width: 34px; height: 34px; border-radius: 12px; font-size: 17px;
+  background: color-mix(in srgb, var(--tg-accent) 13%, transparent);
+}
+.quick-name { font-size: 10.5px; letter-spacing: -0.01em; }
+
+/* o'yinlar ro'yxati */
+.game-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 18px;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--tg-sec) 94%, var(--tg-bg)) 0%, var(--tg-sec) 100%);
+  border: 1px solid var(--tg-line);
+  box-shadow: 0 1px 2px rgba(16, 35, 47, .05), 0 10px 26px -22px rgba(16, 35, 47, .5);
+  transition: transform .13s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease;
+}
+.game-row:active { transform: scale(.985); box-shadow: 0 1px 2px rgba(16,35,47,.06); }
+.game-tile {
+  width: 54px; height: 54px;
+  border-radius: 16px;
+  display: grid; place-items: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 8px 20px -14px rgba(0,0,0,.6);
+}
+.g-1 { background: linear-gradient(145deg, #4f8ef7, #2f6fe0); }
+.g-2 { background: linear-gradient(145deg, #3ec2c4, #199aa8); }
+.g-3 { background: linear-gradient(145deg, #f2994a, #e06b2c); }
+.g-4 { background: linear-gradient(145deg, #9b7bf0, #6f4fd8); }
+.game-meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.game-pill {
+  font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--tg-accent) 14%, transparent);
+  color: var(--tg-accent);
+}
+.game-play {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tg-btnText);
+  background: var(--tg-btn);
+  box-shadow: 0 6px 16px -12px color-mix(in srgb, var(--tg-btn) 80%, transparent);
+}
+
+/* harakatni kamaytirish sozlamasi hurmat qilinadi */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}

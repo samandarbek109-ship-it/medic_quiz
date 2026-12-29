@@ -73,6 +73,22 @@ function publicUrl(path?: string | null): string | null {
 }
 
 /* ---------------- onlayn holat ---------------- */
+/** haqiqiy faollik: heartbeat (last_seen_at) + chatga yozgan oxirgi xabari — qaysi biri yangiroq */
+async function activityOf(ids: string[]): Promise<Record<string, string | null>> {
+  const out: Record<string, string | null> = {};
+  if (!ids.length) return out;
+  const { data: profs } = await sb.from('profiles').select('id,last_seen_at').in('id', ids);
+  for (const p of profs ?? []) out[p.id] = p.last_seen_at ?? null;
+  const { data: msgs } = await sb.from('messages')
+    .select('sender_id, created_at').in('sender_id', ids)
+    .order('created_at', { ascending: false }).limit(600);
+  for (const m of msgs ?? []) {
+    const cur = out[m.sender_id];
+    if (!cur || new Date(m.created_at).getTime() > new Date(cur).getTime()) out[m.sender_id] = m.created_at;
+  }
+  return out;
+}
+
 async function touch(me: any) {
   await sb.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', me.id);
   return { ok: true, at: new Date().toISOString() };
@@ -119,6 +135,16 @@ async function members(me: any, body: any) {
   for (const p of staff ?? []) push(p);
 
   const list = [...map.values()];
+  // oxirgi xabar vaqti ham hisobga olinadi — faollik haqiqiy bo'lsin
+  const act = await activityOf(list.map((m: any) => m.id));
+  for (const m of list) {
+    const cur = m.lastSeen ? new Date(m.lastSeen).getTime() : 0;
+    const NEW = act[m.id] ? new Date(act[m.id] as string).getTime() : 0;
+    if (NEW > cur) {
+      m.lastSeen = act[m.id] as string;
+      m.online = now - NEW < ONLINE_MS;
+    }
+  }
   list.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   return { members: list, online: list.filter((m) => m.online).length, total: list.length };
 }
@@ -127,12 +153,13 @@ async function members(me: any, body: any) {
 async function seen(me: any, body: any) {
   const ids: string[] = Array.isArray(body.userIds) ? body.userIds.slice(0, 400) : [];
   if (!ids.length) return { seen: {} };
-  const { data } = await sb.from('profiles').select('id,last_seen_at').in('id', ids);
+  const act = await activityOf(ids);
   const now = Date.now();
   const out: Record<string, { online: boolean; lastSeen: string | null }> = {};
-  for (const p of data ?? []) {
-    const t = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
-    out[p.id] = { online: now - t < ONLINE_MS, lastSeen: p.last_seen_at ?? null };
+  for (const id of ids) {
+    const val = act[id] ?? null;
+    const t = val ? new Date(val).getTime() : 0;
+    out[id] = { online: now - t < ONLINE_MS, lastSeen: val };
   }
   return { seen: out };
 }
