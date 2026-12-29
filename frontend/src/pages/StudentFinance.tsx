@@ -4,10 +4,10 @@ import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 
 const METHODS = [
-  { id: 'click', label: 'Click', note: 'Click ilovasi → to\'lov → chekni yuklang' },
-  { id: 'payme', label: 'Payme', note: 'Payme ilovasi orqali o\'tkazing' },
-  { id: 'uzum', label: 'Uzum', note: 'Uzum Bank orqali to\'lov' },
-  { id: 'manual', label: 'Naqd / bank', note: 'Administratorga naqd topshiring' },
+  { id: 'click', label: 'Click', icon: '💳', note: 'Click → to‘lov → chek rasm' },
+  { id: 'payme', label: 'Payme', icon: '🟦', note: 'Payme ilovasi orqali' },
+  { id: 'uzum', label: 'Uzum', icon: '🟪', note: 'Uzum Bank orqali' },
+  { id: 'manual', label: 'Naqd', icon: '💵', note: 'Administratorga topshiring' },
 ];
 
 export default function StudentFinance() {
@@ -76,9 +76,14 @@ export default function StudentFinance() {
         <div className="grid grid-cols-2 gap-2">
           {METHODS.map((m) => (
             <button key={m.id} onClick={() => { setMethod(m.id); haptic(); }}
-              className={`p-2 rounded-xl text-xs text-left ${method === m.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
-              <b>{m.label}</b>
-              <span className="block opacity-70 text-[10px] mt-0.5">{m.note}</span>
+              className={`p-3 rounded-2xl text-left flex items-center gap-2.5 ${
+                method === m.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'
+              }`}>
+              <span className="w-9 h-9 rounded-xl grid place-items-center text-[17px] bg-black/10 shrink-0">{m.icon}</span>
+              <span className="min-w-0">
+                <b className="text-[13px]">{m.label}</b>
+                <span className="block opacity-70 text-[10.5px] leading-tight">{m.note}</span>
+              </span>
             </button>
           ))}
         </div>
