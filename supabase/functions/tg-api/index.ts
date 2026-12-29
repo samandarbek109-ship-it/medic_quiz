@@ -96,6 +96,22 @@ const requireAdmin = (me: any) => {
   if (me.role !== 'admin') throw new HttpError(403, 'Faqat admin');
 };
 
+/* chek rasmini telegramga yuborish (multipart) */
+async function sendReceiptPhoto(tgIds: number[], bytes: Uint8Array, mime: string, caption: string) {
+  if (!BOT_TOKEN || !bytes.length) return;
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+  await Promise.all(tgIds.filter(Boolean).map(async (id) => {
+    try {
+      const form = new FormData();
+      form.append('chat_id', String(id));
+      form.append('caption', caption);
+      form.append('parse_mode', 'HTML');
+      form.append('photo', new Blob([bytes], { type: mime || 'image/jpeg' }), `chek.${ext}`);
+      await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`, { method: 'POST', body: form });
+    } catch { /* rasm yuborilmasa matn baribir ketdi */ }
+  }));
+}
+
 async function notify(tgIds: number[], text: string) {
   if (!BOT_TOKEN) return;
   await Promise.all(tgIds.filter(Boolean).map((id) =>
@@ -467,7 +483,21 @@ async function paymentReceipt(me: any, body: any) {
   }).select().single();
   if (error) throw new HttpError(500, error.message);
   const staff = await staffTelegramIds();
-  await notify(staff, `🧾 <b>${me.first_name}</b> to'lov cheki yubordi: ${body.amount} so'm`);
+  const caption =
+    `🧾 <b>${me.first_name} ${me.last_name ?? ''}</b> to'lov cheki yubordi\n` +
+    `💰 ${Number(body.amount ?? 0).toLocaleString('ru-RU')} so'm · ${body.periodDays ?? 30} kun` +
+    (me.username ? `\n👤 @${me.username}` : '') +
+    `\n✅ Tasdiqlash: Admin panel → To'lovlar`;
+  if (body.fileBase64) {
+    try {
+      const bytes = Uint8Array.from(atob(body.fileBase64), (c) => c.charCodeAt(0));
+      await sendReceiptPhoto(staff, bytes, body.mime ?? 'image/jpeg', caption);
+    } catch {
+      await notify(staff, caption); // rasm bo'lmasa matn
+    }
+  } else {
+    await notify(staff, caption);
+  }
   return data;
 }
 
@@ -501,16 +531,22 @@ async function testStart(me: any, body: any) {
 }
 
 async function testSubmit(me: any, body: any) {
-  const { data: attempt } = await sb.from('test_attempts').select('*, tests(duration_sec, lesson_id, tasks(deadline_at))').eq('id', body.attemptId).single();
+  const { data: attempt } = await sb.from('test_attempts').select('*, tests(kind, duration_sec, lesson_id, tasks(deadline_at))').eq('id', body.attemptId).single();
   if (!attempt || attempt.student_id !== me.id) throw new HttpError(403, 'Ruxsat yo`q');
   if (attempt.status !== 'in_progress') throw new HttpError(400, 'Urinish yopilgan');
-  const { data: qs } = await sb.from('questions').select('id,correct_index,points').eq('test_id', attempt.test_id);
   const answers = body.answers ?? {};
   let score = 0;
   let max = 0;
-  for (const q of qs ?? []) {
-    max += q.points ?? 1;
-    if (Number(answers[q.id]) === q.correct_index) score += q.points ?? 1;
+  if (attempt.tests?.kind === 'html') {
+    // HTML test: sahifa postMessage orqali natijani yuboradi (0..max)
+    max = Math.max(1, Math.min(1000, Number(body.htmlMax ?? 100) || 100));
+    score = Math.max(0, Math.min(max, Number(body.htmlScore ?? 0) || 0));
+  } else {
+    const { data: qs } = await sb.from('questions').select('id,correct_index,points').eq('test_id', attempt.test_id);
+    for (const q of qs ?? []) {
+      max += q.points ?? 1;
+      if (Number(answers[q.id]) === q.correct_index) score += q.points ?? 1;
+    }
   }
   const deadline = attempt.tests?.tasks?.deadline_at;
   const onTime = deadline ? new Date() <= new Date(deadline) : true;

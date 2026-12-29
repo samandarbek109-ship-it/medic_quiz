@@ -28,6 +28,9 @@ export default function Tests() {
   const [busy, setBusy] = useState(false);
   const [cameraOk, setCameraOk] = useState<boolean | null>(null);
   const [plays, setPlays] = useState(0);
+  const [htmlScore, setHtmlScore] = useState<{ score: number; max: number } | null>(null);
+  const [htmlFull, setHtmlFull] = useState(false);
+  const htmlFrame = useRef<HTMLIFrameElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const finishedRef = useRef(false);
@@ -80,7 +83,7 @@ export default function Tests() {
   async function start(t: any) {
     setBusy(true);
     try {
-      if (!cameraOk) {
+      if (!cameraOk && t.kind !== 'html') {
         await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
         setCameraOk(true);
       }
@@ -88,6 +91,8 @@ export default function Tests() {
       const g = await call('test_get', { testId: t.id });
       if (g.blocked) { popup(`Bu testni allaqachon topshirgansiz (${g.last_score?.score}/${g.last_score?.max}). Qayta topshirish uchun o'qituvchi ruxsati kerak.`); return; }
       setTest({ ...t, ...g.test });
+      setHtmlScore(null);
+      setHtmlFull(false);
       setAttemptId(a.id);
       setQuestions(shuffle(g.questions ?? []).map((q: any) => ({ ...q, opts: shuffle((q.options ?? []).map((o: string, i: number) => ({ o, i }))) })));
       setAnswers({}); setResult(null); setWarnings(0); setPlays(0); finishedRef.current = false;
@@ -102,13 +107,33 @@ export default function Tests() {
     finishedRef.current = true;
     setBusy(true);
     try {
-      const r = await call('test_submit', { attemptId, answers, autoFinished: auto });
+      const r = test?.kind === 'html'
+        ? await call('html_test_submit', {
+          attemptId,
+          score: htmlScore?.score ?? htmlScore?.max ?? 100,
+          max: htmlScore?.max ?? 100,
+        })
+        : await call('test_submit', { attemptId, answers, autoFinished: auto });
       setResult({ ...r, auto });
       notifyHaptic(r.score / Math.max(1, r.max_score) >= 0.6 ? 'success' : 'error');
       catalog.reload();
     } catch (e: any) { popup(e.message); }
     finally { setBusy(false); setAttemptId(null); setTest(null); setQuestions([]); }
   }
+
+  // HTML test sahifasi natijani postMessage bilan yuboradi
+  useEffect(() => {
+    if (test?.kind !== 'html' || !attemptId) return;
+    const onMsg = (e: MessageEvent) => {
+      const d: any = e.data;
+      if (!d || d.type !== 'score') return;
+      const max = Math.max(1, Number(d.max ?? 100) || 100);
+      const score = Math.max(0, Math.min(max, Number(d.score ?? 0) || 0));
+      setHtmlScore({ score, max });
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [test?.kind, attemptId]);
 
   const unlockedLessons = useMemo(
     () => new Set((catalog.data?.lessons ?? []).filter((l: any) => l.unlocked).map((l: any) => l.id)),
@@ -117,6 +142,43 @@ export default function Tests() {
   const available = tests.filter((t) => !lessonFilter ? true : t.lesson_id === lessonFilter);
 
   if (guest) return <Empty text="Testlar Telegram orqali ochiladi" />;
+
+  if (attemptId && test && test.kind === 'html') {
+    return (
+      <div className="space-y-2">
+        <div className="card p-3 flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold truncate">{test.title}</p>
+            <p className="text-[11px] text-tg-hint">
+              🧩 HTML test{htmlScore ? ` · natija: ${htmlScore.score}/${htmlScore.max}` : ' · topshiring'}
+            </p>
+          </div>
+          <button onClick={() => setHtmlFull(true)} className="chip bg-tg-surface text-[11.5px]">⤢ kattalashtirish</button>
+          <button disabled={busy} onClick={() => submit(false)} className="btn-primary px-3 py-2 text-[12.5px] disabled:opacity-50">
+            {busy ? '…' : 'Yakunlash'}
+          </button>
+        </div>
+        <div className={`card overflow-hidden ${htmlFull ? 'fixed inset-0 z-40 rounded-none m-0' : ''}`}>
+          <iframe
+            ref={htmlFrame}
+            title={test.title}
+            srcDoc={test.html ?? '<p style="font-family:sans-serif;padding:20px">HTML topilmadi</p>'}
+            sandbox="allow-scripts allow-forms allow-modals allow-popups"
+            className={htmlFull ? 'w-full h-[100dvh] border-0 bg-white' : 'w-full h-[68vh] border-0 bg-white'}
+          />
+        </div>
+        {htmlFull && (
+          <button onClick={() => setHtmlFull(false)}
+            className="fixed bottom-4 right-4 z-50 btn-primary px-4 py-2 text-[13px] shadow-lg">
+            Yopish
+          </button>
+        )}
+        <p className="text-[11px] text-tg-hint text-center">
+          Test ichida ishlang — natija avtomatik olinadi. “Yakunlash” bosilganda ball saqlanadi.
+        </p>
+      </div>
+    );
+  }
 
   if (attemptId && test) {
     return (
@@ -184,7 +246,7 @@ export default function Tests() {
             <div>
               <p className="text-sm font-semibold">{t.title}</p>
               <p className="text-[11px] text-tg-hint">
-                {t.kind === 'listening' ? '🎧 Tinglash' : '📝 Test'} · ⏱ {Math.round((t.duration_sec ?? 600) / 60)} daq · 1 urinish
+                {t.kind === 'listening' ? '🎧 Tinglash' : t.kind === 'html' ? '🧩 HTML test' : '📝 Test'} · ⏱ {Math.round((t.duration_sec ?? 600) / 60)} daq · 1 urinish
               </p>
             </div>
             <button disabled={locked || busy} onClick={() => start(t)}

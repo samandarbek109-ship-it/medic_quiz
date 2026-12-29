@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { call } from '../lib/api';
 import { Spinner } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
@@ -13,8 +13,26 @@ export default function TestsManager() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const htmlFileRef = useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = useState<any>({ id: '', lessonId: '', title: '', durationMin: 10, maxPlays: 3, questions: [emptyQ()] });
+  function loadHtmlFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (f.size > 400 * 1024) { popup('HTML fayl 400KB dan oshmasin'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm((fm: any) => ({
+        ...fm,
+        kind: 'html',
+        html: String(reader.result ?? ''),
+        title: fm.title || f.name.replace(/\.html?$/i, ''),
+      }));
+      haptic('light');
+    };
+    reader.readAsText(f);
+  }
+
+  const [form, setForm] = useState<any>({ id: '', lessonId: '', title: '', kind: 'quiz', html: '', durationMin: 10, maxPlays: 3, questions: [emptyQ()] });
 
   async function load() {
     setLoading(true);
@@ -36,7 +54,22 @@ export default function TestsManager() {
     });
   }
 
-  function edit(t: any) {
+  async function edit(t: any) {
+    if (t.kind === 'html') {
+      setBusy(true);
+      try {
+        const full = await call<any>('test_html', { testId: t.id });
+        setForm({
+          id: t.id, lessonId: t.lesson_id, title: t.title, kind: 'html',
+          html: full?.html ?? '', durationMin: Math.round((t.duration_sec ?? 600) / 60),
+          maxPlays: t.max_plays ?? 3, questions: [emptyQ()],
+        });
+        setOpen(true);
+        haptic('light');
+      } catch (e: any) { popup(e.message); }
+      finally { setBusy(false); }
+      return;
+    }
     const qs: Q[] = (t.questions ?? [])
       .sort((a: any, b: any) => a.order_index - b.order_index)
       .map((q: any) => ({
@@ -46,7 +79,7 @@ export default function TestsManager() {
         points: Number(q.points ?? 1),
       }));
     setForm({
-      id: t.id, lessonId: t.lesson_id, title: t.title,
+      id: t.id, lessonId: t.lesson_id, title: t.title, kind: 'quiz', html: '',
       durationMin: Math.round((t.duration_sec ?? 600) / 60), maxPlays: t.max_plays ?? 3,
       questions: qs.length ? qs : [emptyQ()],
     });
@@ -57,6 +90,31 @@ export default function TestsManager() {
   async function save() {
     if (!form.lessonId) return popup('Dars tanlanmagan (avval dars qo`shing)');
     if (!form.title.trim()) return popup('Test nomini kiriting');
+
+    if (form.kind === 'html') {
+      const html = String(form.html ?? '').trim();
+      if (html.length < 20) return popup('HTML kodni kiriting yoki .html faylni yuklang');
+      setBusy(true);
+      try {
+        await call('test_save', {
+          id: form.id || undefined,
+          lessonId: form.lessonId,
+          title: form.title.trim(),
+          kind: 'html',
+          html,
+          durationSec: Math.max(60, Number(form.durationMin) * 60 || 600),
+          maxPlays: Number(form.maxPlays) || 3,
+        });
+        notifyHaptic('success');
+        popup(form.id ? 'HTML test yangilandi ✅' : 'HTML test qo`shildi ✅');
+        setOpen(false);
+        setForm({ id: '', lessonId: form.lessonId, title: '', kind: 'quiz', html: '', durationMin: 10, maxPlays: 3, questions: [emptyQ()] });
+        await load();
+      } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+      finally { setBusy(false); }
+      return;
+    }
+
     const questions = form.questions
       .map((q: Q) => ({
         body: q.body.trim(),
@@ -99,7 +157,7 @@ export default function TestsManager() {
     <div className="space-y-2">
       <div className="flex items-center justify-between px-1">
         <p className="text-[15px] font-semibold">📝 Testlar ({tests.length})</p>
-        <button onClick={() => { setOpen((v) => !v); setForm((f: any) => ({ ...f, id: '', title: '', questions: [emptyQ()] })); haptic('light'); }}
+        <button onClick={() => { setOpen((v) => !v); setForm((f: any) => ({ ...f, id: '', title: '', kind: 'quiz', html: '', questions: [emptyQ()] })); haptic('light'); }}
           className="btn-primary px-3 py-1.5 text-[13px]">{open ? 'Yopish' : '＋ Yangi test'}</button>
       </div>
 
@@ -111,6 +169,12 @@ export default function TestsManager() {
           </select>
           <input className="tg-input w-full" placeholder="Test nomi" value={form.title}
             onChange={(e) => setForm((f: any) => ({ ...f, title: e.target.value }))} />
+          <div className="seg">
+            <button className={`seg-i ${form.kind !== 'html' ? 'on' : ''}`}
+              onClick={() => setForm((f: any) => ({ ...f, kind: 'quiz' }))}>📝 Savolli test</button>
+            <button className={`seg-i ${form.kind === 'html' ? 'on' : ''}`}
+              onClick={() => setForm((f: any) => ({ ...f, kind: 'html' }))}>🧩 HTML test</button>
+          </div>
           <div className="flex gap-2">
             <label className="flex-1 text-[11.5px] text-tg-hint">Vaqt (daqiqa)
               <input type="number" min={1} className="tg-input w-full mt-0.5" value={form.durationMin}
@@ -122,7 +186,30 @@ export default function TestsManager() {
             </label>
           </div>
 
-          {form.questions.map((q: Q, i: number) => (
+          {form.kind === 'html' && (
+            <div className="space-y-2">
+              <p className="text-[11.5px] text-tg-hint">
+                HTML fayl to‘liq o‘zi ishlaydi (CSS/JS ichida). Natijani ilovaga yuborish uchun sahifadan:
+                <code className="block mt-1 bg-tg-surface rounded p-1.5 text-[10.5px] leading-tight">
+                  parent.postMessage(&#123;type:'score', score: 8, max: 10&#125;, '*')
+                </code>
+                Yubormasa — “Yakunlash” bosilganda to‘liq ball yoziladi.
+              </p>
+              <div className="flex gap-2">
+                <button className="btn-ghost flex-1 py-2 text-[13px]"
+                  onClick={() => htmlFileRef.current?.click()}>📄 .html faylni yuklash</button>
+                <button className="btn-ghost px-3 py-2 text-[13px]"
+                  onClick={() => setForm((f: any) => ({ ...f, html: '' }))}>Tozalash</button>
+              </div>
+              <textarea rows={10} className="tg-input w-full font-mono text-[11px] leading-tight"
+                placeholder="<!doctype html> ..."
+                value={form.html}
+                onChange={(e) => setForm((f: any) => ({ ...f, html: e.target.value }))} />
+              <input ref={htmlFileRef} type="file" accept=".html,.htm,text/html" hidden onChange={loadHtmlFile} />
+            </div>
+          )}
+
+          {form.kind !== 'html' && form.questions.map((q: Q, i: number) => (
             <div key={i} className="rounded-xl bg-tg-surface p-2 space-y-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-medium text-tg-hint">Savol {i + 1}</span>
@@ -155,8 +242,10 @@ export default function TestsManager() {
             </div>
           ))}
 
-          <button onClick={() => setForm((f: any) => ({ ...f, questions: [...f.questions, emptyQ()] }))}
-            className="btn-ghost w-full py-2 text-[13px]">＋ Savol qo'shish</button>
+          {form.kind !== 'html' && (
+            <button onClick={() => setForm((f: any) => ({ ...f, questions: [...f.questions, emptyQ()] }))}
+              className="btn-ghost w-full py-2 text-[13px]">＋ Savol qo'shish</button>
+          )}
           <button onClick={save} disabled={busy} className="btn-primary w-full py-2.5 text-[14px] disabled:opacity-50">
             {busy ? 'Saqlanmoqda…' : form.id ? 'Yangilash' : 'Saqlash'}
           </button>
@@ -170,7 +259,9 @@ export default function TestsManager() {
             <span className="flex-1 min-w-0">
               <span className="block text-[14.5px] font-medium truncate">{t.title}</span>
               <span className="block text-[11.5px] text-tg-hint">
-                {(t.questions ?? []).length} savol · {Math.round((t.duration_sec ?? 600) / 60)} daq
+                {t.kind === 'html'
+                  ? `🧩 HTML test · ${Math.round((t.duration_sec ?? 600) / 60)} daq`
+                  : `${(t.questions ?? []).length} savol · ${Math.round((t.duration_sec ?? 600) / 60)} daq`}
               </span>
             </span>
             <button onClick={() => edit(t)} className="text-[12px] text-tg-accent px-2">tahrir</button>
