@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
-import { call, hasBackend } from './lib/api';
+import { call, hasBackend, avatarUrl } from './lib/api';
 
 // Sahifalar lazy — birinchi ochilish tez bo'lishi uchun (code splitting)
 const StudentLessons = lazy(() => import('./pages/StudentLessons'));
@@ -99,7 +99,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 35;
+const APP_V = 36;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -255,7 +255,7 @@ function Shell() {
       {/* Telegram uslubidagi sarlavha */}
       <header className="tg-header sticky top-0 z-30 flex items-center gap-3 px-4 h-[52px]">
         <img
-          src={profile?.photo_url || st?.photo_url || `https://ui-avatars.com/api/?background=2481cc&color=fff&name=${encodeURIComponent(profile?.first_name ?? 'U')}`}
+          src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
           className="avatar w-9 h-9" alt="" loading="lazy" decoding="async"
         />
         <div className="flex-1 min-w-0">

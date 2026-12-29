@@ -1686,3 +1686,184 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
   content-visibility: auto;
   contain-intrinsic-size: auto 58px;
 }
+
+/* ============================================================
+   v36: o'yinlar to'ri, chat muallifi, ovozli AI, murabbiy, agentlar
+   ============================================================ */
+/* --- o'yinlar: tartibli 2 ustunli to'r --- */
+.games-hero-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, .2);
+  border: 1px solid rgba(255, 255, 255, .26);
+}
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.game-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--tg-sec);
+  border: 1px solid var(--aura-glass-line);
+  text-align: left;
+  transition: transform .14s cubic-bezier(.22, 1, .36, 1);
+}
+.game-card:active { transform: scale(.97); }
+.game-card-tile {
+  width: 100%;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  font-size: 20px;
+  font-weight: 600;
+  color: #fff;
+}
+.game-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.game-card-title { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.game-card-desc {
+  font-size: 10.5px;
+  color: var(--tg-hint);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.game-card-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.game-card-play {
+  align-self: flex-end;
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font-size: 10px;
+  color: #fff;
+  background: var(--aura-grad-2);
+}
+
+/* --- chat: muallif ismi --- */
+.bubble-author { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+.bubble-author-n { font-size: 12px; font-weight: 600; color: var(--tg-accent); }
+.author-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(var(--aura-brand-rgb), .14);
+  color: var(--tg-accent);
+  text-transform: lowercase;
+}
+.author-tag.ai { background: rgba(123, 92, 246, .16); color: #8b6cf9; }
+
+/* --- AI: ovoz va murabbiy --- */
+.voice-toggle {
+  width: 34px; height: 34px;
+  flex: none;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font-size: 15px;
+  background: rgba(255, 255, 255, .16);
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+.voice-toggle.on { background: #fff; }
+.bubble-speak {
+  align-self: flex-end;
+  margin-left: 4px;
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font-size: 12px;
+  background: var(--tg-surface);
+  color: var(--tg-text);
+  flex: none;
+}
+.composer-mic.rec-on {
+  background: #f45c9c;
+  color: #fff;
+  border-color: transparent;
+  animation: recPulse 1.1s ease-in-out infinite;
+}
+@keyframes recPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+.coach-card {
+  margin-top: 10px;
+  padding: 13px 14px;
+  border-radius: 20px;
+  background: var(--tg-sec);
+  border: 1px solid rgba(var(--aura-brand-rgb), .28);
+}
+.coach-ic { font-size: 16px; }
+.coach-text {
+  margin-top: 8px;
+  font-size: 12.8px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.coach-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--tg-hint);
+}
+.coach-stats span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--tg-surface);
+}
+
+.agent-panel {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 18px;
+  background: var(--tg-sec);
+  border: 1px solid var(--aura-glass-line);
+}
+.agent-groups { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.agent-gpill {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--tg-surface);
+  color: var(--tg-hint);
+}
+.agent-gpill.on { background: rgba(36, 197, 139, .14); color: #1fa876; }
+
+/* --- dars: sahifa matni va dars jadvali --- */
+.note-body {
+  margin-top: 10px;
+  font-size: 13.2px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  color: var(--tg-text);
+}
+.board-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--aura-glass-line);
+}
+.board-row:last-child { border-bottom: 0; }
+.board-row.me { background: rgba(var(--aura-brand-rgb), .07); border-radius: 12px; padding-left: 6px; padding-right: 6px; }
+.board-rank { width: 18px; text-align: center; font-size: 11.5px; color: var(--tg-hint); flex: none; }
+.avatar-initials {
+  width: 32px; height: 32px;
+  flex: none;
+  display: grid; place-items: center;
+  border-radius: 11px;
+  font-size: 13px; font-weight: 600;
+  color: #fff;
+  background: var(--aura-grad-2);
+}
+.avatar-initials.sm { width: 26px; height: 26px; border-radius: 9px; font-size: 11.5px; }

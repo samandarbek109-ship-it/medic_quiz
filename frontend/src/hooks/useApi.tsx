@@ -5,10 +5,19 @@ import { call } from '../lib/api';
 export function useApi<T = any>(
   action: string | null,
   payload: Record<string, unknown> = {},
-  opts: { pollMs?: number } = {},
+  opts: { pollMs?: number; cache?: string } = {},
 ) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(!!action);
+  // kesh: sahifa darhol chiziladi, keyin jimgina yangilanadi (qotish yo'q)
+  const ck = opts.cache ? `mq_cache:${opts.cache}` : null;
+  const [data, setDataState] = useState<T | null>(() => {
+    if (!ck || typeof sessionStorage === 'undefined') return null;
+    try { const raw = sessionStorage.getItem(ck); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
+  });
+  const setData = useCallback((v: T | null) => {
+    setDataState(v);
+    if (ck) { try { sessionStorage.setItem(ck, JSON.stringify(v)); } catch { /* ignore */ } }
+  }, [ck]);
+  const [loading, setLoading] = useState(!!action && !ck);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(payload);
 

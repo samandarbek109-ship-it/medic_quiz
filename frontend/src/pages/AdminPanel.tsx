@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { call, fmtDate, fmtDateTime, fmtSum } from '../lib/api';
+import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
+import Games from './Games';
 
 import { Sections, SubTabs, type Section } from '../components/Sections';
 
@@ -15,6 +16,7 @@ const SECTIONS: Section[] = [
   { id: 'content', label: 'Kontent', icon: 'book' },
   { id: 'results', label: 'Natijalar', icon: 'chart' },
   { id: 'money', label: 'Moliya', icon: 'wallet' },
+  { id: 'games', label: 'O‘yinlar', icon: 'grid' },
 ];
 const SUBS: Record<string, Section[]> = {
   people: [{ id: 'users', label: "A'zolar", icon: '' }, { id: 'groups', label: 'Guruhlar', icon: '' }],
@@ -36,14 +38,15 @@ export default function AdminPanel() {
   return (
     <div className="space-y-3">
       <Sections items={SECTIONS} value={sec} onChange={pick} />
-      <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />
-      {tab === 'users' && <UsersTab />}
-      {tab === 'groups' && <GroupsTab />}
-      {tab === 'lessons' && <LessonsManager />}
-      {tab === 'tests' && <TestsManager />}
-      {tab === 'rating' && <Leaderboard />}
-      {tab === 'finance' && <FinanceTab />}
-      {tab === 'stats' && <StatsTab />}
+      {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
+      {sec === 'games' && <Games />}
+      {sec !== 'games' && tab === 'users' && <UsersTab />}
+      {sec !== 'games' && tab === 'groups' && <GroupsTab />}
+      {sec !== 'games' && tab === 'lessons' && <LessonsManager />}
+      {sec !== 'games' && tab === 'tests' && <TestsManager />}
+      {sec !== 'games' && tab === 'rating' && <Leaderboard />}
+      {sec !== 'games' && tab === 'finance' && <FinanceTab />}
+      {sec !== 'games' && tab === 'stats' && <StatsTab />}
     </div>
   );
 }
@@ -105,7 +108,7 @@ function UsersTab() {
         return (
           <div key={u.id} className="card p-3 space-y-2">
             <div className="flex items-center gap-2">
-              <img src={u.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.first_name)}`} className="w-9 h-9 rounded-full" alt="" />
+              <img src={avatarUrl(u.first_name, u.photo_url)} className="w-9 h-9 rounded-full" alt="" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate">
                   {u.first_name} {u.last_name} {isMe && <span className="text-[10px] text-tg-accent">(siz)</span>}

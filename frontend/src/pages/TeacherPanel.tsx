@@ -7,6 +7,7 @@ import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
+import Games from './Games';
 
 import { Sections, SubTabs, type Section } from '../components/Sections';
 
@@ -16,6 +17,7 @@ const SECTIONS: Section[] = [
   { id: 'content', label: 'Darslar', icon: 'book' },
   { id: 'live', label: 'Jonli', icon: 'video' },
   { id: 'people', label: "O'quvchilar", icon: 'people' },
+  { id: 'games', label: 'O‘yinlar', icon: 'grid' },
 ];
 const SUBS: Record<string, Section[]> = {
   check: [{ id: 'queue', label: 'Navbat', icon: '' }, { id: 'proctor', label: 'Proktoring', icon: '' }],
@@ -39,15 +41,16 @@ export default function TeacherPanel() {
   return (
     <div className="space-y-3">
       <Sections items={SECTIONS} value={sec} onChange={pick} />
-      <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />
-      {tab === 'queue' && <QueueTab q={queue} />}
-      {tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
-      {tab === 'tests' && <TestsManager />}
-      {tab === 'rating' && <Leaderboard />}
-      {tab === 'live' && <LiveTab s={sessions} />}
-      {tab === 'polls' && <PollTab />}
-      {tab === 'students' && <StudentsTab />}
-      {tab === 'proctor' && <ProctorTab q={queue} />}
+      {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
+      {sec === 'games' && <Games />}
+      {sec !== 'games' && tab === 'queue' && <QueueTab q={queue} />}
+      {sec !== 'games' && tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
+      {sec !== 'games' && tab === 'tests' && <TestsManager />}
+      {sec !== 'games' && tab === 'rating' && <Leaderboard />}
+      {sec !== 'games' && tab === 'live' && <LiveTab s={sessions} />}
+      {sec !== 'games' && tab === 'polls' && <PollTab />}
+      {sec !== 'games' && tab === 'students' && <StudentsTab />}
+      {sec !== 'games' && tab === 'proctor' && <ProctorTab q={queue} />}
     </div>
   );
 }

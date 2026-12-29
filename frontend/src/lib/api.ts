@@ -68,6 +68,9 @@ const VOICE_ACTIONS = new Set(['stt']);
 // dars ichidagi quiz / flehkardlar / musobaqa ballari (kichik tez funksiya)
 const FN_QUIZ = `${URL}/functions/v1/tg-quiz`;
 const QUIZ_ACTIONS = new Set(['lesson_quiz', 'quiz_submit', 'cards_list', 'card_swipe', 'points_board']);
+// AI agentlar: o'quvchi murabbiyi, guruh agentlari, bosh agent
+const FN_AGENT = `${URL}/functions/v1/tg-agent`;
+const AGENT_ACTIONS = new Set(['agent_brief', 'agent_teams', 'agent_cmd', 'group_agent', 'agent_catalog', 'lesson_note', 'lesson_points']);
 // ilova ichidagi AI yordamchi
 const AI_ACTIONS = new Set(['ai_chat']);
 // ustozning YouTube kanali darslari
@@ -114,7 +117,8 @@ export async function call<T = any>(
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = QUIZ_ACTIONS.has(action) ? FN_QUIZ
+  const url = AGENT_ACTIONS.has(action) ? FN_AGENT
+    : QUIZ_ACTIONS.has(action) ? FN_QUIZ
     : VOICE_ACTIONS.has(action) ? FN_VOICE
     : AI_ACTIONS.has(action) ? FN_AI
     : CHAT_ACTIONS.has(action) ? FN_CHAT
@@ -226,4 +230,19 @@ export async function youtubeFeed(force = false): Promise<{ videos: YtVideo[]; c
   const json: any = await res.json().catch(() => null);
   if (!json) throw new Error('YouTube ro\'yxatini olib bo\'lmadi');
   return { videos: json.videos ?? [], channel: json.channel ?? null, error: json.ok ? undefined : json.error };
+}
+
+/** Tashqi tarmoqsiz avatar: rasm bo'lmasa harf bilan SVG (data-URI).
+ *  Telegram WebView'da ui-avatars.com kabi tashqi so'rovlar sekinlik keltiradi. */
+export function avatarUrl(name?: string | null, photo?: string | null): string {
+  if (photo) return photo;
+  const initial = String(name ?? 'U').trim().charAt(0).toUpperCase() || 'U';
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="#3d6ff5"/><stop offset="1" stop-color="#7b5cf6"/></linearGradient></defs>` +
+    `<rect width="96" height="96" rx="28" fill="url(#g)"/>` +
+    `<text x="48" y="62" font-size="44" font-family="-apple-system,system-ui,Segoe UI,sans-serif" ` +
+    `font-weight="600" fill="#ffffff" text-anchor="middle">${initial}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
