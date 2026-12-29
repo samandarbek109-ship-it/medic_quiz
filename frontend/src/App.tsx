@@ -5,7 +5,7 @@ import { call, hasBackend } from './lib/api';
 import { Spinner } from './hooks/useApi';
 import StudentLessons from './pages/StudentLessons';
 import StudentLive from './pages/StudentLive';
-import StudentChat from './pages/StudentChat';
+import ChatPage from './pages/StudentChat';
 import StudentResults from './pages/StudentResults';
 import StudentFinance from './pages/StudentFinance';
 import Tests from './pages/Tests';
@@ -70,8 +70,17 @@ function Shell() {
           { to: '/finance', label: '💳', name: 'Moliya' },
         ]
       : role === 'teacher'
-        ? [{ to: '/', label: '🧑‍🏫', name: 'Panel' }, { to: '/chat', label: '💬', name: 'Chat' }]
-        : [{ to: '/', label: '🛠', name: 'Admin' }, { to: '/chat', label: '💬', name: 'Chat' }, { to: '/finance', label: '💳', name: 'Moliya' }];
+        ? [
+            { to: '/', label: '🧑‍🏫', name: 'Panel' },
+            { to: '/chat', label: '💬', name: 'Chat' },
+            { to: '/finance', label: '💳', name: 'Moliya' },
+          ]
+        : [
+            { to: '/', label: '🛠', name: 'Admin' },
+            { to: '/teacher', label: '🧑‍🏫', name: 'Ustoz' },
+            { to: '/chat', label: '💬', name: 'Chat' },
+            { to: '/finance', label: '💳', name: 'Moliya' },
+          ];
 
   return (
     <div className="min-h-full flex flex-col">
@@ -90,7 +99,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
           <Route path="/live" element={<StudentLive />} />
-          <Route path="/chat" element={<StudentChat />} />
+          <Route path="/chat" element={<ChatPage role={role} />} />
           <Route path="/results" element={<StudentResults />} />
           <Route path="/finance" element={<StudentFinance />} />
           <Route path="/tests" element={<Tests />} />

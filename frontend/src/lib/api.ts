@@ -11,13 +11,22 @@ export const supabase = hasBackend
   : (null as any);
 
 const FN_URL = `${URL}/functions/v1/tg-api`;
+const FN_ADMIN = `${URL}/functions/v1/tg-admin`;
+
+// qaysi action qaysi edge function'da
+const ADMIN_ACTIONS = new Set([
+  'chat_rooms', 'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
+  'modules_list', 'teacher_lessons', 'lesson_save', 'lesson_delete', 'admin_users', 'admin_set_role',
+  'admin_block', 'admin_payments', 'admin_payment_review', 'admin_analytics', 'subscription_set',
+]);
 
 /** tg-api edge function chaqiruvi (initData bilan autentifikatsiya) */
 export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const res = await fetch(FN_URL, {
+  const url = ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${KEY}` },
     body: JSON.stringify({ action, initData, ...payload }),
