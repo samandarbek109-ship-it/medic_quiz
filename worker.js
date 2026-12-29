@@ -76,6 +76,19 @@ const HTML = `<!DOCTYPE html>
     footer{border-top:1px solid var(--border);padding:30px 0;color:var(--muted);font-size:14px;text-align:center}
     .center{text-align:center}
     .spinner{color:var(--muted);font-size:14px;padding:8px 0}
+    .chat-box{max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+    .chat-msg{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;max-width:85%}
+    .chat-msg.mine{align-self:flex-end;background:var(--green-soft)}
+    .chat-msg .who{font-size:12px;color:var(--green);font-weight:700}
+    .chat-msg .when{font-size:11px;color:var(--muted)}
+    .chat-row{display:flex;gap:8px}
+    .chat-row input{flex:1}
+    .stars{letter-spacing:2px}
+    .star-btn{background:none;border:0;color:#5b6b5b;font-size:28px;cursor:pointer;padding:2px;line-height:1}
+    .star-btn.on{color:#facc15}
+    .live-frame{width:100%;height:520px;border:1px solid var(--border);border-radius:16px;background:#000}
+    @media(max-width:760px){.live-frame{height:380px}}
+    @media(max-width:560px){.nav-user{display:none}.btn{padding:9px 12px;font-size:14px}}
   </style>
 </head>
 <body>
@@ -91,7 +104,7 @@ const HTML = `<!DOCTYPE html>
   <footer>
     <div class="container">
       Edupoint Maktabi — bilim olish, mashq qilish va o‘z ustida ishlash uchun qulay muhit.<br>
-      <a class="link" href="https://t.me/Medic_edupoint_bot">Telegram bot</a> · <a class="link" href="#/login">Kabinet</a>
+      <a class="link" href="https://t.me/Medic_edupoint_bot">Telegram bot</a> · <a class="link" href="#/login">Kabinet</a> · <a class="link" href="Edupoint-Maktabi-tayyor.html" download>Faylni yuklab olish</a>
     </div>
   </footer>
 
@@ -147,6 +160,8 @@ const HTML = `<!DOCTYPE html>
         var name = (profile && profile.full_name) ? profile.full_name : (user.email || "Foydalanuvchi");
         navAuth.innerHTML =
           '<span class="nav-user">' + esc(name) + '</span>' +
+          '<a class="btn btn-ghost" href="#/live">Jonli dars</a>' +
+          '<a class="btn btn-ghost" href="#/chat">Yozishma</a>' +
           '<a class="btn btn-ghost" href="#/cabinet">Kabinet</a>' +
           '<button class="btn btn-ghost" id="logoutBtn">Chiqish</button>';
         var lb = $("logoutBtn");
@@ -203,6 +218,16 @@ const HTML = `<!DOCTYPE html>
         '<div class="grid grid-2" id="coursesList"><div class="spinner">Yuklanmoqda...</div></div>' +
       '</div></section>' +
 
+      '<section><div class="container">' +
+        '<h2 class="section-title">Yangi imkoniyatlar</h2>' +
+        '<p class="section-sub">Saytda endi jonli dars, yozishma va reyting bor.</p>' +
+        '<div class="grid grid-3">' +
+          card("▶", "Jonli dars", "O‘qituvchi bilan kamera orqali jonli uchrashuv. Dars vaqtida kabinetingizdan kiriladi.") +
+          card("✉", "Yozishmalar", "Guruhdoshlar va o‘qituvchi bilan yozishib turasiz. Yozishmalarni faqat kirgan odamlar ko‘radi.") +
+          card("★", "Reyting", "Kurslarni yulduzcha bilan baholaysiz. Testlaringizning o‘rtacha natijasini ham ko‘rasiz.") +
+        '</div>' +
+      '</div></section>' +
+
       '<section style="background:var(--bg2)"><div class="container center">' +
         '<h2 class="section-title">Edupoint bilan o\'rganishni boshlang</h2>' +
         '<p class="section-sub">Ro\'yxatdan o\'tish yoki Telegram botimiz orqali bizga murojaat qiling.</p>' +
@@ -214,13 +239,18 @@ const HTML = `<!DOCTYPE html>
     }
     async function loadPublicCourses(){
       var box = $("coursesList"); if(!box) return;
-      var res = await sb.from("courses").select("title, description, is_published").eq("is_published", true).order("created_at", { ascending: false }).limit(6);
+      var res = await sb.from("courses").select("id, title, description, is_published").eq("is_published", true).order("created_at", { ascending: false }).limit(6);
       if(res.error){ box.innerHTML = '<div class="msg error">' + esc(res.error.message) + '</div>'; return; }
       var rows = res.data || [];
       if(rows.length === 0){ box.innerHTML = '<div class="muted">Hozircha e\'lon qilingan kurslar yo\'q.</div>'; return; }
       box.className = "grid grid-2";
+      var ratings = {};
+      var rr = await sb.from("course_ratings").select("course_id, stars").limit(1000);
+      if(!rr.error){ (rr.data || []).forEach(function(r){ var a = ratings[r.course_id] || { sum: 0, n: 0 }; a.sum += Number(r.stars || 0); a.n++; ratings[r.course_id] = a; }); }
       box.innerHTML = rows.map(function(c){
-        return '<div class="card course"><span class="badge">Kurs</span><h3>' + esc(c.title) + '</h3><p>' + esc(c.description || "") + '</p></div>';
+        var a = ratings[c.id]; var stars = "";
+        if(a && a.n > 0){ stars = "<p>★ " + (Math.round(a.sum / a.n * 10) / 10) + " (" + a.n + " ta baho)</p>"; }
+        return '<div class="card course"><span class="badge">Kurs</span><h3>' + esc(c.title) + '</h3><p>' + esc(c.description || "") + '</p>' + stars + '</div>';
       }).join("");
     }
 
@@ -287,13 +317,159 @@ const HTML = `<!DOCTYPE html>
         '<div class="panel" style="margin-top:16px"><h3>Guruhlarim</h3><div id="listGroups"><div class="spinner">Yuklanmoqda...</div></div></div>' +
         '<div class="panel" style="margin-top:16px"><h3>Test natijalarim</h3><div id="listTests"><div class="spinner">Yuklanmoqda...</div></div></div>' +
         '<div class="panel" style="margin-top:16px"><h3>To\'lovlarim</h3><div id="listPay"><div class="spinner">Yuklanmoqda...</div></div></div>' +
+        '<div class="panel" style="margin-top:16px"><h3>Jonli dars</h3><p class="muted" style="font-size:14px">Dars vaqtida kamera orqali qatnashing.</p><a class="btn btn-primary" href="#/live" style="margin-top:8px">Jonli darsga o‘tish</a></div>' +
+        '<div class="panel" style="margin-top:16px"><h3>Yozishmalar</h3><p class="muted" style="font-size:14px">Guruh bilan yozishish uchun.</p><a class="btn btn-ghost" href="#/chat" style="margin-top:8px">Chatni ochish</a></div>' +
+        '<div class="panel" style="margin-top:16px"><h3>Reytingim</h3><div id="myRating"><div class="spinner">Yuklanmoqda...</div></div></div>' +
       '</div></section>';
+    }
+
+    // ---------- CHAT ----------
+    var chatChannel = null;
+    function chatAppend(m, myId){
+      var box = $("chatBox"); if(!box) return;
+      var spin = box.querySelector(".spinner");
+      if(spin) box.innerHTML = "";
+      if(m.id && box.querySelector('[data-mid="' + m.id + '"]')) return;
+      var d = document.createElement("div");
+      d.className = "chat-msg" + (m.sender_id === myId ? " mine" : "");
+      if(m.id) d.setAttribute("data-mid", m.id);
+      var who = document.createElement("div"); who.className = "who"; who.textContent = m.sender_name || "Foydalanuvchi";
+      var body = document.createElement("div"); body.textContent = m.body || "";
+      var when = document.createElement("div"); when.className = "when"; when.textContent = fmtDate(m.created_at);
+      d.appendChild(who); d.appendChild(body); d.appendChild(when);
+      box.appendChild(d);
+      box.scrollTop = box.scrollHeight;
+    }
+    function viewChat(){
+      return '' +
+      '<section><div class="container"><div class="auth-wrap" style="max-width:640px">' +
+        '<h2 class="section-title" style="margin-bottom:6px">Yozishmalar</h2>' +
+        '<p class="muted" style="margin-top:0">Bu yerda faqat tizimga kirgan foydalanuvchilar yozadi.</p>' +
+        '<div class="panel">' +
+          '<div class="chat-box" id="chatBox"><div class="spinner">Yuklanmoqda...</div></div>' +
+          '<form id="chatForm" class="chat-row">' +
+            '<input id="chatText" type="text" maxlength="500" placeholder="Xabar yozing..." autocomplete="off">' +
+            '<button class="btn btn-primary" type="submit">Yuborish</button>' +
+          '</form>' +
+          '<div class="msg" id="chatMsg" style="display:none"></div>' +
+        '</div>' +
+      '</div></div></section>';
+    }
+    async function bindChat(user, profile){
+      var name = (profile && profile.full_name) ? profile.full_name : (user.email || "Foydalanuvchi");
+      var box = $("chatBox");
+      var res = await sb.from("chat_messages").select("id, sender_id, sender_name, body, created_at").order("created_at", { ascending: true }).limit(100);
+      if(res.error){
+        if(box){ box.innerHTML = ""; var em = document.createElement("div"); em.className = "msg error"; em.textContent = res.error.message; box.appendChild(em); }
+        return;
+      }
+      if(box) box.innerHTML = "";
+      (res.data || []).forEach(function(m){ chatAppend(m, user.id); });
+      if(chatChannel){ try{ sb.removeChannel(chatChannel); }catch(e){} chatChannel = null; }
+      try{
+        chatChannel = sb.channel("chat-live")
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, function(payload){ chatAppend(payload.new, user.id); })
+          .subscribe();
+      }catch(e){}
+      var form = $("chatForm");
+      if(form) form.addEventListener("submit", async function(e){
+        e.preventDefault();
+        var inp = $("chatText"); var text = inp.value.trim(); if(!text) return;
+        var ins = await sb.from("chat_messages").insert({ sender_id: user.id, sender_name: name, body: text }).select("id, sender_id, sender_name, body, created_at").single();
+        if(ins.error){ setMsg("chatMsg", ins.error.message, "error"); return; }
+        inp.value = "";
+        chatAppend(ins.data, user.id);
+      });
+    }
+
+    // ---------- LIVE ----------
+    function viewLive(){
+      return '' +
+      '<section><div class="container">' +
+        '<h2 class="section-title" style="margin-bottom:6px">Jonli dars</h2>' +
+        '<p class="muted" style="margin-top:0">Dars vaqtida shu yerga kirib, kamera va mikrofon orqali qatnashasiz.</p>' +
+        '<div class="panel">' +
+          '<div id="liveBox"><p class="muted">Tugma bosilgandan keyin jonli dars shu yerda ochiladi.</p></div>' +
+          '<button class="btn btn-primary" id="liveStart" style="margin-top:12px">Jonli darsga kirish</button>' +
+          '<div class="msg info">Xona havolasini begona odamlarga bermang.</div>' +
+        '</div>' +
+      '</div></section>';
+    }
+    function bindLive(){
+      var b = $("liveStart"); if(!b) return;
+      b.addEventListener("click", function(){
+        var box = $("liveBox"); if(!box) return;
+        box.innerHTML = "";
+        var f = document.createElement("iframe");
+        f.className = "live-frame";
+        f.src = "https://meet.jit.si/EdupointMaktabiJonliDars";
+        f.setAttribute("allow", "camera; microphone; fullscreen; display-capture");
+        f.setAttribute("allowfullscreen", "");
+        box.appendChild(f);
+        b.textContent = "Jonli dars ochildi";
+        b.disabled = true;
+      });
+    }
+
+    // ---------- RATING ----------
+    async function loadMyRatings(user){
+      var box = $("myRating"); if(!box) return;
+      box.innerHTML = '<div class="kv"><span>Testlarim o‘rtachasi</span><span id="myAvg">-</span></div><div id="rateList"><div class="spinner">Yuklanmoqda...</div></div>';
+      var t = await sb.from("test_results").select("score, max_score").limit(200);
+      if(!t.error && t.data && t.data.length){
+        var sum = 0, mx = 0;
+        t.data.forEach(function(r){ sum += Number(r.score || 0); mx += Number(r.max_score || 0); });
+        var el = $("myAvg");
+        if(el) el.textContent = mx > 0 ? (Math.round(sum / mx * 100) + " (" + sum + "/" + mx + ")") : "-";
+      }
+      var en = await sb.from("enrollments").select("course:courses(id, title)").eq("student_id", user.id);
+      var list = $("rateList"); if(!list) return;
+      if(en.error){
+        list.innerHTML = "";
+        var em = document.createElement("div"); em.className = "msg error"; em.textContent = en.error.message; list.appendChild(em);
+        return;
+      }
+      var courses = [];
+      (en.data || []).forEach(function(r){ if(r.course) courses.push(r.course); });
+      if(courses.length === 0){
+        list.innerHTML = '<div class="muted" style="margin-top:10px">Hozircha kursga yozilmagansiz. Kursga yozilgach, shu yerda yulduzcha bilan baholaysiz.</div>';
+        return;
+      }
+      var myMap = {};
+      var mine = await sb.from("course_ratings").select("course_id, stars").eq("user_id", user.id);
+      if(!mine.error){ (mine.data || []).forEach(function(r){ myMap[r.course_id] = r.stars; }); }
+      list.innerHTML = "";
+      courses.forEach(function(c){
+        var row = document.createElement("div"); row.className = "row-item"; row.style.marginTop = "10px";
+        var h = document.createElement("h4"); h.textContent = c.title || "Kurs"; row.appendChild(h);
+        var pp = document.createElement("p"); pp.textContent = "Kursni baholang:"; row.appendChild(pp);
+        var wrap = document.createElement("div"); wrap.className = "stars";
+        for(var si = 1; si <= 5; si++){
+          (function(star){
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "star-btn" + (myMap[c.id] >= star ? " on" : "");
+            btn.textContent = "★";
+            btn.title = star + " yulduz";
+            btn.addEventListener("click", async function(){
+              var up = await sb.from("course_ratings").upsert({ user_id: user.id, course_id: c.id, stars: star }, { onConflict: "user_id,course_id" });
+              if(up.error){ alert(up.error.message); return; }
+              var btns = wrap.querySelectorAll(".star-btn");
+              btns.forEach(function(bb, i){ bb.className = "star-btn" + (i < star ? " on" : ""); });
+            });
+            wrap.appendChild(btn);
+          })(si);
+        }
+        row.appendChild(wrap);
+        list.appendChild(row);
+      });
     }
 
     // ---------- RENDER ----------
     async function render(){
       var hash = location.hash || "#/";
       var route = (hash.replace(/^#\/?/, "") || "/");
+      if(chatChannel){ try{ sb.removeChannel(chatChannel); }catch(e){} chatChannel = null; }
       var sessionRes = await sb.auth.getSession();
       var user = (sessionRes.data && sessionRes.data.session) ? sessionRes.data.session.user : null;
       var profile = null;
@@ -311,6 +487,14 @@ const HTML = `<!DOCTYPE html>
       } else if(route === "register"){
         view.innerHTML = viewRegister();
         bindRegister();
+      } else if(route === "chat"){
+        if(!user){ location.hash = "#/login"; return; }
+        view.innerHTML = viewChat();
+        bindChat(user, profile);
+      } else if(route === "live"){
+        if(!user){ location.hash = "#/login"; return; }
+        view.innerHTML = viewLive();
+        bindLive();
       } else if(route === "cabinet"){
         if(!user){ location.hash = "#/login"; return; }
         view.innerHTML = viewCabinet();
@@ -388,7 +572,8 @@ const HTML = `<!DOCTYPE html>
         loadCourses(user),
         loadGroups(user),
         loadTests(user),
-        loadPayments(user)
+        loadPayments(user),
+        loadMyRatings(user)
       ]);
     }
     async function onSaveProfile(user){
