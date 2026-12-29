@@ -98,7 +98,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 32;
+const APP_V = 33;
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -134,11 +134,30 @@ function Shell() {
   const [stale, setStale] = useState(false);
   useEffect(() => {
     let dead = false;
-    fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((j) => { if (!dead && Number(j?.v) !== APP_V) setStale(true); })
-      .catch(() => { /* jim */ });
-    return () => { dead = true; };
+    const check = () => {
+      fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((j) => {
+          if (dead) return;
+          const v = Number(j?.v);
+          if (!v || v === APP_V) return;
+          // bir marta avtomatik yangilaymiz (?v= — keshni chetlab o'tadi)
+          const key = 'aura_seen_v';
+          let seen = '';
+          try { seen = sessionStorage.getItem(key) ?? ''; } catch { /* ignore */ }
+          if (seen === String(v)) { setStale(true); return; }
+          try { sessionStorage.setItem(key, String(v)); } catch { /* ignore */ }
+          const u = new URL(location.href);
+          u.searchParams.set('v', String(v));
+          location.replace(u.toString());
+        })
+        .catch(() => { /* jim */ });
+    };
+    check();
+    // ilovaga qaytib kelganda ham tekshiramiz (uzoq ochiq qolgan bo'lsa)
+    const onVis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { dead = true; document.removeEventListener('visibilitychange', onVis); };
   }, []);
 
   const hardReload = async () => {
