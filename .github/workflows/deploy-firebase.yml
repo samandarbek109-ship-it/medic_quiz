@@ -1,0 +1,51 @@
+name: Deploy to Firebase Hosting (bepul)
+
+# Firebase uchun: repo Settings → Secrets and variables → Actions ga
+#   FIREBASE_SERVICE_ACCOUNT  = service account JSON (Firebase console → Project settings → Service accounts → Generate new private key)
+#   FIREBASE_PROJECT_ID       = masalan medic-quiz-lms
+# Secret qo'shilmagan bo'lsa bu workflow shunchaki o'tkazib yuboriladi.
+
+on:
+  push:
+    branches: [main, arena/3ee503cd-medic-quiz]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret borligini tekshirish
+        id: check
+        run: |
+          if [ -z "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" ]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "FIREBASE_SERVICE_ACCOUNT yo'q — deploy o'tkazib yuborildi"
+          else
+            echo "skip=false" >> $GITHUB_OUTPUT
+          fi
+
+      - if: steps.check.outputs.skip == 'false'
+        uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: frontend/package-lock.json }
+
+      - if: steps.check.outputs.skip == 'false'
+        name: Install & build
+        working-directory: frontend
+        env:
+          BASE_PATH: /
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - if: steps.check.outputs.skip == 'false'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+          channelId: live
+          entryPoint: .

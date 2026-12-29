@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{ --tg-theme-bg-color:#0f172a; --tg-theme-text-color:#f1f5f9; --tg-theme-hint-color:#94a3b8; --tg-theme-link-color:#38bdf8; --tg-theme-button-color:#0ea5e9; --tg-theme-button-text-color:#ffffff; --tg-theme-secondary-bg-color:#1e293b; }
+html,body,#root{ height:100%; }
+body{ background:var(--tg-theme-bg-color); color:var(--tg-theme-text-color); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overscroll-behavior:none; }
+.no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{scrollbar-width:none}
+.card{ background:var(--tg-theme-secondary-bg-color); border:1px solid rgba(255,255,255,.08); border-radius:16px; }
+.btn-primary{ background:var(--tg-theme-button-color); color:var(--tg-theme-button-text-color); border-radius:12px; font-weight:600; }
+.btn-primary:active{ transform:scale(.98); opacity:.9; }
+.chip{ border-radius:999px; padding:4px 10px; font-size:12px; font-weight:600; }
+input,select,textarea{ outline:none; }
