@@ -16,6 +16,8 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
   const [form, setForm] = useState<any>({ ...EMPTY });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [modOpen, setModOpen] = useState(false);
+  const [modTitle, setModTitle] = useState('');
 
   async function load() {
     setLoading(true); setError(null);
@@ -53,6 +55,22 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
     finally { setBusy(false); }
   }
 
+  async function saveModule() {
+    if (!modTitle.trim()) return popup('Bo`lim nomini kiriting');
+    try {
+      await call('module_save', { title: modTitle.trim() });
+      notifyHaptic('success'); popup('Bo`lim qo`shildi ✅');
+      setModTitle(''); setModOpen(false); await load();
+    } catch (e: any) { popup(e.message); }
+  }
+
+  function removeModule(m: any) {
+    confirmPopup(`"${m.title}" bo'limini o'chirasizmi?`, async () => {
+      try { await call('module_delete', { moduleId: m.id }); notifyHaptic('success'); popup("O'chirildi"); await load(); }
+      catch (e: any) { popup(e.message); }
+    });
+  }
+
   function edit(l: any) {
     const task = (l.tasks ?? [])[0];
     setForm({
@@ -79,6 +97,31 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
 
   return (
     <div className="space-y-3">
+      <div className="card p-3 space-y-2">
+        <div className="flex justify-between items-center">
+          <p className="text-xs text-slate-400">Bo'limlar (modullar)</p>
+          <button onClick={() => setModOpen(!modOpen)} className="text-[11px] px-2 py-1 rounded bg-white/10">
+            {modOpen ? 'yopish' : '＋ bo\'lim'}
+          </button>
+        </div>
+        {modOpen && (
+          <div className="flex gap-2">
+            <input value={modTitle} onChange={(e) => setModTitle(e.target.value)} placeholder="Bo'lim nomi"
+              className="flex-1 bg-white/10 rounded-lg px-2 py-1.5 text-xs" />
+            <button onClick={saveModule} className="btn-primary px-3 py-1.5 text-xs">Qo'shish</button>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {modules.length === 0 && <span className="text-[11px] text-slate-500">Bo'lim yo'q — avval bo'lim yarating</span>}
+          {modules.map((m) => (
+            <span key={m.id} className="text-[11px] px-2 py-1 rounded-lg bg-white/5 flex items-center gap-1">
+              {m.title}
+              <button onClick={() => removeModule(m)} className="text-rose-300">✕</button>
+            </span>
+          ))}
+        </div>
+      </div>
+
       <button onClick={() => { setForm({ ...EMPTY, moduleId: form.moduleId }); setOpen(!open); haptic(); }}
         className="btn-primary w-full py-2.5 text-sm">{open ? '✕ Yopish' : '＋ Yangi dars qo\'shish'}</button>
 

@@ -16,6 +16,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   const [showPicker, setShowPicker] = useState(false);
   const [people, setPeople] = useState<any[]>([]);
   const [recording, setRecording] = useState<null | 'voice' | 'video'>(null);
+  const [sending, setSending] = useState(false);
   const [recSecs, setRecSecs] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -38,24 +39,26 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   useEffect(() => { call('me').then((r: any) => setMe(r.profile)).catch(() => {}); }, []);
   useEffect(() => { if (!roomId && rooms.data?.length) setRoomId(rooms.data[0].id); }, [rooms.data, roomId]);
 
-  async function loadMessages(id: string) {
-    setLoadingMsgs(true);
+  async function loadMessages(id: string, quiet = false) {
+    if (!quiet) setLoadingMsgs(true);
     try {
-      setMsgs(await call('chat_messages', { roomId: id }));
+      const list = await call<any[]>('chat_messages', { roomId: id });
+      setMsgs(list ?? []);
       call('chat_read', { roomId: id }).then(() => rooms.reload()).catch(() => {});
     } catch (e: any) { popup(e.message); }
-    finally { setLoadingMsgs(false); }
+    finally { if (!quiet) setLoadingMsgs(false); }
   }
 
   useEffect(() => {
     if (!roomId) return;
     loadMessages(roomId);
-    // realtime: yangi xabar signali
-    const ch = supabase.channel(`room:${roomId}`, { config: { broadcast: { self: false } } });
-    ch.on('broadcast', { event: 'msg' }, () => loadMessages(roomId)).subscribe();
+    // realtime: yangi xabar signali (broadcast) + zaxira polling
+    const ch = supabase.channel(`room:${roomId}`, { config: { broadcast: { self: true } } });
+    ch.on('broadcast', { event: 'msg' }, () => { loadMessages(roomId, true); rooms.reload(); })
+      .subscribe();
     roomCh.current = ch;
-    const poll = setInterval(() => loadMessages(roomId), 15000);
-    return () => { clearInterval(poll); supabase.removeChannel(ch); };
+    const poll = setInterval(() => loadMessages(roomId, true), 6000);
+    return () => { clearInterval(poll); supabase.removeChannel(ch); roomCh.current = null; };
   }, [roomId]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs]);
@@ -153,15 +156,27 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
 
   /* ---------- xabar yuborish ---------- */
   async function send(payload: Record<string, unknown> = {}) {
-    if (!roomId) return;
+    if (!roomId || sending) return;
     const body = payload.body !== undefined ? String(payload.body) : text;
     if (!body.trim() && !payload.fileBase64) return;
+    setSending(true);
     try {
-      await call('chat_send', { roomId, body, replyTo: reply?.id ?? null, ...payload });
+      const saved: any = await call('chat_send', { roomId, body, replyTo: reply?.id ?? null, ...payload });
+      if (saved?.id) setMsgs((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       setText(''); setReply(null);
-      roomCh.current?.send({ type: 'broadcast', event: 'msg', payload: {} });
+      roomCh.current?.send({ type: 'broadcast', event: 'msg', payload: { id: saved?.id } });
       haptic();
-      loadMessages(roomId);
+      loadMessages(roomId, true);
+      rooms.reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setSending(false); }
+  }
+
+  async function removeMsg(m: any) {
+    try {
+      await call('chat_delete', { messageId: m.id });
+      setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+      haptic();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
   }
 
@@ -175,18 +190,34 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     e.target.value = '';
   }
 
+  // iOS/Telegram WebView'da `audio/webm` qo'llab-quvvatlanmasligi mumkin —
+  // qurilma qo'llaydigan birinchi formatni tanlaymiz (webm → mp4).
+  function pickMime(kind: 'voice' | 'video') {
+    const base = kind === 'voice' ? 'audio/' : 'video/';
+    const list = kind === 'voice'
+      ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+      : ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+    for (const c of list) {
+      try { if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c)) return c; } catch {}
+    }
+    return undefined;
+  }
+
   async function startRecord(kind: 'voice' | 'video') {
     try {
+      if (typeof MediaRecorder === 'undefined') { popup('Bu qurilma ovoz yozishni qo`llamaydi — 📎 orqali audio fayl yuboring'); return; }
       const stream = await navigator.mediaDevices.getUserMedia(kind === 'voice' ? { audio: true } : { audio: true, video: { width: 480, height: 360 } });
       chunks.current = [];
-      const rec = new MediaRecorder(stream, kind === 'voice' ? { mimeType: 'audio/webm' } : { mimeType: 'video/webm' });
+      const mime = pickMime(kind);
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const realMime = rec.mimeType || mime || (kind === 'voice' ? 'audio/webm' : 'video/webm');
       rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
       rec.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         clearInterval(timerRef.current);
-        const blob = new Blob(chunks.current, { type: kind === 'voice' ? 'audio/webm' : 'video/webm' });
+        const blob = new Blob(chunks.current, { type: realMime.split(';')[0] });
         setRecording(null); setRecSecs(0);
-        if (blob.size < 800) return;
+        if (blob.size < 800) { popup('Yozuv juda qisqa'); return; }
         const b64 = await fileToBase64(blob);
         await send({ body: kind === 'voice' ? 'Ovozli xabar' : 'Video xabar', kind, fileBase64: b64, mime: blob.type });
       };
@@ -288,12 +319,25 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
                 {mine ? 'Siz' : `${m.profiles?.first_name ?? ''} ${m.profiles?.last_name ?? ''}`}
                 {m.profiles?.role && m.profiles.role !== 'student' && <span className="ml-1">• {m.profiles.role}</span>}
               </div>
-              {m.kind === 'image' && m.file_url && <img src={m.file_url} alt="" className="rounded-lg my-1 max-h-56" />}
-              {m.kind === 'voice' && m.file_url && <audio controls src={m.file_url} className="my-1 w-52" />}
-              {m.kind === 'video' && m.file_url && <video controls src={m.file_url} className="rounded-lg my-1 max-h-56" />}
-              {m.kind === 'file' && m.file_url && <a href={m.file_url} target="_blank" rel="noreferrer" className="underline block my-1">📎 {m.body}</a>}
-              {m.kind === 'text' && <div>{m.body}</div>}
-              <button onClick={() => setReply(m)} className="text-[11px] opacity-60 mt-1">↩ Javob</button>
+              {m.kind === 'image' && (m.file_url
+                ? <a href={m.file_url} target="_blank" rel="noreferrer"><img src={m.file_url} alt="" className="rounded-lg my-1 max-h-56" /></a>
+                : <span className="text-[11px] opacity-70">🖼 rasm yuklanmoqda…</span>)}
+              {m.kind === 'voice' && (m.file_url
+                ? <audio controls preload="metadata" src={m.file_url} className="my-1 w-52" />
+                : <span className="text-[11px] opacity-70">🎙 ovoz yuklanmoqda…</span>)}
+              {m.kind === 'video' && (m.file_url
+                ? <video controls playsInline preload="metadata" src={m.file_url} className="rounded-lg my-1 max-h-56" />
+                : <span className="text-[11px] opacity-70">🎬 video yuklanmoqda…</span>)}
+              {m.kind === 'file' && (m.file_url
+                ? <a href={m.file_url} target="_blank" rel="noreferrer" className="underline block my-1">📎 {m.body}</a>
+                : <span className="text-[11px] opacity-70">📎 {m.body}</span>)}
+              {m.kind === 'text' && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
+              <div className="flex items-center gap-2 mt-1">
+                <button onClick={() => setReply(m)} className="text-[11px] opacity-60">↩ Javob</button>
+                {(mine || role !== 'student') && (
+                  <button onClick={() => removeMsg(m)} className="text-[11px] opacity-60">🗑</button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -320,8 +364,9 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         <button onClick={() => recording ? recRef.current?.stop() : startRecord('voice')} className="w-9 h-9 rounded-xl bg-white/10">🎙</button>
         <button onClick={() => recording ? recRef.current?.stop() : startRecord('video')} className="w-9 h-9 rounded-xl bg-white/10">📹</button>
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()}
-          placeholder="Xabar…" className="flex-1 bg-white/10 rounded-xl px-3 h-9 text-sm" />
-        <button onClick={() => send()} className="btn-primary px-3 h-9">➤</button>
+          placeholder={sending ? 'Yuborilmoqda…' : 'Xabar…'} disabled={sending}
+          className="flex-1 bg-white/10 rounded-xl px-3 h-9 text-sm" />
+        <button onClick={() => send()} disabled={sending} className="btn-primary px-3 h-9 disabled:opacity-50">{sending ? '⏳' : '➤'}</button>
         <button onClick={() => startCall(false)} className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300">📞</button>
         <button onClick={() => startCall(true)} className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300">🎥</button>
       </div>

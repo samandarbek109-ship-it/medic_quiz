@@ -12,10 +12,14 @@ export const supabase = hasBackend
 
 const FN_URL = `${URL}/functions/v1/tg-api`;
 const FN_ADMIN = `${URL}/functions/v1/tg-admin`;
+const FN_MANAGE = `${URL}/functions/v1/tg-manage`;
 
 // qaysi action qaysi edge function'da
+// tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
+const MANAGE_ACTIONS = new Set(['live_save', 'live_delete', 'module_save', 'module_delete']);
+
 const ADMIN_ACTIONS = new Set([
-  'chat_rooms', 'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
+  'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
   'modules_list', 'teacher_lessons', 'lesson_save', 'lesson_delete', 'admin_users', 'admin_set_role',
   'admin_block', 'admin_payments', 'admin_payment_review', 'admin_analytics', 'subscription_set',
 ]);
@@ -25,7 +29,7 @@ export async function call<T = any>(action: string, payload: Record<string, unkn
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
+  const url = MANAGE_ACTIONS.has(action) ? FN_MANAGE : ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${KEY}` },

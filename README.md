@@ -23,6 +23,8 @@ PostgreSQL (RLS bilan) + Storage (receipts, recitations)
   - `supabase/functions/tg-api/index.ts` — o'quvchi oqimi: katalog, davomat, chat, testlar, yodlash, moliya (33 action)
   - `supabase/functions/tg-admin/index.ts` — boshqaruv: a'zolar/rollar/blok, guruhlar, dars CRUD,
     obuna, to'lovlar, analitika, DM ochish (18 action)
+  - `supabase/functions/tg-manage/index.ts` — kontent boshqaruvi: jonli dars (`live_save`,
+    `live_delete`) va bo'lim/modul (`module_save`, `module_delete`) — 4 action
   - `supabase/functions/tg-bot/index.ts` — bot webhooki (`/start` → Mini App tugmasi)
 - **Baza** — `supabase/migrations/`: sxema, RLS, leaderboard view, real o'quv kontenti.
 
@@ -109,15 +111,27 @@ proktoring jurnali.
 - Adminlar `Ustoz` tabidan o'qituvchi panelining barcha imkoniyatlariga ham ega.
 
 **Chat:** guruh va shaxsiy (DM) xonalar, matn/rasm/fayl/**ovozli** va **video xabar** (ilova ichida yozib olish),
-reply, o'qilgan belgisi, realtime yangilanish, **1:1 audio/video qo'ng'iroq** (WebRTC + Supabase Realtime signaling).
+reply, o'qilgan belgisi, xabarni o'chirish (o'zi yoki o'qituvchi/admin), realtime yangilanish,
+**1:1 audio/video qo'ng'iroq** (WebRTC + Supabase Realtime signaling).
+
+**Realtime:** xabar saqlangach `tg-api` Supabase Realtime'ga `room:<id>` kanaliga broadcast yuboradi —
+qabul qiluvchining chat oynasi darhol yangilanadi; zaxira sifatida har 6 sekundda polling va
+panellarda (admin/ustoz) 15–30 sekundlik avtomatik yangilanish ishlaydi.
+
+**Fayl/ovoz muammosi (hal qilindi):** `chat_messages` ichida `reply:messages!messages_reply_to_fkey(...)`
+self-embed PostgREST'da `PGRST200` xatosini berib, butun ro'yxat bo'sh (`[]`) qaytardi — shu sababli
+yuborilgan matn/rasm/ovoz ko'rinmasdi. Endi javoblar alohida so'rovda olinadi va xato yashirilmaydi.
+Ovoz yozishda qurilma qo'llaydigan format tanlanadi (`audio/webm` → `audio/mp4`, iOS/Telegram WebView uchun).
 
 ## API actionlar
 
-`me, catalog, lesson_complete, live_list, live_join, live_leave, chat_rooms, chat_messages,
-chat_send, chat_read, results, finance, payment_receipt, test_get, test_start, test_submit,
+`tg-api`: `me, catalog, lesson_complete, live_list, live_join, live_leave, chat_rooms, chat_messages,
+chat_send, chat_read, chat_delete, results, finance, payment_receipt, test_get, test_start, test_submit,
 test_reset, proctoring_log, recitation_tasks, recitation_submit, teacher_queue, teacher_review,
 teacher_sessions, teacher_attendance, teacher_waive, teacher_lessons, lesson_save, admin_users,
 admin_set_role, admin_block, admin_payments, admin_payment_review, admin_analytics`
+
+`tg-manage`: `live_save, live_delete, module_save, module_delete`
 
 So'rov formati:
 ```json

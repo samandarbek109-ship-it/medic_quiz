@@ -15,8 +15,8 @@ const TABS = [
 
 export default function TeacherPanel() {
   const [tab, setTab] = useState('queue');
-  const queue = useApi<any>('teacher_queue');
-  const sessions = useApi<any[]>('teacher_sessions');
+  const queue = useApi<any>('teacher_queue', {}, { pollMs: 15000 });
+  const sessions = useApi<any[]>('teacher_sessions', {}, { pollMs: 20000 });
 
   return (
     <div className="space-y-3">
@@ -95,10 +95,36 @@ function QueueTab({ q }: any) {
 }
 
 function LiveTab({ s }: any) {
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
+  const [form, setForm] = useState<any>({ groupId: '', title: '', startsAt: '', durationMin: 60, zoomMeetingId: '', zoomPasscode: '' });
+  const [busy, setBusy] = useState(false);
+
+  async function create() {
+    if (!form.title.trim()) return popup('Dars nomini kiriting');
+    if (!form.groupId) return popup('Guruhni tanlang');
+    setBusy(true);
+    try {
+      await call('live_save', {
+        groupId: form.groupId, title: form.title,
+        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : new Date().toISOString(),
+        durationMin: Number(form.durationMin ?? 60),
+        zoomMeetingId: form.zoomMeetingId || null, zoomPasscode: form.zoomPasscode || null,
+      });
+      notifyHaptic('success'); popup("Jonli dars rejalashtirildi ✅");
+      setForm({ groupId: form.groupId, title: '', startsAt: '', durationMin: 60, zoomMeetingId: '', zoomPasscode: '' });
+      s.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(id: string) {
+    try { await call('live_delete', { sessionId: id }); notifyHaptic('success'); popup("O'chirildi"); s.reload(); }
+    catch (e: any) { popup(e.message); }
+  }
+
   if (s.loading) return <Spinner />;
   if (s.error) return <ErrorBox text={s.error} onRetry={s.reload} />;
   const sessions = s.data ?? [];
-  if (!sessions.length) return <Empty text="Jonli darslar yo'q" />;
 
   async function waive(a: any) {
     try { await call('teacher_waive', { attendanceId: a.id, studentId: a.student_id }); notifyHaptic('success'); popup('Jarima bekor qilindi'); s.reload(); }
@@ -107,10 +133,42 @@ function LiveTab({ s }: any) {
 
   return (
     <div className="space-y-3">
+      <div className="card p-3 space-y-2">
+        <p className="text-xs text-slate-400">Yangi jonli dars</p>
+        <select value={form.groupId} onChange={(e) => setForm({ ...form, groupId: e.target.value })}
+          className="w-full bg-white/10 rounded-lg px-2 py-2 text-xs">
+          <option value="">Guruhni tanlang</option>
+          {(groups.data ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+        <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
+          placeholder="Dars nomi (masalan: Anatomiya — 3-mavzu)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+        <div className="flex gap-2">
+          <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
+            className="flex-1 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+          <input type="number" min={5} value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}
+            placeholder="daqiqa" className="w-20 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+        </div>
+        <div className="flex gap-2">
+          <input value={form.zoomMeetingId} onChange={(e) => setForm({ ...form, zoomMeetingId: e.target.value })}
+            placeholder="Zoom ID (ixtiyoriy)" className="flex-1 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+          <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
+            placeholder="Parol" className="w-24 bg-white/10 rounded-lg px-2 py-2 text-xs" />
+        </div>
+        <button onClick={create} disabled={busy} className="btn-primary w-full py-2 text-sm disabled:opacity-50">
+          {busy ? '⏳' : 'Rejalashtirish'}
+        </button>
+      </div>
+
+      {sessions.length === 0 && <Empty text="Jonli darslar yo'q" />}
       {sessions.map((x: any) => (
         <div key={x.id} className="card p-3">
-          <p className="text-sm font-semibold">{x.title}</p>
-          <p className="text-[11px] text-slate-400 mb-2">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
+          <div className="flex justify-between items-start gap-2">
+            <div>
+              <p className="text-sm font-semibold">{x.title}</p>
+              <p className="text-[11px] text-slate-400 mb-1">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
+            </div>
+            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded bg-rose-500/20 text-rose-300">o'chirish</button>
+          </div>
           {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-slate-500">Davomat yo'q</p>}
           {(x.attendance ?? []).map((a: any) => (
             <div key={a.id} className="flex items-center justify-between text-xs py-1">
@@ -130,7 +188,7 @@ function LiveTab({ s }: any) {
 }
 
 function StudentsTab() {
-  const pupils = useApi<any[]>('teacher_students');
+  const pupils = useApi<any[]>('teacher_students', {}, { pollMs: 30000 });
   const nav = useNavigate();
   if (pupils.loading) return <Spinner />;
   if (pupils.error) return <ErrorBox text={pupils.error} onRetry={pupils.reload} />;

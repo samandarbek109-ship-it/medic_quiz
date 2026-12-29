@@ -265,55 +265,138 @@ async function liveLeave(me: any, body: any) {
 }
 
 /* ---------------- chat ---------------- */
+async function broadcastRoom(roomId: string, payload: Record<string, unknown> = {}, event = 'msg') {
+  // Realtime push (server tomondan) — mijozda polling zaxira sifatida qoladi
+  try {
+    const url = Deno.env.get('SUPABASE_URL')!;
+    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    await fetch(`${url}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ messages: [{ topic: `room:${roomId}`, event, payload, private: false }] }),
+    });
+  } catch { /* realtime ixtiyoriy — polling zaxira bo'lib qoladi */ }
+}
+
 async function chatRooms(me: any) {
   const { data: memberships } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
   const gids = (memberships ?? []).map((m: any) => m.group_id);
-  let q = sb.from('chat_rooms').select('id,kind,title,group_id,created_at');
-  if (me.role === 'student' && gids.length) q = q.or(`group_id.in.(${gids.join(',')}),kind.eq.dm`);
-  const { data: rooms0 } = await q;
-  const rooms = rooms0 ?? [];
-  const out: any[] = [];
-  for (const r of rooms) {
-    const { data: mem } = await sb.from('chat_room_members').select('last_read_at').eq('room_id', r.id).eq('profile_id', me.id).maybeSingle();
-    const { data: last } = await sb.from('messages').select('body,kind,created_at,sender_id').eq('room_id', r.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    const { count } = await sb.from('messages').select('id', { count: 'exact', head: true })
-      .eq('room_id', r.id).gt('created_at', mem?.last_read_at ?? '1970-01-01');
-    out.push({ ...r, last_message: last ?? null, unread: count ?? 0 });
+  if (me.role !== 'student') {
+    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', me.id);
+    for (const g of taught ?? []) if (!gids.includes(g.id)) gids.push(g.id);
   }
-  return out;
+  const { data: myRooms } = await sb.from('chat_room_members').select('room_id').eq('profile_id', me.id);
+  const myRoomIds = (myRooms ?? []).map((r: any) => r.room_id);
+
+  let q = sb.from('chat_rooms').select('id,kind,title,group_id,created_at').order('created_at');
+  if (me.role !== 'admin') {
+    const ors: string[] = [];
+    if (gids.length) ors.push(`group_id.in.(${gids.join(',')})`);
+    if (myRoomIds.length) ors.push(`id.in.(${myRoomIds.join(',')})`);
+    if (!ors.length) return [];
+    q = q.or(ors.join(','));
+  }
+  const { data: rooms0, error } = await q;
+  if (error) throw new HttpError(500, error.message);
+  const rooms = rooms0 ?? [];
+  if (!rooms.length) return [];
+
+  // oxirgi xabarlar + o'qilmaganlar — bitta so'rovda
+  const { data: latest } = await sb.from('messages')
+    .select('room_id,body,kind,created_at,sender_id')
+    .in('room_id', rooms.map((r: any) => r.id))
+    .order('created_at', { ascending: false });
+  const lastBy = new Map<string, any>();
+  const allBy = new Map<string, any[]>();
+  for (const m of latest ?? []) {
+    if (!lastBy.has(m.room_id)) lastBy.set(m.room_id, m);
+    const arr = allBy.get(m.room_id) ?? [];
+    arr.push(m);
+    allBy.set(m.room_id, arr);
+  }
+  const { data: reads } = await sb.from('chat_room_members')
+    .select('room_id,last_read_at').eq('profile_id', me.id).in('room_id', rooms.map((r: any) => r.id));
+  const readBy = new Map<string, string>();
+  for (const r of reads ?? []) readBy.set(r.room_id, r.last_read_at);
+
+  return rooms.map((r: any) => {
+    const lastRead = readBy.get(r.id);
+    const unread = (allBy.get(r.id) ?? []).filter((m) =>
+      !lastRead || new Date(m.created_at) > new Date(lastRead)).length;
+    return { ...r, last_message: lastBy.get(r.id) ?? null, unread };
+  });
 }
 
 async function chatMessages(me: any, body: any) {
-  const { data: mem } = await sb.from('chat_room_members').select('room_id').eq('room_id', body.roomId).eq('profile_id', me.id).maybeSingle();
+  if (!body.roomId) throw new HttpError(400, 'roomId kerak');
+  const { data: mem } = await sb.from('chat_room_members').select('room_id')
+    .eq('room_id', body.roomId).eq('profile_id', me.id).maybeSingle();
   if (!mem && me.role === 'student') throw new HttpError(403, 'Bu chatga ruxsat yo`q');
-  const { data } = await sb.from('messages')
-    .select('id,room_id,sender_id,kind,body,file_url,reply_to,created_at,profiles!messages_sender_id_fkey(first_name,last_name,role,photo_url),reply:messages!messages_reply_to_fkey(body,kind)')
-    .eq('room_id', body.roomId).order('created_at').limit(200);
-  return await Promise.all((data ?? []).map(async (m: any) => ({
+
+  // Eslatma: `reply:messages!messages_reply_to_fkey(...)` self-embed PostgREST'da
+  // PGRST200 xatosini beradi va butun xabarlar ro'yxati bo'sh qaytadi — javoblar
+  // alohida so'rovda olinadi.
+  const { data, error } = await sb.from('messages')
+    .select('id,room_id,sender_id,kind,body,file_url,reply_to,created_at,profiles!messages_sender_id_fkey(first_name,last_name,role,photo_url)')
+    .eq('room_id', body.roomId).order('created_at', { ascending: true }).limit(300);
+  if (error) throw new HttpError(500, error.message);
+  const rows = data ?? [];
+
+  const replyIds = [...new Set(rows.map((m: any) => m.reply_to).filter(Boolean))] as string[];
+  const replyMap = new Map<string, any>();
+  if (replyIds.length) {
+    const { data: reps } = await sb.from('messages').select('id,body,kind,sender_id').in('id', replyIds);
+    for (const r of reps ?? []) replyMap.set(r.id, r);
+  }
+
+  return await Promise.all(rows.map(async (m: any) => ({
     ...m,
+    reply: m.reply_to ? replyMap.get(m.reply_to) ?? null : null,
     file_url: m.file_url ? await signed('receipts', m.file_url) : null,
   })));
 }
 
 async function chatSend(me: any, body: any) {
+  if (!body.roomId) throw new HttpError(400, 'roomId kerak');
   if (!body.body && !body.fileBase64) throw new HttpError(400, 'Xabar bo`sh');
+  const kind = ['text', 'image', 'voice', 'video', 'file'].includes(body.kind) ? body.kind : 'text';
   let fileUrl: string | null = body.fileUrl ?? null;
   if (body.fileBase64) {
     const path = `${body.roomId}/${crypto.randomUUID()}`;
-    await uploadBase64('receipts', `chat/${path}`, body.fileBase64, body.mime ?? 'application/octet-stream');
+    await uploadBase64('receipts', `chat/${path}`, body.fileBase64, body.mime || 'application/octet-stream');
     fileUrl = `chat/${path}`;
   }
   const { data, error } = await sb.from('messages').insert({
-    room_id: body.roomId, sender_id: me.id, kind: body.kind ?? 'text',
+    room_id: body.roomId, sender_id: me.id, kind,
     body: body.body ?? null, file_url: fileUrl, reply_to: body.replyTo ?? null,
   }).select().single();
   if (error) throw new HttpError(500, error.message);
-  await sb.from('chat_room_members').upsert({ room_id: body.roomId, profile_id: me.id, last_read_at: new Date().toISOString() }, { onConflict: 'room_id,profile_id' });
+  await sb.from('chat_room_members').upsert(
+    { room_id: body.roomId, profile_id: me.id, last_read_at: new Date().toISOString() },
+    { onConflict: 'room_id,profile_id' },
+  );
+  await broadcastRoom(body.roomId, { id: data.id, sender_id: me.id, kind, at: data.created_at });
   if (me.role === 'student') {
     const staff = await staffTelegramIds();
-    await notify(staff, `💬 <b>${me.first_name}</b>: ${(body.body ?? body.kind).slice(0, 300)}`);
+    await notify(staff, `💬 <b>${me.first_name}</b>: ${(body.body ?? kind).slice(0, 300)}`);
   }
-  return data;
+  return { ...data, file_url: fileUrl ? await signed('receipts', fileUrl) : null, profiles: {
+    first_name: me.first_name, last_name: me.last_name, role: me.role, photo_url: me.photo_url,
+  } };
+}
+
+async function chatDelete(me: any, body: any) {
+  if (!body.messageId) throw new HttpError(400, 'messageId kerak');
+  const { data: msg } = await sb.from('messages').select('id,sender_id,room_id,file_url').eq('id', body.messageId).maybeSingle();
+  if (!msg) throw new HttpError(404, 'Xabar topilmadi');
+  if (msg.sender_id !== me.id && !['teacher', 'admin'].includes(me.role)) {
+    throw new HttpError(403, 'Faqat o`z xabaringizni o`chirasiz');
+  }
+  const { error } = await sb.from('messages').delete().eq('id', body.messageId);
+  if (error) throw new HttpError(500, error.message);
+  if (msg.file_url) { try { await sb.storage.from('receipts').remove([msg.file_url]); } catch { /* fayl allaqachon yo'q */ } }
+  await broadcastRoom(msg.room_id, { id: msg.id, deleted: true });
+  return { ok: true };
 }
 
 async function chatRead(me: any, body: any) {
@@ -555,25 +638,6 @@ async function teacherLessons(me: any) {
   return lessons ?? [];
 }
 
-async function lessonSave(me: any, body: any) {
-  requireStaff(me);
-  const payload: any = {
-    title: body.title, description: body.description ?? null, video_url: body.videoUrl ?? null,
-    pdf_url: body.pdfUrl ?? null, duration_min: body.durationMin ?? 0, deadline_at: body.deadlineAt ?? null,
-  };
-  if (body.id) {
-    const { data, error } = await sb.from('lessons').update(payload).eq('id', body.id).select().single();
-    if (error) throw new HttpError(500, error.message);
-    return data;
-  }
-  const { data: last } = await sb.from('lessons').select('order_index,module_id').order('order_index', { ascending: false }).limit(1).maybeSingle();
-  const { data, error } = await sb.from('lessons').insert({
-    ...payload, module_id: body.moduleId ?? last?.module_id, order_index: (last?.order_index ?? 0) + 1,
-  }).select().single();
-  if (error) throw new HttpError(500, error.message);
-  return data;
-}
-
 /* ---------------- admin ---------------- */
 async function adminUsers(me: any) {
   requireAdmin(me);
@@ -667,6 +731,7 @@ Deno.serve(async (req) => {
       chat_messages: chatMessages,
       chat_send: chatSend,
       chat_read: chatRead,
+      chat_delete: chatDelete,
       results,
       finance,
       payment_receipt: paymentReceipt,
