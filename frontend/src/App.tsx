@@ -98,7 +98,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 30;
+const APP_V = 31;
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);

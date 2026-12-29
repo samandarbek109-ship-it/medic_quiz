@@ -25,7 +25,9 @@ const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Har doim o‘zbek tilida (lotin yozuvida) javob ber. Javob qisqa va tartibli: 3-6 qator, ro‘yxat uchun «•». ' +
   'Markdown (** , ##, backtick) ISHLATMA. Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan. ' +
   'Ilova bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
-  'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin.';
+  'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin. ' +
+  'MUHIM: sen o‘zing xabar yubora olmaysan — «yuborildi», «qilindi», «bajarildi» deb yozish taqiqlanadi; ' +
+  'faqat tizim bajargan amal natijasini ko‘rsatasan.';
 const STAFF = ['admin', 'teacher'];
 
 const json = (body: unknown, status = 200) =>
@@ -172,9 +174,19 @@ async function broadcast(me: any, text: string, groupName?: string) {
   const list = await studentsOf(me, groupName);
   if (!list.length) return '⚠️ O‘quvchilar topilmadi (guruhga biriktirilgan bo‘lishi kerak).';
   let ok = 0;
-  for (const st of list) if (await tgSend(Number(st.telegram_id), `📣 E’LON\n\n${text}`)) ok++;
+  const failed: string[] = [];
+  for (const st of list) {
+    const sent = await tgSend(Number(st.telegram_id), `📣 E’LON\n\n${text}`);
+    if (sent) ok++;
+    else failed.push(st.first_name ?? 'o‘quvchi');
+  }
   const g = await groupByName(groupName);
-  return `✅ E’lon yuborildi: ${ok}/${list.length} o‘quvchi${g ? ` («${g.name}»)` : ''}.`;
+  if (!ok) {
+    return `⚠️ Hech kimga yuborilmadi (${list.length} o‘quvchi).\n` +
+      'Sabab: botni bloklagan yoki chat topilmadi. O‘quvchilar @Medic_edupoint_bot ni qayta ochsin.';
+  }
+  return `✅ E’lon yuborildi: ${ok}/${list.length} o‘quvchi${g ? ` («${g.name}»)` : ''}.` +
+    (failed.length ? `\n❗️ Yetib bormadi: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? ' …' : ''}` : '');
 }
 async function direct(me: any, who: string, text: string) {
   const q = String(who ?? '').replace(/^@/, '').trim();
@@ -314,6 +326,38 @@ async function plan(text: string): Promise<Plan> {
     return { action: 'none' };
   }
 }
+/** model javob bermasa — oddiy naqshlar bo'yicha amalni aniqlash */
+function guessPlan(text: string): Plan | null {
+  const t = text.toLowerCase();
+  const url = text.match(/https?:\/\/[^\s]+|(?:meet\.google\.com|zoom\.us|jitsi)[^\s]*/i)?.[0];
+  if (url && /(jonli|dars|meet|zoom|jitsi)/.test(t) && /(qo.?sh|reja|boshl|och|yarat)/.test(t)) {
+    const starts = text.match(/(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})/)?.[0] ??
+      text.match(/(\d{1,2}:\d{2})/)?.[1];
+    return { action: 'live', url, title: 'Jonli dars', starts_at: starts };
+  }
+  if (/(so.?rovnoma|ovoz berish|poll)/.test(t) && /\|/.test(text)) {
+    const parts = text.split('|').map((x) => x.trim()).filter(Boolean);
+    if (parts.length >= 3) return { action: 'poll', question: parts[0], options: parts.slice(1) };
+  }
+  if (/(hisobot|statistika|stat\b|holat)/.test(t) && !/yubor/.test(t)) return { action: 'stats' };
+  if (/(ro.?yxat|kimlar|faollik|oxirgi (onlayn|faollik)|kim qachon)/.test(t) && !/yubor/.test(t)) {
+    return { action: 'students', group: '' };
+  }
+  const dm = text.match(/(?:^|\s)@?(\w[\w ]{1,40}?)\s*(?:ga|ka|ga:|ka:)\s*(?:xabar|habar|yoz|ayt|ayting)\s*[:\-]?\s*([\s\S]+)$/i);
+  if (dm) return { action: 'dm', who: dm[1].trim(), text: dm[2].trim() };
+  if (/(hammaga|barcha|o.?quvchilarga|guruhga)/.test(t) && /(yubor|ayt|elon|xabar ber|ogohlantir|eslat)/.test(t)) {
+    const body = text
+      .replace(/^.*?(?:yubor|ayt|elon qil|xabar ber|ogohlantir|eslat)\s*[:\-]?\s*/i, '')
+      .replace(/^(hammaga|barcha o.?quvchilarga|o.?quvchilarga|guruhga)\s*/i, '')
+      .trim();
+    if (body) return { action: 'broadcast', text: body, group: '' };
+  }
+  if (/(elon qil|xabar ber)/.test(t)) {
+    const body = text.replace(/^.*?(elon qil|xabar ber)\s*[:\-]?\s*/i, '').trim();
+    if (body) return { action: 'broadcast', text: body, group: '' };
+  }
+  return null;
+}
 async function runPlan(me: any, p: Plan, stats?: string): Promise<string> {
   switch (p.action) {
     case 'stats': return `📊 HISOBOT\n\n${stats ?? 'ma’lumot yo‘q'}`;
@@ -353,7 +397,11 @@ async function chat(body: any, telegramId: number, name?: string) {
       return { answer: await makePoll(prof, parts[0] ?? '', parts.slice(1)) };
     }
     // tabiiy til: AI rejasi → amal
-    const p = await plan(text);
+    let p = await plan(text);
+    if (!p.action || p.action === 'none') {
+      const g = guessPlan(text);
+      if (g) p = g;
+    }
     if (p.action && p.action !== 'none') {
       const res = await runPlan(prof, p, snap?.stats);
       if (res) {
@@ -361,6 +409,17 @@ async function chat(body: any, telegramId: number, name?: string) {
         await save(telegramId, 'assistant', res);
         return { answer: res };
       }
+    }
+    // amal so'ralgan, lekin bajarilmadi — yolg'on «bajarildi» demaymiz
+    if (/(yubor|elon|xabar|ogohlantir|eslat|so.?rovnoma|reja|qo.?sh)/i.test(text)) {
+      const hint = '⚠️ Bu gapdan aniq amalni ajratolmadim.\n\n' +
+        'Shunday yozib ko‘ring:\n• «hammaga ayt: Ertaga dars 20:00 da»\n' +
+        '• «Aliga ayt: kechikmang»\n• «so‘rovnoma: Savol | Ha | Yo‘q»\n' +
+        '• «jonli dars qo‘sh: meet.google.com/xxx 2026-12-30 20:00»\n\n' +
+        'Yoki tayyor buyruq: /elon matn · /xabar @username: matn · /sorovnoma Savol | v1 | v2';
+      await save(telegramId, 'user', text, name);
+      await save(telegramId, 'assistant', hint);
+      return { answer: hint };
     }
   }
 

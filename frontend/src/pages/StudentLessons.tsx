@@ -124,6 +124,7 @@ export default function StudentLessons() {
         <div className="quick-row">
           {[
             { to: '/live', icon: '🎥', name: 'Jonli' },
+            { to: '/games', icon: '🎮', name: 'O‘yinlar' },
             { to: '/tests', icon: '📝', name: 'Testlar' },
             { to: '/recitation', icon: '🎬', name: 'Yodlash' },
             { to: '/finance', icon: '💳', name: 'To‘lov' },
