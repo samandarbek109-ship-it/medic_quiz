@@ -91,6 +91,17 @@ function Shell() {
     showBackButton(loc.pathname !== '/', () => window.history.back());
   }, [loc.pathname]);
 
+  // bo'sh vaqtda chat chunk'ini oldindan yuklaymiz — chat bir zumda ochiladi
+  useEffect(() => {
+    if (!profile) return;
+    const idle = (cb: () => void) =>
+      'requestIdleCallback' in window ? (window as any).requestIdleCallback(cb, { timeout: 3000 }) : setTimeout(cb, 1800);
+    const id = idle(() => { import('./pages/StudentChat'); });
+    return () => {
+      if ('cancelIdleCallback' in window && typeof id === 'number') (window as any).cancelIdleCallback(id);
+    };
+  }, [profile]);
+
   if (loading) {
     return (
       <div className="min-h-full px-4 pt-6">
