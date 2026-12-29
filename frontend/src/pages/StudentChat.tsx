@@ -351,7 +351,7 @@ function CallScreen(props: {
       )}
 
       {(needTap || !audioOk) && peers.length > 0 && (
-        <button onClick={props.onSpeaker} className="vc-sound">🔊 Ovozni yoqish</button>
+        <button onClick={props.onSpeaker} className="vc-sound">🔊 Ovozni yoqish (sinov "tut")</button>
       )}
 
       <div className="vc-bar">
@@ -484,6 +484,19 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       }
     });
     for (const peer of info.current.values()) if (peer.stream) weakAudio(peer.id, peer.stream);
+    // qisqa "tut" — ovoz yo'li ochilganini tekshirish uchun (eshitilsa audio ishlaydi)
+    try {
+      if (ctx) {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.frequency.value = 740;
+        g.gain.value = 0.12;
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start();
+        o.stop(ctx.currentTime + 0.18);
+      }
+    } catch { /* ignore */ }
     setAudioOk(true);
     setNeedTap(false);
     haptic('light');
