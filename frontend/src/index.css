@@ -371,6 +371,76 @@ select option {
   opacity: 0.65;
 }
 
+/* ---------------- Telegram media / qo'ng'iroq ---------------- */
+.sheet {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 40;
+  background: var(--tg-sec);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  animation: sheet-up 160ms cubic-bezier(0.2, 0, 0.2, 1);
+}
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+.sheet-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 12px 6px; border-radius: 12px; background: var(--tg-surface);
+  font-size: 11.5px; color: var(--tg-text);
+}
+.sheet-item:active { background: var(--tg-surface-2); }
+.sheet-item svg { width: 24px; height: 24px; }
+
+.rec-bar {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--tg-sec); border-radius: 14px; padding: 8px 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; animation: rec-pulse 1s infinite; }
+@keyframes rec-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+.rec-wave { display: flex; align-items: center; gap: 2px; height: 24px; flex: 1; overflow: hidden; }
+.rec-wave span { width: 3px; border-radius: 2px; background: var(--tg-accent); }
+
+.round-video {
+  width: 190px; height: 190px; border-radius: 50%;
+  object-fit: cover;
+  background: #000;
+}
+
+/* qo'ng'iroq (guruh) */
+.call-grid {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  max-width: 420px;
+}
+.call-tile {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #101820;
+  display: grid;
+  place-items: center;
+}
+.call-tile video { width: 100%; height: 100%; object-fit: cover; }
+.call-tile .name {
+  position: absolute; left: 6px; bottom: 6px; right: 6px;
+  font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.45);
+  padding: 2px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.call-btn {
+  width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 20px;
+  background: rgba(255, 255, 255, 0.16); color: #fff;
+}
+.call-btn.off { background: rgba(255, 255, 255, 0.9); color: #111; }
+.call-btn.end { background: #ef4444; color: #fff; }
+
 /* skeleton (tez yuklanish hissi) */
 .skeleton {
   background: linear-gradient(90deg, var(--tg-surface) 25%, var(--tg-surface-2) 37%, var(--tg-surface) 63%);

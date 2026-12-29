@@ -142,6 +142,23 @@ self-embed PostgREST'da `PGRST200` xatosini berib, butun ro'yxat bo'sh (`[]`) qa
 yuborilgan matn/rasm/ovoz ko'rinmasdi. Endi javoblar alohida so'rovda olinadi va xato yashirilmaydi.
 Ovoz yozishda qurilma qo'llaydigan format tanlanadi (`audio/webm` → `audio/mp4`, iOS/Telegram WebView uchun).
 
+
+### Guruh qo'ng'irog'i, ovozli va video xabarlar
+
+- **Guruh (mesh) qo'ng'iroq**: chatdagi 📞/🎥 tugma bosilganda foydalanuvchi qo'ng'iroqqa **qo'shiladi**
+  (Telegram'dagi guruh suhbatidek, jiringlashsiz). Har bir ishtirokchi bilan alohida `RTCPeerConnection`
+  quriladi (`call:<roomId>` kanalida signaling: `join`/`here`/`offer`/`answer`/`ice`/`leave`).
+  Offer'ni id'si katta tomon yuboradi — "glare" (ikki tomon ham offer) bo'lmaydi.
+  Boshqalar chatda "X qo'ng'iroqqa kirdi — qo'shilasizmi?" ko'rsatmasini oladi.
+  Mikrofon/kamera tugmalari, ishtirokchilar plitalari (grid), chiqish tugmasi.
+- **Ovozli xabar**: mikrofon tugmasi → jonli to'lqin (Web Audio AnalyserNode) + taymer + ✕/➤;
+  Telegram uslubidagi pleer (yakka `<audio>`, waveform bo'yicha seek, davomiylik keshi).
+- **Dumaloq video xabar (video note)**: biriktirish paneli → *Video xabar*; yozuv dumaloq
+  ko'rinishda, chatda ham dumaloq pleyer sifatida chiqadi (Telegram'dagidek).
+- **Biriktirish paneli**: Rasm / Video xabar / Ovozli / Fayl (bottom sheet).
+- **Service worker**: hashed asset'lar cache-first (takroriy ochilishda deyarli bir zumda),
+  HTML network-first (yangi versiya darhol), preconnect Supabase'ga, chat chunk bo'sh vaqtda oldindan yuklanadi.
+
 ## API actionlar
 
 `tg-api`: `me, catalog, lesson_complete, live_list, live_join, live_leave, chat_rooms, chat_messages,

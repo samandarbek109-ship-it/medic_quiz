@@ -2,6 +2,17 @@
 import { getInitData } from './telegram';
 
 const URL = (import.meta.env.VITE_SUPABASE_URL ?? '') as string;
+
+// birinchi so'rov kechikmasin — oldindan ulanish (preconnect)
+if (URL && typeof document !== 'undefined') {
+  for (const rel of ['preconnect', 'dns-prefetch']) {
+    const l = document.createElement('link');
+    l.rel = rel;
+    l.href = URL;
+    l.crossOrigin = 'anonymous';
+    document.head.appendChild(l);
+  }
+}
 const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '') as string;
 
 export const hasBackend = !!URL && !!KEY;
