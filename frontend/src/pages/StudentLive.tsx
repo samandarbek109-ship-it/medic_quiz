@@ -4,9 +4,9 @@ import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  present: { label: 'Keldi ✅', cls: 'bg-ok/15 text-ok' },
-  late: { label: 'Kechikdi ⚠️', cls: 'bg-warn/15 text-warn' },
-  absent: { label: 'Kelmadi ❌', cls: 'bg-bad/15 text-bad' },
+  present: { label: 'Keldi ✅', cls: 'tint-ok text-ok' },
+  late: { label: 'Kechikdi ⚠️', cls: 'tint-warn text-warn' },
+  absent: { label: 'Kelmadi ❌', cls: 'tint-bad text-bad' },
 };
 
 export default function StudentLive() {
@@ -79,7 +79,7 @@ export default function StudentLive() {
             {isActive ? (
               <div className="space-y-2">
                 <div className="text-ok text-xs">🔴 Darsda: {inRoom} daqiqa</div>
-                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl bg-bad/15 text-bad text-sm">Darsdan chiqish</button>
+                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl tint-bad text-bad text-sm">Darsdan chiqish</button>
               </div>
             ) : s.my_attendance?.status && s.my_attendance.status !== 'absent' ? (
               <div className="text-xs text-tg-hint">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</div>

@@ -141,7 +141,7 @@ export default function StudentLessons() {
           >
             <span
               className={`w-9 h-9 rounded-full grid place-items-center text-[13px] font-semibold flex-none ${
-                l.completed ? 'bg-ok/15 text-ok' : l.unlocked ? 'bg-tg-btn/15 text-tg-accent' : 'bg-tg-surface text-tg-hint'
+                l.completed ? 'tint-ok text-ok' : l.unlocked ? 'tint-btn text-tg-accent' : 'bg-tg-surface text-tg-hint'
               }`}
             >
               {l.completed ? '✓' : l.unlocked ? i + 1 : '🔒'}

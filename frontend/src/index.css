@@ -116,6 +116,13 @@ video {
   scrollbar-width: none;
 }
 
+/* rangli "tint" fonlar (color-mix qo'llab-quvvatlanmasa — oddiy fon) */
+.tint-accent { background: var(--tg-surface); background: color-mix(in srgb, var(--tg-accent) 16%, transparent); }
+.tint-btn { background: var(--tg-surface); background: color-mix(in srgb, var(--tg-btn) 16%, transparent); }
+.tint-ok { background: var(--tg-surface); background: color-mix(in srgb, var(--tg-ok) 16%, transparent); }
+.tint-bad { background: var(--tg-surface); background: color-mix(in srgb, var(--tg-bad) 16%, transparent); }
+.tint-warn { background: var(--tg-surface); background: color-mix(in srgb, var(--tg-warn) 16%, transparent); }
+
 /* ---------------- Telegram komponentlari ---------------- */
 .card {
   background: var(--tg-sec);

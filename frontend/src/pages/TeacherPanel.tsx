@@ -75,8 +75,8 @@ function QueueTab({ q }: any) {
               onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), feedback: e.target.value } })} />
           </div>
           <div className="flex gap-2">
-            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg bg-ok/15 text-ok text-xs">Tasdiqlash</button>
-            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-bad/15 text-bad text-xs">Rad etish</button>
+            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg tint-ok text-ok text-xs">Tasdiqlash</button>
+            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg tint-bad text-bad text-xs">Rad etish</button>
           </div>
         </div>
       ))}
@@ -167,7 +167,7 @@ function LiveTab({ s }: any) {
               <p className="text-sm font-semibold">{x.title}</p>
               <p className="text-[11px] text-tg-hint mb-1">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
             </div>
-            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded bg-bad/15 text-bad">o'chirish</button>
+            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded tint-bad text-bad">o'chirish</button>
           </div>
           {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-tg-hint">Davomat yo'q</p>}
           {(x.attendance ?? []).map((a: any) => (
@@ -210,7 +210,7 @@ function StudentsTab() {
               @{u.username ?? '—'}{u.group ? ` · ${u.group}` : ''} · obuna {fmtDate(u.subscription_end)}
             </p>
           </div>
-          <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-tg-btn/20 text-tg-accent text-[11px]">💬 yozish</button>
+          <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent text-[11px]">💬 yozish</button>
         </div>
       ))}
     </div>

@@ -126,7 +126,7 @@ export default function Tests() {
             <p className="text-sm font-semibold">{test.title}</p>
             <p className="text-[11px] text-tg-hint">{Object.keys(answers).length}/{questions.length} javob berildi</p>
           </div>
-          <div className={`chip ${left < 60 ? 'bg-bad/15 text-bad' : 'bg-tg-surface'}`}>
+          <div className={`chip ${left < 60 ? 'tint-bad text-bad' : 'bg-tg-surface'}`}>
             ⏱ {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}
           </div>
         </div>
