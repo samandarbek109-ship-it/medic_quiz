@@ -1,10 +1,27 @@
 // «Yordamchi» — ilova ichidagi AI ustoz (Telegram botni ochmasdan).
 // Suhbat `ai_messages` jadvalida saqlanadi, xuddi botdagidek.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call } from '../lib/api';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
 type Msg = { role: 'user' | 'assistant'; content: string; at: number };
+
+/** ustoz/admin uchun tayyor buyruqlar */
+const STAFF_IDEAS = [
+  '/stat',
+  '/elon Assalomu alaykum! Bugun soat 20:00 da jonli dars bo‘ladi.',
+  '/xabar @username: Ertaga darsga kechikmang',
+  '/sorovnoma Bugungi dars foydalimi? | Ha | Yo‘q',
+];
+
+/** bo'limlarga tez o'tish */
+const SHORTCUTS = [
+  { to: '/live', label: 'Jonli dars', icon: '📹' },
+  { to: '/games', label: 'O‘yinlar', icon: '🎮' },
+  { to: '/tests', label: 'Testlar', icon: '📝' },
+  { to: '/chat', label: 'Chat', icon: '💬' },
+];
 
 const IDEAS = [
   'Arab alifbosini o‘rgatishni boshla',
@@ -16,6 +33,8 @@ const IDEAS = [
 ];
 
 export default function Agent() {
+  const nav = useNavigate();
+  const [staff, setStaff] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,6 +44,13 @@ export default function Agent() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [msgs, busy]);
+
+  // rol: ustoz/admin bo'lsa — boshqaruv buyruqlari ham ko'rinadi
+  useEffect(() => {
+    call<{ profile?: { role?: string } }>('me')
+      .then((r) => setStaff(['admin', 'teacher'].includes(String(r?.profile?.role ?? ''))))
+      .catch(() => { /* jim */ });
+  }, []);
 
   const ask = useCallback(async (q: string) => {
     const question = q.trim();
@@ -59,14 +85,31 @@ export default function Agent() {
         </div>
       </div>
 
+      <div className="grid grid-cols-4 gap-1.5 pt-2.5">
+        {SHORTCUTS.map((sc) => (
+          <button key={sc.to} onClick={() => { haptic('light'); nav(sc.to); }} className="shortcut-chip">
+            <span className="text-[16px] leading-none">{sc.icon}</span>
+            <span className="text-[10.5px] leading-tight">{sc.label}</span>
+          </button>
+        ))}
+      </div>
+
       {msgs.length === 0 && (
         <div className="pt-3 space-y-2">
-          <p className="text-[12.5px] text-tg-hint px-1">Nimadan boshlaymiz? Quyidagilardan birini tanlang 👇</p>
+          <p className="text-[12.5px] text-tg-hint px-1">
+            {staff ? 'Buyruq yoki savol bering — bajaraman 👇' : 'Nimadan boshlaymiz? Quyidagilardan birini tanlang 👇'}
+          </p>
           <div className="grid grid-cols-1 gap-1.5">
-            {IDEAS.map((idea) => (
-              <button key={idea} onClick={() => ask(idea)} className="idea-chip">{idea}</button>
+            {(staff ? STAFF_IDEAS : IDEAS).map((idea) => (
+              <button key={idea} onClick={() => (staff && idea.startsWith('/') ? ask(idea) : setText(idea))}
+                className="idea-chip">{idea}</button>
             ))}
           </div>
+          {staff && (
+            <p className="text-[11px] text-tg-hint px-1">
+              Buyruqlar: /stat — hisobot · /elon matn · /xabar @username: matn · /sorovnoma Savol | v1 | v2
+            </p>
+          )}
         </div>
       )}
 

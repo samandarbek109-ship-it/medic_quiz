@@ -81,25 +81,60 @@ async function touch(me: any) {
 async function members(me: any, body: any) {
   const roomId = String(body.roomId ?? '');
   if (!roomId) throw new HttpError(400, 'roomId kerak');
-  const { data: mem } = await sb.from('chat_room_members')
+  const { data: mem, error } = await sb.from('chat_room_members')
     .select('profile_id, last_read_at, profiles(id,first_name,last_name,username,photo_url,role,last_seen_at)')
     .eq('room_id', roomId).limit(300);
+  if (error) throw new HttpError(500, `A’zolar: ${error.message}`);
+
   const now = Date.now();
-  const list = (mem ?? []).map((m: any) => {
-    const p = m.profiles ?? {};
-    const seen = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
-    return {
-      id: p.id ?? m.profile_id,
+  const map = new Map<string, any>();
+  const push = (p: any, fallbackSeen?: string | null) => {
+    if (!p?.id || map.has(p.id)) return;
+    const seenRaw = p.last_seen_at ?? fallbackSeen ?? null;
+    const seen = seenRaw ? new Date(seenRaw).getTime() : 0;
+    map.set(p.id, {
+      id: p.id,
       name: [p.first_name, p.last_name].filter(Boolean).join(' ') || p.username || 'A’zo',
       username: p.username ?? null,
       photo: publicUrl(p.photo_url),
       role: p.role ?? 'student',
       online: now - seen < ONLINE_MS,
-      lastSeen: p.last_seen_at ?? null,
-    };
-  });
+      lastSeen: seenRaw,
+    });
+  };
+
+  for (const m of mem ?? []) push(m.profiles, m.last_read_at);
+
+  // ustoz va adminlar ham ro'yxatda ko'rinadi (o'zi ham)
+  const { data: room } = await sb.from('chat_rooms').select('group_id, kind').eq('id', roomId).maybeSingle();
+  if (room?.group_id) {
+    const { data: group } = await sb.from('groups')
+      .select('teacher_id, profiles:teacher_id(id,first_name,last_name,username,photo_url,role,last_seen_at)')
+      .eq('id', room.group_id).maybeSingle();
+    if (group?.profiles) push(group.profiles);
+  }
+  const { data: staff } = await sb.from('profiles')
+    .select('id,first_name,last_name,username,photo_url,role,last_seen_at')
+    .in('role', ['admin', 'teacher']).limit(50);
+  for (const p of staff ?? []) push(p);
+
+  const list = [...map.values()];
   list.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   return { members: list, online: list.filter((m) => m.online).length, total: list.length };
+}
+
+/** bir nechta foydalanuvchi uchun oxirgi faollik (ustoz paneli) */
+async function seen(me: any, body: any) {
+  const ids: string[] = Array.isArray(body.userIds) ? body.userIds.slice(0, 400) : [];
+  if (!ids.length) return { seen: {} };
+  const { data } = await sb.from('profiles').select('id,last_seen_at').in('id', ids);
+  const now = Date.now();
+  const out: Record<string, { online: boolean; lastSeen: string | null }> = {};
+  for (const p of data ?? []) {
+    const t = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
+    out[p.id] = { online: now - t < ONLINE_MS, lastSeen: p.last_seen_at ?? null };
+  }
+  return { seen: out };
 }
 
 /* ---------------- reaksiyalar ---------------- */
@@ -198,6 +233,7 @@ Deno.serve(async (req) => {
       chat_members: members, members,
       chat_react: react, react,
       chat_reactions: reactions, reactions,
+      chat_seen: seen, seen,
       poll_create: pollCreate, poll_list: pollList, poll_vote: pollVote,
     };
     const fn = map[body.action as string];

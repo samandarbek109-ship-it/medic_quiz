@@ -134,6 +134,86 @@ async function askAI(messages: Msg[]): Promise<string> {
   return plain(String(body?.choices?.[0]?.message?.content ?? '').trim());
 }
 
+/* ---------------- ustoz/admin: amaliy buyruqlar ---------------- */
+const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
+
+async function tgSend(chatId: number, text: string) {
+  if (!BOT_TOKEN || !chatId) return false;
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId, text: text.slice(0, 3800), disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: '📖 Ilovani ochish', web_app: { url: APP_URL } }]] },
+    }),
+  }).catch(() => null);
+  const j: any = await r?.json().catch(() => null);
+  return !!j?.ok;
+}
+
+async function meProfile(telegramId: number) {
+  const { data } = await sb.from('profiles')
+    .select('id,role,first_name,last_name,username').eq('telegram_id', telegramId).maybeSingle();
+  return data;
+}
+
+/** ustozning o'quvchilari (admin uchun — hammasi) */
+async function studentsOf(me: any): Promise<{ telegram_id: number; first_name?: string }[]> {
+  if (me?.role === 'admin') {
+    const { data } = await sb.from('profiles').select('telegram_id,first_name').eq('role', 'student').limit(2000);
+    return (data ?? []).filter((p: any) => p.telegram_id);
+  }
+  const { data: gs } = await sb.from('groups').select('id').eq('teacher_id', me?.id ?? '');
+  const ids = (gs ?? []).map((g: any) => g.id);
+  if (!ids.length) return [];
+  const { data: gm } = await sb.from('group_members').select('profiles(telegram_id,first_name)').in('group_id', ids);
+  return (gm ?? []).map((m: any) => m.profiles).filter((p: any) => p?.telegram_id);
+}
+
+/** hammaga e'lon */
+async function broadcast(me: any, text: string) {
+  const list = await studentsOf(me);
+  if (!list.length) return '⚠️ O‘quvchilar topilmadi (guruhga biriktirilgan bo‘lishi kerak).';
+  let ok = 0;
+  for (const st of list) if (await tgSend(Number(st.telegram_id), `📣 <b>E’lon</b>\n\n${text}`.replace(/<\/?b>/g, ''))) ok++;
+  return `✅ E’lon ${ok} ta o‘quvchiga yuborildi.`;
+}
+
+/** bitta o'quvchiga xabar */
+async function direct(me: any, who: string, text: string) {
+  const q = who.replace(/^@/, '').trim();
+  if (!q) return '⚠️ Kimga yuborishni yozing: /xabar @username: matn';
+  const { data: list } = await sb.from('profiles')
+    .select('telegram_id,first_name,last_name,username,role')
+    .or(`username.ilike.${q},first_name.ilike.%${q}%`).limit(5);
+  const target = (list ?? []).find((p: any) => p.telegram_id);
+  if (!target) return `⚠️ «${q}» topilmadi. @username yoki ismni aniq yozing.`;
+  const ok = await tgSend(Number(target.telegram_id), `💬 <b>Ustozdan xabar</b>\n\n${text}`.replace(/<\/?b>/g, ''));
+  return ok
+    ? `✅ Xabar ${target.first_name ?? q} ga yuborildi.`
+    : `⚠️ Yuborilmadi (${target.first_name ?? q} botni bloklagan bo‘lishi mumkin).`;
+}
+
+/** so'rovnoma yaratish (barcha guruhlariga) */
+async function makePoll(me: any, question: string, options: string[]) {
+  if (!question || options.length < 2) return '⚠️ Format: /sorovnoma Savol | variant1 | variant2';
+  let groupIds: string[] = [];
+  if (me?.role === 'admin') {
+    const { data } = await sb.from('groups').select('id');
+    groupIds = (data ?? []).map((g: any) => g.id);
+  } else {
+    const { data } = await sb.from('groups').select('id').eq('teacher_id', me?.id ?? '');
+    groupIds = (data ?? []).map((g: any) => g.id);
+  }
+  if (!groupIds.length) return '⚠️ Guruh topilmadi — avval guruh yarating.';
+  const rows = groupIds.map((gid) => ({
+    group_id: gid, question, options, created_by: me?.id ?? null,
+  }));
+  const { error } = await sb.from('polls').insert(rows);
+  if (error) return `⚠️ So‘rovnoma yaratilmadi: ${error.message}`;
+  return `📊 So‘rovnoma ${groupIds.length} ta guruhga qo‘shildi. O‘quvchilar chatdagi kartada ovoz beradi.`;
+}
+
 /* ---------------- ustoz/admin uchun "yordamchi" rejimi ---------------- */
 type Snap = { text: string; stats: string };
 
@@ -173,7 +253,9 @@ async function snapshot(telegramId: number): Promise<Snap | null> {
     'test savollari, dars rejasi, o‘quvchilarga xabar, jadval tuzish. ' +
     'Faqat quyidagi HAQIQIY ma’lumotlarga tayan, o‘ylab topma. ' +
     'Agarda so‘ralgan ishni bajarish uchun ilovada maxsus bo‘lim kerak bo‘lsa — qaysi bo‘limga kirishni aniq ayt ' +
-    '(Darslar, Testlar, Jonli dars, So‘rovnoma, O‘quvchilar, Moliya).\n\n' +
+    '(Darslar, Testlar, Jonli dars, So‘rovnoma, O‘quvchilar, Moliya). ' +
+    'Sen quyidagi buyruqlarni ham bilasan: /stat — hisobot, /elon matn — hamma o‘quvchiga e’lon, ' +
+    '/xabar @username: matn — bitta o‘quvchiga xabar, /sorovnoma Savol | v1 | v2 — so‘rovnoma.\n\n' +
     'HOZIRGI HOLAT:\n' + stats;
 
   return { text, stats };
