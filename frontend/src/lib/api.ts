@@ -65,6 +65,9 @@ const CHAT_ACTIONS = new Set([
 // ovoz → matn (STT) alohida kichik funksiya
 const FN_VOICE = `${URL}/functions/v1/tg-voice`;
 const VOICE_ACTIONS = new Set(['stt']);
+// dars ichidagi quiz / flehkardlar / musobaqa ballari (kichik tez funksiya)
+const FN_QUIZ = `${URL}/functions/v1/tg-quiz`;
+const QUIZ_ACTIONS = new Set(['lesson_quiz', 'quiz_submit', 'cards_list', 'card_swipe', 'points_board']);
 // ilova ichidagi AI yordamchi
 const AI_ACTIONS = new Set(['ai_chat']);
 // ustozning YouTube kanali darslari
@@ -111,7 +114,8 @@ export async function call<T = any>(
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = VOICE_ACTIONS.has(action) ? FN_VOICE
+  const url = QUIZ_ACTIONS.has(action) ? FN_QUIZ
+    : VOICE_ACTIONS.has(action) ? FN_VOICE
     : AI_ACTIONS.has(action) ? FN_AI
     : CHAT_ACTIONS.has(action) ? FN_CHAT
     : LIVE_ACTIONS.has(action) ? FN_LIVE

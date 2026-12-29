@@ -66,6 +66,8 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [openChannel, setOpenChannel] = useState(false);
+  // ilova ichidagi pleyer (YouTube'ga chiqib ketmaydi)
+  const [player, setPlayer] = useState<YtVideo | null>(null);
 
   async function load() {
     setLoading(true); setErr(null);
@@ -177,8 +179,7 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
       {active && active.videos.length > 0 && (
         <div className="yt-list">
           {list.map((v, i) => (
-            <a key={v.id} href={v.url} target="_blank" rel="noreferrer"
-              onClick={() => haptic('light')} className="yt-row">
+            <button key={v.id} type="button" onClick={() => { setPlayer(v); haptic('light'); }} className="yt-row">
               <span className="yt-num">{v.lesson ?? i + 1}</span>
               <span className="min-w-0 flex-1">
                 <span className="yt-row-t">{titlePart(v.title)}</span>
@@ -189,7 +190,7 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
                 </span>
               </span>
               <span className="yt-play" aria-hidden>▶</span>
-            </a>
+            </button>
           ))}
           {list.length === 0 && <p className="px-3 py-3 text-[12.5px] text-tg-hint">Hech narsa topilmadi</p>}
         </div>
@@ -197,10 +198,37 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
 
       {err && <p className="px-3 pb-2 text-[12px] text-bad">⚠️ {err}</p>}
 
+      {player && (
+        <div className="yt-player-wrap" onClick={() => setPlayer(null)}>
+          <div className="yt-player" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 px-3 py-2">
+              <span className="flex-1 truncate text-[12.5px] font-semibold">{titlePart(player.title)}</span>
+              <button onClick={() => setPlayer(null)} className="yt-close" aria-label="yopish">✕</button>
+            </div>
+            <div className="relative w-full bg-black" style={{ aspectRatio: '16 / 9' }}>
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${ytId(player.url)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
+                title={player.title}
+                className="absolute inset-0 w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                allowFullScreen
+              />
+            </div>
+            <p className="px-3 py-2 text-[11px] text-tg-hint">Dars ilova ichida ochildi — YouTube saytiga o‘tmaydi.</p>
+          </div>
+        </div>
+      )}
+
       <a className="yt-all" href={channel?.channelId ? `https://www.youtube.com/channel/${channel.channelId}/videos` : 'https://www.youtube.com'}
         target="_blank" rel="noreferrer">
         YouTube kanalini ochish ↗
       </a>
     </div>
   );
+}
+
+/** YouTube havolasidan video ID */
+function ytId(url?: string | null): string {
+  const m = String(url ?? '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
 }

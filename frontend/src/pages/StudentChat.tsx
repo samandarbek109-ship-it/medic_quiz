@@ -1139,18 +1139,22 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     if (!roomId) return;
     let dead = false;
     const gid = () => ((rooms.data as any[]) ?? []).find((r: any) => r.id === roomId)?.group_id;
+    const hidden = () => document.visibilityState === 'hidden';
     const loadMembers = async () => {
+      if (hidden()) return; // fon rejimida so'rov yo'q (qotmaydi, batareya tejaladi)
       try { const r = await call<any>('chat_members', { roomId }); if (!dead) setRoomInfo(r); } catch { /* ignore */ }
     };
     const loadReacts = async () => {
+      if (hidden()) return;
       try { const r = await call<any>('chat_reactions', { roomId }); if (!dead) setReacts(r.reactions ?? {}); } catch { /* ignore */ }
     };
     const loadPolls = async () => {
+      if (hidden()) return;
       const g = gid();
       if (!g) return;
       try { const r = await call<any>('poll_list', { groupId: g }); if (!dead) setPolls(r.polls ?? []); } catch { /* ignore */ }
     };
-    const beat = () => { call('chat_touch', {}).catch(() => { /* jim */ }); };
+    const beat = () => { if (hidden()) return; call('chat_touch', {}).catch(() => { /* jim */ }); };
     beat(); loadMembers(); loadReacts(); loadPolls();
     const t1 = setInterval(loadMembers, 45000);
     const t2 = setInterval(loadReacts, 12000);
