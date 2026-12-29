@@ -1,0 +1,699 @@
+// Supabase Edge Function: tg-api
+// Telegram initData (HMAC-SHA256) tekshiruvi + barcha biznes-logika.
+// Barcha DB operatsiyalari service_role orqali (RLS chetlab o'tiladi), lekin
+// har bir so'rov initData bilan tasdiqlanadi va rol bo'yicha cheklanadi.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-telegram-init-data',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const enc = new TextEncoder();
+const sb = createClient(
+  Deno.env.get('SUPABASE_URL')!,
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  { auth: { persistSession: false } },
+);
+const BOT_TOKEN = Deno.env.get('BOT_TOKEN') ?? '';
+const TRIAL_DAYS = Number(Deno.env.get('TRIAL_DAYS') ?? 7);
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+/* ---------------- Telegram initData tekshiruvi ---------------- */
+async function sign(key: Uint8Array, data: string) {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
+}
+const hex = (buf: Uint8Array) => [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function verifyInitData(initData: string): Promise<{ tg: any; verified: boolean }> {
+  const params = new URLSearchParams(initData);
+  const userRaw = params.get('user');
+  if (!userRaw) throw new HttpError(401, 'initData ichida user yo`q');
+  const tg = JSON.parse(userRaw);
+
+  if (!BOT_TOKEN) return { tg, verified: false }; // dev: BOT_TOKEN secret qo'shilgach majburiy bo'ladi
+
+  const hash = params.get('hash') ?? '';
+  const authDate = Number(params.get('auth_date') ?? 0);
+  if (!hash) throw new HttpError(401, 'hash yo`q');
+  if (Math.abs(Date.now() / 1000 - authDate) > 86400) throw new HttpError(401, 'initData muddati o`tgan');
+
+  const dcs = [...params.entries()]
+    .filter(([k]) => k !== 'hash')
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+  const secret = await sign(enc.encode(BOT_TOKEN), 'WebAppData');
+  const computed = hex(await sign(secret, dcs));
+  if (computed !== hash) throw new HttpError(401, 'initData imzosi noto`g`ri');
+  return { tg, verified: true };
+}
+
+/* ---------------- profil ---------------- */
+async function upsertProfile(tg: any) {
+  const { data: existing } = await sb.from('profiles').select('*').eq('telegram_id', tg.id).maybeSingle();
+  const patch = {
+    username: tg.username ?? null,
+    first_name: tg.first_name ?? '',
+    last_name: tg.last_name ?? null,
+    photo_url: tg.photo_url ?? null,
+    updated_at: new Date().toISOString(),
+  };
+  if (existing) {
+    await sb.from('profiles').update(patch).eq('id', existing.id);
+    return { ...existing, ...patch };
+  }
+  const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true });
+  const role = (count ?? 0) === 0 ? 'admin' : 'student'; // birinchi foydalanuvchi — admin
+  const subEnd = new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString();
+  const { data: created, error } = await sb
+    .from('profiles')
+    .insert({ ...patch, telegram_id: tg.id, role, subscription_end: subEnd })
+    .select()
+    .single();
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('audit_logs').insert({ actor_id: created.id, action: 'user_created', entity: 'profile', entity_id: created.id });
+  return created;
+}
+
+const requireStaff = (me: any) => {
+  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q');
+};
+const requireAdmin = (me: any) => {
+  if (me.role !== 'admin') throw new HttpError(403, 'Faqat admin');
+};
+
+async function notify(tgIds: number[], text: string) {
+  if (!BOT_TOKEN) return;
+  await Promise.all(tgIds.filter(Boolean).map((id) =>
+    fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: id, text, parse_mode: 'HTML' }),
+    }).catch(() => null)
+  ));
+}
+async function staffTelegramIds() {
+  const { data } = await sb.from('profiles').select('telegram_id').in('role', ['teacher', 'admin']).eq('is_blocked', false);
+  return (data ?? []).map((r: any) => r.telegram_id);
+}
+
+/* ---------------- yordamchilar ---------------- */
+async function myCourseIds(me: any) {
+  const { data } = await sb.from('group_members').select('groups(course_id)').eq('student_id', me.id);
+  const ids = (data ?? []).map((r: any) => r.groups?.course_id).filter(Boolean);
+  if (!ids.length) {
+    const { data: c } = await sb.from('courses').select('id').eq('is_active', true).limit(1);
+    return (c ?? []).map((r: any) => r.id);
+  }
+  return [...new Set(ids)];
+}
+
+function starsFor(score: number, max: number, onTime: boolean, late: boolean) {
+  const pct = max > 0 ? (score / max) * 100 : 0;
+  let s = pct >= 90 ? 3 : pct >= 75 ? 2 : pct > 0 ? 1 : 0;
+  if (!onTime || late) s = Math.max(1, s - 1);
+  return s;
+}
+
+async function uploadBase64(bucket: string, path: string, b64: string, mime: string) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  if (bytes.length > 40 * 1024 * 1024) throw new HttpError(413, 'Fayl hajmi 40MB dan oshmasligi kerak');
+  const { error } = await sb.storage.from(bucket).upload(path, bytes, { contentType: mime, upsert: true });
+  if (error) throw new HttpError(500, error.message);
+  return path;
+}
+async function signed(bucket: string, path: string | null) {
+  if (!path) return null;
+  const { data } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
+  return data?.signedUrl ?? null;
+}
+
+/* ---------------- katalog + progress ---------------- */
+async function actionCatalog(me: any) {
+  const courseIds = await myCourseIds(me);
+  const { data: mods } = await sb.from('modules').select('id,title,order_index,course_id').in('course_id', courseIds).order('order_index');
+  const modIds = (mods ?? []).map((m: any) => m.id);
+  const { data: lessons } = await sb
+    .from('lessons')
+    .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,tasks(id,kind,title,deadline_at,max_score)')
+    .in('module_id', modIds.length ? modIds : ['00000000-0000-0000-0000-000000000000'])
+    .order('order_index');
+  const { data: prog } = await sb.from('lesson_progress').select('*').eq('student_id', me.id);
+  const { data: attempts } = await sb.from('test_attempts').select('test_id,status,tests(lesson_id)').eq('student_id', me.id);
+
+  const progressByLesson = new Map((prog ?? []).map((p: any) => [p.lesson_id, p]));
+  const passedByLesson = new Set(
+    (attempts ?? []).filter((a: any) => ['submitted', 'auto_finished'].includes(a.status)).map((a: any) => a.tests?.lesson_id),
+  );
+
+  const ordered = [...(mods ?? [])].sort((a: any, b: any) => a.order_index - b.order_index);
+  const flat = ordered.flatMap((m: any) => (lessons ?? []).filter((l: any) => l.module_id === m.id).sort((a: any, b: any) => a.order_index - b.order_index).map((l: any) => ({ ...l, module_title: m.title })));
+
+  let prevCompleted = true;
+  const out = flat.map((l: any, i: number) => {
+    const p = progressByLesson.get(l.id);
+    const completed = !!p?.completed;
+    const unlocked = i === 0 ? true : prevCompleted;
+    prevCompleted = completed;
+    return {
+      ...l,
+      progress: p ?? null,
+      tests_passed: passedByLesson.has(l.id) || !!p?.tests_passed,
+      completed,
+      unlocked,
+      stars: p?.stars ?? 0,
+      overdue: l.deadline_at ? new Date(l.deadline_at) < new Date() && !completed : false,
+    };
+  });
+  const done = out.filter((l: any) => l.completed).length;
+  return { lessons: out, total: out.length, completed: done };
+}
+
+async function lessonComplete(me: any, body: any) {
+  const { lessonId } = body;
+  const { data: lesson } = await sb.from('lessons').select('id,deadline_at,tasks(max_score,kind)').eq('id', lessonId).single();
+  if (!lesson) throw new HttpError(404, 'Dars topilmadi');
+  const { data: best } = await sb.from('test_attempts')
+    .select('score,max_score').eq('student_id', me.id).in('status', ['submitted', 'auto_finished'])
+    .order('score', { ascending: false }).limit(1).maybeSingle();
+  const onTime = lesson.deadline_at ? new Date() <= new Date(lesson.deadline_at) : true;
+  const score = best?.score ?? 0;
+  const max = best?.max_score ?? 100;
+  const stars = starsFor(score, max, onTime, false);
+  const { data, error } = await sb.from('lesson_progress').upsert({
+    student_id: me.id,
+    lesson_id: lessonId,
+    completed: true,
+    completed_at: new Date().toISOString(),
+    tasks_done: body.tasksDone ?? 1,
+    tests_passed: body.testsPassed ?? false,
+    watched_percent: Math.min(100, Math.max(0, body.watchedPercent ?? 100)),
+    score, stars, on_time: onTime, updated_at: new Date().toISOString(),
+  }, { onConflict: 'student_id,lesson_id' }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  if (!onTime) {
+    await sb.from('penalties').insert({
+      student_id: me.id, kind: 'deadline', reason: 'Dars muddatidan kech topshirildi', points: 5,
+    });
+  }
+  return data;
+}
+
+/* ---------------- jonli dars / davomat ---------------- */
+async function liveList(me: any) {
+  const { data: memberships } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
+  const gids = (memberships ?? []).map((m: any) => m.group_id);
+  const { data: sessions } = await sb
+    .from('live_sessions')
+    .select('*')
+    .in('group_id', gids.length ? gids : ['00000000-0000-0000-0000-000000000000'])
+    .order('starts_at', { ascending: false }).limit(30);
+  const { data: att } = await sb.from('attendance').select('*').eq('student_id', me.id);
+  const attBy = new Map((att ?? []).map((a: any) => [a.live_session_id, a]));
+  return (sessions ?? []).map((s: any) => ({ ...s, my_attendance: attBy.get(s.id) ?? null }));
+}
+
+async function liveJoin(me: any, body: any) {
+  const { data: s } = await sb.from('live_sessions').select('*').eq('id', body.sessionId).single();
+  if (!s) throw new HttpError(404, 'Jonli dars topilmadi');
+  const now = new Date();
+  const start = new Date(s.starts_at);
+  const minutesLate = Math.max(0, Math.round((now.getTime() - start.getTime()) / 60000));
+  if (minutesLate > s.late_window) throw new HttpError(400, 'Kirish oynasi yopilgan');
+  await sb.from('attendance').upsert({
+    live_session_id: s.id, student_id: me.id, joined_at: now.toISOString(),
+    status: minutesLate <= s.present_window ? 'present' : 'late',
+  }, { onConflict: 'live_session_id,student_id' });
+  return { ok: true, minutesLate };
+}
+
+async function liveLeave(me: any, body: any) {
+  const { data: s } = await sb.from('live_sessions').select('*').eq('id', body.sessionId).single();
+  const { data: a } = await sb.from('attendance').select('*')
+    .eq('live_session_id', body.sessionId).eq('student_id', me.id).maybeSingle();
+  if (!s || !a?.joined_at) throw new HttpError(400, 'Davomat yozuvi yo`q');
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(a.joined_at).getTime()) / 60000));
+  let status = a.status;
+  let penalty = 0;
+  if (minutes < s.min_attend_min) { status = 'absent'; penalty = 15; }
+  else if (a.status === 'late') { penalty = 7; }
+  await sb.from('attendance').update({
+    left_at: new Date().toISOString(), duration_minutes: minutes, status, penalty_points: penalty,
+  }).eq('id', a.id);
+  if (penalty > 0) {
+    await sb.from('penalties').insert({
+      student_id: me.id, kind: 'attendance',
+      reason: status === 'absent' ? `Davomat: ${minutes}/${s.min_attend_min} daqiqa` : 'Darsga kechikib kirdi',
+      points: penalty,
+    });
+  }
+  return { durationMinutes: minutes, status, penalty };
+}
+
+/* ---------------- chat ---------------- */
+async function chatRooms(me: any) {
+  const { data: memberships } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
+  const gids = (memberships ?? []).map((m: any) => m.group_id);
+  let q = sb.from('chat_rooms').select('id,kind,title,group_id,created_at');
+  if (me.role === 'student' && gids.length) q = q.or(`group_id.in.(${gids.join(',')}),kind.eq.dm`);
+  const { data: rooms0 } = await q;
+  const rooms = rooms0 ?? [];
+  const out: any[] = [];
+  for (const r of rooms) {
+    const { data: mem } = await sb.from('chat_room_members').select('last_read_at').eq('room_id', r.id).eq('profile_id', me.id).maybeSingle();
+    const { data: last } = await sb.from('messages').select('body,kind,created_at,sender_id').eq('room_id', r.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    const { count } = await sb.from('messages').select('id', { count: 'exact', head: true })
+      .eq('room_id', r.id).gt('created_at', mem?.last_read_at ?? '1970-01-01');
+    out.push({ ...r, last_message: last ?? null, unread: count ?? 0 });
+  }
+  return out;
+}
+
+async function chatMessages(me: any, body: any) {
+  const { data: mem } = await sb.from('chat_room_members').select('room_id').eq('room_id', body.roomId).eq('profile_id', me.id).maybeSingle();
+  if (!mem && me.role === 'student') throw new HttpError(403, 'Bu chatga ruxsat yo`q');
+  const { data } = await sb.from('messages')
+    .select('id,room_id,sender_id,kind,body,file_url,reply_to,created_at,profiles!messages_sender_id_fkey(first_name,last_name,role,photo_url),reply:messages!messages_reply_to_fkey(body,kind)')
+    .eq('room_id', body.roomId).order('created_at').limit(200);
+  return await Promise.all((data ?? []).map(async (m: any) => ({
+    ...m,
+    file_url: m.file_url ? await signed('receipts', m.file_url) : null,
+  })));
+}
+
+async function chatSend(me: any, body: any) {
+  if (!body.body && !body.fileBase64) throw new HttpError(400, 'Xabar bo`sh');
+  let fileUrl: string | null = body.fileUrl ?? null;
+  if (body.fileBase64) {
+    const path = `${body.roomId}/${crypto.randomUUID()}`;
+    await uploadBase64('receipts', `chat/${path}`, body.fileBase64, body.mime ?? 'application/octet-stream');
+    fileUrl = `chat/${path}`;
+  }
+  const { data, error } = await sb.from('messages').insert({
+    room_id: body.roomId, sender_id: me.id, kind: body.kind ?? 'text',
+    body: body.body ?? null, file_url: fileUrl, reply_to: body.replyTo ?? null,
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('chat_room_members').upsert({ room_id: body.roomId, profile_id: me.id, last_read_at: new Date().toISOString() }, { onConflict: 'room_id,profile_id' });
+  if (me.role === 'student') {
+    const staff = await staffTelegramIds();
+    await notify(staff, `💬 <b>${me.first_name}</b>: ${(body.body ?? body.kind).slice(0, 300)}`);
+  }
+  return data;
+}
+
+async function chatRead(me: any, body: any) {
+  await sb.from('chat_room_members').upsert(
+    { room_id: body.roomId, profile_id: me.id, last_read_at: new Date().toISOString() },
+    { onConflict: 'room_id,profile_id' },
+  );
+  return { ok: true };
+}
+
+/* ---------------- natijalar ---------------- */
+async function results(me: any) {
+  const cat = await actionCatalog(me);
+  const { data: penalties } = await sb.from('penalties').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
+  const categories = ['total', 'tests', 'recitation', 'attendance'];
+  const boards: any = {};
+  for (const c of categories) {
+    const { data: topRows } = await sb.from('v_leaderboard').select('student_id,score')
+      .eq('category', c).order('score', { ascending: false }).limit(10);
+    const topIds = (topRows ?? []).map((r: any) => r.student_id);
+    const { data: topProfiles } = topIds.length
+      ? await sb.from('profiles').select('id,first_name,last_name,photo_url').in('id', topIds)
+      : { data: [] as any[] };
+    const profMap = new Map((topProfiles ?? []).map((p: any) => [p.id, p]));
+    const top = (topRows ?? []).map((r: any) => ({ ...r, profiles: profMap.get(r.student_id) ?? null }));
+    const { data: mine } = await sb.from('v_leaderboard').select('score').eq('category', c).eq('student_id', me.id).maybeSingle();
+    let rank: number | null = null;
+    if (mine) {
+      const { count } = await sb.from('v_leaderboard').select('student_id', { count: 'exact', head: true })
+        .eq('category', c).gt('score', mine.score);
+      rank = (count ?? 0) + 1;
+    }
+    boards[c] = { top: top ?? [], my_score: mine?.score ?? 0, my_rank: rank };
+  }
+  const { data: recitations } = await sb.from('recitations').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
+  return {
+    total: cat.total, completed: cat.completed,
+    penalties: penalties ?? [],
+    penalty_points: (penalties ?? []).filter((p: any) => !p.waived).reduce((s: number, p: any) => s + p.points, 0),
+    leaderboard: boards,
+    recitations: recitations ?? [],
+  };
+}
+
+/* ---------------- moliya ---------------- */
+async function finance(me: any) {
+  const { data: payments } = await sb.from('payments').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
+  const { data: course } = await sb.from('courses').select('price_uzs').eq('is_active', true).limit(1).maybeSingle();
+  return {
+    subscription_end: me.subscription_end,
+    is_blocked: me.is_blocked,
+    price_uzs: course?.price_uzs ?? 0,
+    payments: payments ?? [],
+  };
+}
+
+async function paymentReceipt(me: any, body: any) {
+  let path: string | null = null;
+  if (body.fileBase64) {
+    path = await uploadBase64(
+      'receipts', `${me.id}/${Date.now()}.${(body.mime ?? 'image/jpeg').split('/')[1] ?? 'jpg'}`,
+      body.fileBase64, body.mime ?? 'image/jpeg',
+    );
+  }
+  const { data, error } = await sb.from('payments').insert({
+    student_id: me.id, amount_uzs: body.amount ?? 0,
+    method: body.method ?? 'manual', receipt_url: path, status: 'pending', period_days: body.periodDays ?? 30,
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  const staff = await staffTelegramIds();
+  await notify(staff, `🧾 <b>${me.first_name}</b> to'lov cheki yubordi: ${body.amount} so'm`);
+  return data;
+}
+
+/* ---------------- testlar ---------------- */
+async function testGet(me: any, body: any) {
+  const { data: test } = await sb.from('tests').select('*, lessons(title)').eq('id', body.testId).single();
+  if (!test) throw new HttpError(404, 'Test topilmadi');
+  const { data: attempt } = await sb.from('test_attempts').select('*')
+    .eq('test_id', body.testId).eq('student_id', me.id).order('attempt_no', { ascending: false }).limit(1).maybeSingle();
+  const finished = attempt && ['submitted', 'auto_finished'].includes(attempt.status);
+  const { data: qs } = await sb.from('questions').select('id,body,options,audio_url,order_index').eq('test_id', body.testId).order('order_index');
+  return {
+    test, attempt: attempt ?? null,
+    questions: finished && me.role === 'student' ? [] : (qs ?? []),
+    blocked: !!finished && me.role === 'student',
+    last_score: finished ? { score: attempt.score, max: attempt.max_score } : null,
+  };
+}
+
+async function testStart(me: any, body: any) {
+  const { data: test } = await sb.from('tests').select('*, tasks(deadline_at)').eq('id', body.testId).single();
+  if (!test?.is_active) throw new HttpError(400, 'Test faol emas');
+  const { data: existing } = await sb.from('test_attempts').select('*').eq('test_id', body.testId).eq('student_id', me.id).order('attempt_no', { ascending: false }).limit(1).maybeSingle();
+  if (existing && existing.status === 'in_progress') return existing;
+  if (existing) throw new HttpError(400, 'Qayta topshirish uchun o`qituvchi ruxsati kerak');
+  const { data, error } = await sb.from('test_attempts').insert({
+    test_id: body.testId, student_id: me.id, attempt_no: 1, started_at: new Date().toISOString(), status: 'in_progress',
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  return data;
+}
+
+async function testSubmit(me: any, body: any) {
+  const { data: attempt } = await sb.from('test_attempts').select('*, tests(duration_sec, lesson_id, tasks(deadline_at))').eq('id', body.attemptId).single();
+  if (!attempt || attempt.student_id !== me.id) throw new HttpError(403, 'Ruxsat yo`q');
+  if (attempt.status !== 'in_progress') throw new HttpError(400, 'Urinish yopilgan');
+  const { data: qs } = await sb.from('questions').select('id,correct_index,points').eq('test_id', attempt.test_id);
+  const answers = body.answers ?? {};
+  let score = 0;
+  let max = 0;
+  for (const q of qs ?? []) {
+    max += q.points ?? 1;
+    if (Number(answers[q.id]) === q.correct_index) score += q.points ?? 1;
+  }
+  const deadline = attempt.tests?.tasks?.deadline_at;
+  const onTime = deadline ? new Date() <= new Date(deadline) : true;
+  const autoFinished = !!body.autoFinished;
+  const { data, error } = await sb.from('test_attempts').update({
+    finished_at: new Date().toISOString(), score, max_score: max, answers,
+    status: autoFinished ? 'auto_finished' : 'submitted',
+  }).eq('id', attempt.id).select().single();
+  if (error) throw new HttpError(500, error.message);
+
+  const stars = starsFor(score, max, onTime, false);
+  await sb.from('lesson_progress').upsert({
+    student_id: me.id, lesson_id: attempt.tests.lesson_id, tests_passed: true, score, stars,
+    on_time: onTime, tasks_done: 1, completed: true, completed_at: new Date().toISOString(),
+    watched_percent: 100, updated_at: new Date().toISOString(),
+  }, { onConflict: 'student_id,lesson_id' });
+  if (!onTime) {
+    await sb.from('penalties').insert({ student_id: me.id, kind: 'deadline', reason: 'Test muddatidan kech topshirildi', points: 5 });
+  }
+  if (autoFinished) {
+    await sb.from('penalties').insert({ student_id: me.id, kind: 'proctoring', reason: 'Proktoring: 3 ogohlantirish', points: 20 });
+    const staff = await staffTelegramIds();
+    await notify(staff, `🚨 <b>${me.first_name}</b> proktoring qoidasini 3 marta buzdi (test avtomatik yakunlandi)`);
+  }
+  return { ...data, stars, onTime };
+}
+
+async function proctoringLog(me: any, body: any) {
+  await sb.from('proctoring_logs').insert({
+    attempt_id: body.attemptId ?? null, student_id: me.id, event: body.event, detail: body.detail ?? {},
+  });
+  if (!body.attemptId) return { warnings: 0 };
+  const { data: a } = await sb.from('test_attempts').select('warnings').eq('id', body.attemptId).single();
+  const warnings = (a?.warnings ?? 0) + 1;
+  await sb.from('test_attempts').update({ warnings }).eq('id', body.attemptId);
+  return { warnings, autoFinish: warnings >= 3 };
+}
+
+async function testReset(me: any, body: any) {
+  requireStaff(me);
+  await sb.from('test_attempts').update({ status: 'reset' })
+    .eq('test_id', body.testId).eq('student_id', body.studentId).in('status', ['submitted', 'auto_finished']);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'test_reset', entity: 'test', entity_id: body.testId, meta: { studentId: body.studentId } });
+  return { ok: true };
+}
+
+/* ---------------- yodlash (recitation) ---------------- */
+async function recitationTasks(me: any) {
+  const cat = await actionCatalog(me);
+  const lessonIds = cat.lessons.filter((l: any) => l.unlocked).map((l: any) => l.id);
+  const { data: tasks } = await sb.from('tasks').select('*, lessons(title)').eq('kind', 'recitation').in('lesson_id', lessonIds.length ? lessonIds : ['00000000-0000-0000-0000-000000000000']);
+  const { data: mine } = await sb.from('recitations').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
+  return { tasks: tasks ?? [], mine: mine ?? [] };
+}
+
+async function recitationSubmit(me: any, body: any) {
+  if (!body.videoBase64) throw new HttpError(400, 'Video yuborilmadi');
+  const path = `${me.id}/${Date.now()}.webm`;
+  await uploadBase64('recitations', path, body.videoBase64, body.mime ?? 'video/webm');
+  const { data, error } = await sb.from('recitations').insert({
+    task_id: body.taskId ?? null, lesson_id: body.lessonId ?? null, student_id: me.id,
+    video_url: path, duration_sec: body.durationSec ?? 0, status: 'pending',
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  const staff = await staffTelegramIds();
+  await notify(staff, `🎬 <b>${me.first_name}</b> yodlash videosini yubordi — tekshiruv navbatida`);
+  return data;
+}
+
+/* ---------------- o'qituvchi ---------------- */
+async function teacherQueue(me: any) {
+  requireStaff(me);
+  const { data: recs } = await sb.from('recitations')
+    .select('*, profiles(first_name,last_name,photo_url), tasks(title)')
+    .eq('status', 'pending').order('created_at').limit(50);
+  const withUrls = await Promise.all((recs ?? []).map(async (r: any) => ({ ...r, video_url: await signed('recitations', r.video_url) })));
+  const { data: progress } = await sb.from('lesson_progress')
+    .select('*, profiles(first_name,last_name), lessons(title)').order('updated_at', { ascending: false }).limit(50);
+  const { data: logs } = await sb.from('proctoring_logs')
+    .select('*, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(50);
+  const { data: attempts } = await sb.from('test_attempts')
+    .select('id,status,score,max_score,finished_at,profiles(first_name,last_name),tests(title,id)')
+    .in('status', ['submitted', 'auto_finished']).order('finished_at', { ascending: false }).limit(50);
+  return { recitations: withUrls, progress: progress ?? [], proctoring: logs ?? [], attempts: attempts ?? [] };
+}
+
+async function teacherReview(me: any, body: any) {
+  requireStaff(me);
+  const { data, error } = await sb.from('recitations').update({
+    status: body.status ?? 'approved', score: body.score ?? null, stars: body.stars ?? null,
+    feedback: body.feedback ?? null, reviewed_by: me.id, reviewed_at: new Date().toISOString(),
+  }).eq('id', body.recitationId).select().single();
+  if (error) throw new HttpError(500, error.message);
+  const { data: student } = await sb.from('profiles').select('telegram_id').eq('id', data.student_id).single();
+  await notify([student?.telegram_id], `✅ Yodlashingiz tekshirildi: ${body.score ?? 0} ball, ${body.stars ?? 0}★`);
+  return data;
+}
+
+async function teacherSessions(me: any) {
+  requireStaff(me);
+  const { data } = await sb.from('live_sessions')
+    .select('id,title,starts_at,duration_min,group_id,attendance(id,status,duration_minutes,penalty_points,student_id,profiles(first_name,last_name))')
+    .order('starts_at', { ascending: false }).limit(20);
+  return data ?? [];
+}
+
+async function teacherAttendance(me: any, body: any) {
+  requireStaff(me);
+  const { data } = await sb.from('attendance').select('*, profiles(first_name,last_name,telegram_id)').eq('live_session_id', body.sessionId);
+  return data ?? [];
+}
+
+async function teacherWaive(me: any, body: any) {
+  requireStaff(me);
+  await sb.from('attendance').update({ waived: true, penalty_points: 0 }).eq('id', body.attendanceId);
+  await sb.from('penalties').update({ waived: true, waived_by: me.id })
+    .eq('student_id', body.studentId).eq('kind', 'attendance').eq('waived', false);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'penalty_waived', entity: 'attendance', entity_id: body.attendanceId });
+  return { ok: true };
+}
+
+async function teacherLessons(me: any) {
+  requireStaff(me);
+  const { data: lessons } = await sb.from('lessons').select('*, tasks(id,kind,title,deadline_at)').order('order_index');
+  return lessons ?? [];
+}
+
+async function lessonSave(me: any, body: any) {
+  requireStaff(me);
+  const payload: any = {
+    title: body.title, description: body.description ?? null, video_url: body.videoUrl ?? null,
+    pdf_url: body.pdfUrl ?? null, duration_min: body.durationMin ?? 0, deadline_at: body.deadlineAt ?? null,
+  };
+  if (body.id) {
+    const { data, error } = await sb.from('lessons').update(payload).eq('id', body.id).select().single();
+    if (error) throw new HttpError(500, error.message);
+    return data;
+  }
+  const { data: last } = await sb.from('lessons').select('order_index,module_id').order('order_index', { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await sb.from('lessons').insert({
+    ...payload, module_id: body.moduleId ?? last?.module_id, order_index: (last?.order_index ?? 0) + 1,
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  return data;
+}
+
+/* ---------------- admin ---------------- */
+async function adminUsers(me: any) {
+  requireAdmin(me);
+  const { data } = await sb.from('profiles').select('*').order('created_at', { ascending: false }).limit(200);
+  return data ?? [];
+}
+
+async function adminSetRole(me: any, body: any) {
+  requireAdmin(me);
+  await sb.from('profiles').update({ role: body.role, updated_at: new Date().toISOString() }).eq('id', body.userId);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'role_changed', entity: 'profile', entity_id: body.userId, meta: { role: body.role } });
+  return { ok: true };
+}
+
+async function adminBlock(me: any, body: any) {
+  requireAdmin(me);
+  await sb.from('profiles').update({ is_blocked: !!body.blocked }).eq('id', body.userId);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: body.blocked ? 'user_blocked' : 'user_unblocked', entity: 'profile', entity_id: body.userId });
+  return { ok: true };
+}
+
+async function adminPayments(me: any) {
+  requireAdmin(me);
+  const { data } = await sb.from('payments').select('*, profiles(first_name,last_name,telegram_id)').order('created_at', { ascending: false }).limit(100);
+  return await Promise.all((data ?? []).map(async (p: any) => ({ ...p, receipt_url: await signed('receipts', p.receipt_url) })));
+}
+
+async function adminPaymentReview(me: any, body: any) {
+  requireAdmin(me);
+  const { data: p } = await sb.from('payments').select('*').eq('id', body.paymentId).single();
+  if (!p) throw new HttpError(404, 'To`lov topilmadi');
+  await sb.from('payments').update({ status: body.status, reviewed_by: me.id, reviewed_at: new Date().toISOString() }).eq('id', p.id);
+  if (body.status === 'approved') {
+    const { data: prof } = await sb.from('profiles').select('subscription_end,telegram_id').eq('id', p.student_id).single();
+    const base = prof?.subscription_end && new Date(prof.subscription_end) > new Date() ? new Date(prof.subscription_end) : new Date();
+    const end = new Date(base.getTime() + (p.period_days ?? 30) * 864e5).toISOString();
+    await sb.from('profiles').update({ subscription_end: end }).eq('id', p.student_id);
+    await notify([prof?.telegram_id], `✅ To'lov tasdiqlandi. Obuna: ${new Date(end).toLocaleDateString('uz-UZ')} gacha`);
+  } else {
+    const { data: prof } = await sb.from('profiles').select('telegram_id').eq('id', p.student_id).single();
+    await notify([prof?.telegram_id], `❌ To'lov cheki rad etildi. Iltimos qayta yuboring.`);
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'payment_' + body.status, entity: 'payment', entity_id: p.id });
+  return { ok: true };
+}
+
+async function adminAnalytics(me: any) {
+  requireAdmin(me);
+  const count = async (t: string, fn?: (q: any) => any) => {
+    let q = sb.from(t).select('id', { count: 'exact', head: true });
+    if (fn) q = fn(q);
+    const { count: c } = await q;
+    return c ?? 0;
+  };
+  const [users, students, teachers, lessons, attempts, recitPending, paymentsPending, live] = await Promise.all([
+    count('profiles'), count('profiles', (q) => q.eq('role', 'student')),
+    count('profiles', (q) => q.eq('role', 'teacher')), count('lessons'),
+    count('test_attempts', (q) => q.in('status', ['submitted', 'auto_finished'])),
+    count('recitations', (q) => q.eq('status', 'pending')),
+    count('payments', (q) => q.eq('status', 'pending')), count('live_sessions'),
+  ]);
+  const { data: debtors } = await sb.from('profiles').select('id,first_name,last_name,telegram_id,subscription_end')
+    .lt('subscription_end', new Date().toISOString()).order('subscription_end').limit(50);
+  const { data: audit } = await sb.from('audit_logs').select('*, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
+  const { data: subjects } = await sb.from('groups').select('id,name,schedule,group_members(count)');
+  return {
+    stats: { users, students, teachers, lessons, attempts, recitPending, paymentsPending, live },
+    debtors: debtors ?? [], audit: audit ?? [], groups: subjects ?? [],
+  };
+}
+
+/* ---------------- router ---------------- */
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    const body = await req.json().catch(() => ({}));
+    const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
+    if (!initData) throw new HttpError(401, 'initData yo`q — ilovani Telegram ichida oching');
+    const { tg, verified } = await verifyInitData(initData);
+    const me = await upsertProfile(tg);
+    const action = body.action as string;
+
+    const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
+      me: async () => ({ profile: me, verified }),
+      catalog: actionCatalog,
+      lesson_complete: lessonComplete,
+      live_list: liveList,
+      live_join: liveJoin,
+      live_leave: liveLeave,
+      chat_rooms: chatRooms,
+      chat_messages: chatMessages,
+      chat_send: chatSend,
+      chat_read: chatRead,
+      results,
+      finance,
+      payment_receipt: paymentReceipt,
+      test_get: testGet,
+      test_start: testStart,
+      test_submit: testSubmit,
+      test_reset: testReset,
+      proctoring_log: proctoringLog,
+      recitation_tasks: recitationTasks,
+      recitation_submit: recitationSubmit,
+      teacher_queue: teacherQueue,
+      teacher_review: teacherReview,
+      teacher_sessions: teacherSessions,
+      teacher_attendance: teacherAttendance,
+      teacher_waive: teacherWaive,
+      teacher_lessons: teacherLessons,
+      lesson_save: lessonSave,
+      admin_users: adminUsers,
+      admin_set_role: adminSetRole,
+      admin_block: adminBlock,
+      admin_payments: adminPayments,
+      admin_payment_review: adminPaymentReview,
+      admin_analytics: adminAnalytics,
+    };
+    const BLOCKED_ALLOWED = ['me', 'finance', 'payment_receipt', 'chat_rooms', 'chat_messages', 'chat_send', 'chat_read'];
+    if (me.is_blocked && !BLOCKED_ALLOWED.includes(action)) {
+      throw new HttpError(403, 'Obuna muddati tugagan — faqat moliya bo`limi ochiq');
+    }
+    const fn = map[action];
+    if (!fn) throw new HttpError(400, `Noma'lum action: ${action}`);
+    return json({ ok: true, data: await fn(me, body) });
+  } catch (e) {
+    const err = e as HttpError;
+    return json({ ok: false, error: err.message ?? 'Server xatosi' }, err.status ?? 500);
+  }
+});

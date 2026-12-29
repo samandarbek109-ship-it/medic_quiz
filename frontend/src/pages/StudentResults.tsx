@@ -1,28 +1,101 @@
 import { useState } from 'react';
-import { leaderboard, penalties } from '../lib/mock';
-import { haptic } from '../lib/telegram';
-export default function StudentResults(){
-  const [cat,setCat]=useState<'total'|'tests'|'recitation'|'attendance'>('total');
-  const sorted=[...leaderboard].sort((a,b)=> (b[cat==='total'?'score':cat] as number)-(a[cat==='total'?'score':cat] as number));
-  const cats=[{id:'total',label:'Umumiy'},{id:'tests',label:'Testlar'},{id:'recitation',label:'Yodlash'},{id:'attendance',label:'Davomat'}] as const;
-  return <div className="space-y-4">
-    <h1 className="text-xl font-bold">📊 Natijalar</h1>
-    <div className="card p-4">
-      <div className="flex justify-between text-sm"><span>Progress</span><b>18/24 bajarildi</b></div>
-      <div className="h-3 bg-white/10 rounded-full mt-2"><div className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 rounded-full" style={{width:'75%'}}/></div>
-      <div className="grid grid-cols-4 gap-2 mt-3 text-center text-xs">{[['Darslar','12/14'],['Testlar','8/10'],['Vazifalar','6/8'],['Yodlash','5/7']].map(([l,v])=><div key={l} className="bg-white/5 rounded-lg p-2"><div className="font-bold text-sm">{v}</div><div className="text-slate-400">{l}</div></div>)}</div>
+import { fmtDate } from '../lib/api';
+import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
+import { isInTelegram, haptic } from '../lib/telegram';
+
+const CATS = [
+  { key: 'total', label: 'Umumiy' },
+  { key: 'tests', label: 'Testlar' },
+  { key: 'recitation', label: 'Yodlash' },
+  { key: 'attendance', label: 'Davomat' },
+];
+
+export default function StudentResults() {
+  const guest = !isInTelegram();
+  const { data, loading, error, reload } = useApi<any>(guest ? null : 'results');
+  const [cat, setCat] = useState('total');
+
+  if (guest) return <Empty text="Natijalar Telegram orqali ochiladi" />;
+  if (loading) return <Spinner />;
+  if (error) return <ErrorBox text={error} onRetry={reload} />;
+  if (!data) return <Empty text="Ma'lumot yo'q" />;
+
+  const board = data.leaderboard?.[cat] ?? { top: [], my_score: 0, my_rank: null };
+  const pct = data.total ? Math.round((data.completed / data.total) * 100) : 0;
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4">
+        <div className="flex justify-between text-sm mb-2">
+          <span className="font-semibold">Bajarilgan darslar</span>
+          <span className="text-sky-400">{data.completed}/{data.total}</span>
+        </div>
+        <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+          <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="flex justify-between text-[11px] text-slate-400 mt-2">
+          <span>{pct}% bajarildi</span>
+          <span className="text-rose-400">Jarima: −{data.penalty_points} ball</span>
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <div className="flex gap-1 mb-3">
+          {CATS.map((c) => (
+            <button key={c.key} onClick={() => { setCat(c.key); haptic(); }}
+              className={`flex-1 py-1.5 rounded-lg text-[11px] ${cat === c.key ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+
+        <p className="text-xs text-slate-400 mb-2">Top-10 reyting</p>
+        {board.top.length === 0 && <p className="text-xs text-slate-500 py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
+        <div className="space-y-1">
+          {board.top.map((r: any, i: number) => (
+            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'bg-sky-500/10' : ''}`}>
+              <span className="w-5 text-xs text-slate-400">{i + 1}</span>
+              <img src={r.profiles?.photo_url || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(r.profiles?.first_name ?? 'U')} alt="" className="w-7 h-7 rounded-full" />
+              <span className="flex-1 text-sm truncate">{r.profiles?.first_name} {r.profiles?.last_name}</span>
+              <span className="text-xs text-sky-400 font-semibold">{Math.round(r.score)}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-white/10 flex justify-between text-sm">
+          <span className="text-slate-400">Sizning o'rningiz</span>
+          <span>{board.my_rank ? `#${board.my_rank} · ${Math.round(board.my_score)} ball` : 'hali natija yo\'q'}</span>
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <p className="text-xs text-slate-400 mb-2">Jarimalar tarixi</p>
+        {(data.penalties ?? []).length === 0 && <p className="text-xs text-slate-500">Jarimalar yo'q 👍</p>}
+        {(data.penalties ?? []).map((p: any) => (
+          <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-white/5 last:border-0">
+            <div>
+              <p className={p.waived ? 'line-through text-slate-500' : ''}>{p.reason}</p>
+              <p className="text-[10px] text-slate-500">{fmtDate(p.created_at)} · {p.kind}</p>
+            </div>
+            <span className={p.waived ? 'text-slate-500' : 'text-rose-400'}>−{p.points}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="card p-4">
+        <p className="text-xs text-slate-400 mb-2">Yodlash topshiriqlari</p>
+        {(data.recitations ?? []).length === 0 && <p className="text-xs text-slate-500">Hali video yuborilmagan</p>}
+        {(data.recitations ?? []).map((r: any) => (
+          <div key={r.id} className="flex justify-between text-xs py-1.5">
+            <span>{fmtDate(r.created_at)} · {r.duration_sec}s</span>
+            <span className={
+              r.status === 'approved' ? 'text-emerald-400' : r.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'
+            }>
+              {r.status === 'approved' ? `${r.score ?? 0} ball ${'★'.repeat(r.stars ?? 0)}` : r.status === 'rejected' ? 'rad etildi' : 'tekshirilmoqda'}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
-    <div className="card p-4">
-      <p className="font-bold mb-2">🏆 Leaderboard Top-10</p>
-      <div className="flex gap-1 mb-3">{cats.map(c=><button key={c.id} onClick={()=>{setCat(c.id as any);haptic('light')}} className={`px-2 py-1 rounded-full text-xs ${cat===c.id?'bg-amber-500 text-black font-bold':'bg-white/10'}`}>{c.label}</button>)}</div>
-      <div className="space-y-1">{sorted.map((p,i)=> <div key={p.rank} className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm ${p.name.includes('Siz')?'bg-sky-500/20 ring-1 ring-sky-500':''}`}>
-        <span className="w-6 text-center font-bold">{i<3?['🥇','🥈','🥉'][i]:i+1}</span><img src={p.avatar} className="w-7 h-7 rounded-full" alt=""/><span className="flex-1 truncate">{p.name}</span><b>{cat==='total'?p.score:cat==='tests'?p.tests:cat==='recitation'?p.recitation:p.attendance}</b></div>)}</div>
-      <p className="text-xs text-slate-400 mt-2">Top-10 dan tashqarida ham o\'z o\'rningizni ko\'rasiz (pastda alohida).</p>
-    </div>
-    <div className="card p-4">
-      <p className="font-bold mb-2">⚠ Jarimalar tarixi</p>
-      <div className="space-y-2">{penalties.map((p,i)=><div key={i} className="flex justify-between text-sm bg-white/5 rounded-lg px-3 py-2"><div><div>{p.reason}</div><div className="text-xs text-slate-400">{p.date} • {p.status}</div></div><b className="text-red-400">{p.points}</b></div>)}</div>
-      <p className="text-xs text-slate-500 mt-2">Jarima ballari umumiy reytingdan avtomatik ayiriladi. Limit oshganda ota-ona/adminga bildirishnoma.</p>
-    </div>
-  </div>
+  );
 }
