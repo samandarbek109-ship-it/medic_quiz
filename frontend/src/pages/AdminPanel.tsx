@@ -36,7 +36,7 @@ export default function AdminPanel() {
 
 /* ---------------- A'ZOLAR ---------------- */
 function UsersTab() {
-  const users = useApi<any[]>('admin_users');
+  const users = useApi<any[]>('admin_users', {}, { pollMs: 20000 });
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
@@ -134,8 +134,8 @@ function UsersTab() {
 
 /* ---------------- GURUHLAR ---------------- */
 function GroupsTab() {
-  const groups = useApi<any[]>('groups_list');
-  const users = useApi<any[]>('admin_users');
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 30000 });
+  const users = useApi<any[]>('admin_users', {}, { pollMs: 30000 });
   const [form, setForm] = useState<any>({ name: '', schedule: '', teacherId: '' });
   const [openId, setOpenId] = useState<string | null>(null);
   const [sel, setSel] = useState<Record<string, Set<string>>>({});
@@ -148,6 +148,9 @@ function GroupsTab() {
 
   async function create() {
     if (!form.name.trim()) return popup('Guruh nomini kiriting');
+    if ((groups.data ?? []).some((g: any) => (g.name ?? '').trim().toLowerCase() === form.name.trim().toLowerCase())) {
+      return popup('Bu nomdagi guruh allaqachon bor');
+    }
     try {
       await call('group_save', { name: form.name, schedule: form.schedule || null, teacherId: form.teacherId || null });
       notifyHaptic('success'); popup('Guruh yaratildi ✅'); setForm({ name: '', schedule: '', teacherId: '' }); groups.reload();
@@ -221,7 +224,7 @@ function GroupsTab() {
 
 /* ---------------- MOLIYA ---------------- */
 function FinanceTab() {
-  const payments = useApi<any[]>('admin_payments');
+  const payments = useApi<any[]>('admin_payments', {}, { pollMs: 20000 });
   if (payments.loading) return <Spinner />;
   if (payments.error) return <ErrorBox text={payments.error} onRetry={payments.reload} />;
   const list = payments.data ?? [];
@@ -257,7 +260,7 @@ function FinanceTab() {
 
 /* ---------------- ANALITIKA ---------------- */
 function StatsTab() {
-  const stats = useApi<any>('admin_analytics');
+  const stats = useApi<any>('admin_analytics', {}, { pollMs: 20000 });
   if (stats.loading) return <Spinner />;
   if (stats.error) return <ErrorBox text={stats.error} onRetry={stats.reload} />;
   const s = stats.data?.stats ?? {};

@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { call } from '../lib/api';
 
 /** tg-api dan ma'lumot olish uchun universal hook */
-export function useApi<T = any>(action: string | null, payload: Record<string, unknown> = {}) {
+export function useApi<T = any>(
+  action: string | null,
+  payload: Record<string, unknown> = {},
+  opts: { pollMs?: number } = {},
+) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(!!action);
   const [error, setError] = useState<string | null>(null);
@@ -15,6 +19,14 @@ export function useApi<T = any>(action: string | null, payload: Record<string, u
     catch (e: any) { setError(e?.message ?? 'Xatolik'); }
     finally { setLoading(false); }
   }, [action, key]);
+
+  // jonli yangilanish: loading ko'rsatkichisiz (panel real vaqtda yangilanadi)
+  const pollMs = opts.pollMs ?? 0;
+  const quiet = useCallback(async () => {
+    if (!action) return;
+    try { setData(await call<T>(action, JSON.parse(key))); } catch { /* tarmoq xatosi — keyingi urinish */ }
+  }, [action, key]);
+  useEffect(() => { const t = setInterval(quiet, pollMs); return () => clearInterval(t); }, [quiet, pollMs]);
 
   useEffect(() => { load(); }, [load]);
   return { data, loading, error, reload: load, setData };
