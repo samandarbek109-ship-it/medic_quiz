@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 /** go'zal reaksiyalar */
 const REACTIONS = ['👍', '❤️', '🔥', '👏', '😍', '🤲', '✅', '😂'];
 
-import { call, timeAgo, fileToBase64, getSupabase } from '../lib/api';
+import { call, timeAgo, fileToBase64, getSupabase , avatarUrl } from '../lib/api';
 import { Spinner, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
@@ -188,15 +188,22 @@ const MessageRow = memo(function MessageRow({
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
       <div
         className={`bubble ${mine ? 'bubble-out' : 'bubble-in'}`}
+        onClick={() => { endHold(); onLong?.(m); }}
         onDoubleClick={() => onReply(m)}
         onTouchStart={startHold}
         onTouchEnd={endHold}
         onTouchMove={endHold}
         onContextMenu={(e) => { e.preventDefault(); onLong?.(m); }}
       >
-        {!mine && m.profiles?.role && m.profiles.role !== 'student' && (
-          <p className="text-[12.5px] font-semibold text-tg-accent mb-0.5">
-            {m.profiles?.first_name}{m.profiles.role === 'admin' ? ' · admin' : ' · ustoz'}
+        {!mine && (
+          <p className="bubble-author">
+            <span className="bubble-author-n">
+              {[m.profiles?.first_name, m.profiles?.last_name].filter(Boolean).join(' ')
+                || m.profiles?.username || 'A’zo'}
+            </span>
+            {m.profiles?.role === 'admin' && <span className="author-tag">admin</span>}
+            {m.profiles?.role === 'teacher' && <span className="author-tag">ustoz</span>}
+            {String(m.profiles?.username ?? '') === 'ai_ustoz' && <span className="author-tag ai">🤖 agent</span>}
           </p>
         )}
         {m.reply?.body && (
@@ -208,18 +215,18 @@ const MessageRow = memo(function MessageRow({
         {kind === 'text' && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
 
         {kind === 'image' && (m.file_url
-          ? <img src={m.file_url} alt="" loading="lazy" decoding="async" onClick={() => onZoom(m.file_url)}
+          ? <img src={m.file_url} alt="" loading="lazy" decoding="async" onClick={(e) => { e.stopPropagation(); onZoom(m.file_url); }}
               className="rounded-lg max-h-64 w-auto cursor-pointer" />
           : <span className="text-[12.5px] opacity-60">🖼 yuklanmoqda…</span>)}
 
         {kind === 'voice' && (m.file_url
-          ? <VoiceBubble id={m.id} url={m.file_url} playing={playing} progress={progress} onPlay={onPlay} onSeek={onSeek} />
+          ? <span onClick={(e) => e.stopPropagation()}><VoiceBubble id={m.id} url={m.file_url} playing={playing} progress={progress} onPlay={onPlay} onSeek={onSeek} /></span>
           : <span className="text-[12.5px] opacity-60">🎙 yuklanmoqda…</span>)}
 
         {kind === 'video' && (m.file_url
           ? (isNote
               ? <RoundVideo url={m.file_url} />
-              : <video src={m.file_url} controls playsInline preload="metadata" className="rounded-lg max-h-60" />)
+              : <video onClick={(e) => e.stopPropagation()} src={m.file_url} controls playsInline preload="metadata" className="rounded-lg max-h-60" />)
           : <span className="text-[12.5px] opacity-60">🎬 yuklanmoqda…</span>)}
 
         {kind === 'file' && (m.file_url
@@ -1316,6 +1323,13 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       setText(''); setReply(null);
       roomCh.current?.send({ type: 'broadcast', event: 'msg', payload: { id: saved?.id } });
       haptic();
+      // guruh agenti: «/ai savol» yoki «@ai savol»
+      const askAgent = /^(\/ai|@ai)\b/i.test(body.trim());
+      if (askAgent) {
+        call('group_agent', { roomId, text: body.replace(/^(\/ai|@ai)\s*/i, '') }, { timeoutMs: 40000 })
+          .then(() => loadMessages(roomId, { quiet: true, force: true }))
+          .catch(() => { /* jim */ });
+      }
       loadMessages(roomId, { quiet: true });
       rooms.reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
@@ -1879,7 +1893,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
             {roomInfo.members.map((p: any) => (
               <div key={p.id} className="flex items-center gap-2.5 py-1.5">
                 <span className="relative">
-                  <img src={p.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}`}
+                  <img src={avatarUrl(p.name, p.photo)}
                     className="w-10 h-10 rounded-full object-cover" alt="" />
                   {p.online && <span className="online-pin" />}
                 </span>

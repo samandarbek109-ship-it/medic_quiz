@@ -184,6 +184,57 @@ async function cardSwipe(me: any, body: any) {
   return { awarded: 2 };
 }
 
+/* ---------------- 3b) sahifa matni ---------------- */
+async function lessonNote(me: any, body: any) {
+  const lessonId = String(body.lessonId ?? '');
+  if (!lessonId) throw new HttpError(400, 'lessonId kerak');
+  const { data } = await sb.from('lesson_notes').select('body').eq('lesson_id', lessonId).maybeSingle();
+  return { body: data?.body ?? null };
+}
+
+/* ---------------- 3c) dars bo'yicha kim qancha ball olgan ---------------- */
+async function lessonPoints(me: any, body: any) {
+  const lessonId = String(body.lessonId ?? '');
+  if (!lessonId) throw new HttpError(400, 'lessonId kerak');
+  const { data: tests } = await sb.from('tests').select('id').eq('lesson_id', lessonId);
+  const ids = (tests ?? []).map((t: any) => t.id);
+  if (!ids.length) return { rows: [], me: null };
+
+  const [{ data: atts }, { data: profs }, { data: cards }] = await Promise.all([
+    sb.from('test_attempts').select('student_id,score,max_score,status')
+      .in('test_id', ids).in('status', ['submitted', 'auto_finished']).limit(5000),
+    sb.from('profiles').select('id,first_name,last_name,username,photo_url').limit(3000),
+    sb.from('study_points').select('student_id,points').eq('kind', 'card').eq('lesson_id', lessonId).limit(5000),
+  ]);
+
+  const agg = new Map<string, { score: number; max: number; tries: number; cards: number }>();
+  const row = (id: string) => {
+    if (!agg.has(id)) agg.set(id, { score: 0, max: 0, tries: 0, cards: 0 });
+    return agg.get(id)!;
+  };
+  for (const a of atts ?? []) {
+    const r = row(a.student_id);
+    r.score = Math.max(r.score, Number(a.score ?? 0));
+    r.max = Math.max(r.max, Number(a.max_score ?? 0));
+    r.tries += 1;
+  }
+  for (const c of cards ?? []) row(c.student_id).cards += Number(c.points ?? 0);
+
+  const byId = new Map((profs ?? []).map((p: any) => [p.id, p]));
+  const list = [...agg.entries()].map(([id, v]) => {
+    const p: any = byId.get(id) ?? {};
+    return {
+      id,
+      name: [p.first_name, p.last_name].filter(Boolean).join(' ') || p.username || 'O‘quvchi',
+      photo_url: photo(p.photo_url),
+      score: v.score, max: v.max, tries: v.tries, cards: v.cards,
+      total: v.score + v.cards,
+    };
+  }).sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
+
+  return { rows: list.slice(0, 12), me: list.find((r) => r.id === me.id) ?? null };
+}
+
 /* ---------------- 4) musobaqa jadvali ---------------- */
 async function pointsBoard(me: any, body: any) {
   const limit = Math.min(Number(body.limit ?? 50), 100);
@@ -227,6 +278,8 @@ Deno.serve(async (req) => {
     const me = await auth(req, body);
     const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
       lesson_quiz: lessonQuiz,
+      lesson_note: lessonNote,
+      lesson_points: lessonPoints,
       quiz_submit: quizSubmit,
       cards_list: cardsList,
       card_swipe: cardSwipe,

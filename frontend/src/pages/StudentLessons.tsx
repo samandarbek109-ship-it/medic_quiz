@@ -180,6 +180,63 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
   );
 }
 
+
+/* ---------------- sahifa matni ---------------- */
+function LessonNote({ lessonId }: { lessonId: string }) {
+  const [body, setBody] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    let dead = false;
+    setBody(null); setOpen(true);
+    call<any>('lesson_note', { lessonId }).then((r) => { if (!dead) setBody(r?.body ?? ''); }).catch(() => { if (!dead) setBody(''); });
+    return () => { dead = true; };
+  }, [lessonId]);
+  if (body === null) return <div className="skeleton h-24 w-full" />;
+  if (!body) return null;
+  return (
+    <div className="card p-4">
+      <button onClick={() => { setOpen((v) => !v); haptic('light'); }} className="flex items-center gap-2 w-full text-left">
+        <span className="text-[14px] font-semibold flex-1">📖 Sahifa matni</span>
+        <span className="text-tg-hint text-[12px]">{open ? 'yig‘ish ▲' : 'ochish ▼'}</span>
+      </button>
+      {open && <p className="note-body">{body}</p>}
+    </div>
+  );
+}
+
+/* ---------------- dars bo'yicha kim qancha ball olgan ---------------- */
+function LessonBoard({ lessonId }: { lessonId: string }) {
+  const [data, setData] = useState<any>(null);
+  useEffect(() => {
+    let dead = false;
+    setData(null);
+    call<any>('lesson_points', { lessonId }).then((r) => { if (!dead) setData(r); }).catch(() => { if (!dead) setData({ rows: [] }); });
+    return () => { dead = true; };
+  }, [lessonId]);
+  if (!data) return null;
+  const rows = data.rows ?? [];
+  return (
+    <div className="card p-4">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-[14px] font-semibold flex-1">🏆 Bu darsdan kim qancha ball olgan</span>
+        {data.me && <span className="text-[11.5px] text-tg-accent">siz {data.me.total} ball</span>}
+      </div>
+      {rows.length === 0 && <p className="text-[12.5px] text-tg-hint py-2">Hali hech kim test ishlamagan — birinchi bo‘ling!</p>}
+      {rows.map((r: any) => (
+        <div key={r.id} className={`board-row ${r.id === data.me?.id ? 'me' : ''}`}>
+          <span className="board-rank">{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</span>
+          <span className="avatar-initials sm">{(r.name ?? 'O')[0]}</span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[13px] font-medium truncate">{r.name}</span>
+            <span className="block text-[11px] text-tg-hint">test {r.score}/{r.max} · +{r.cards} karta</span>
+          </span>
+          <span className="text-[13px] font-semibold text-tg-accent tabular">{r.total}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ---------------- flehkardlar ---------------- */
 function LessonCards({ lessonId }: { lessonId: string }) {
   const [cards, setCards] = useState<any[] | null>(null);
@@ -246,13 +303,12 @@ function LessonCards({ lessonId }: { lessonId: string }) {
 export default function StudentLessons() {
   const guest = !isInTelegram();
   const nav = useNavigate();
-  const { data, loading, error, reload } = useApi<any>(guest ? null : 'catalog');
+  const { data, loading, error, reload } = useApi<any>(guest ? null : 'catalog', {}, { cache: 'catalog' });
   const [guestCat, setGuestCat] = useState<any>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [watched, setWatched] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'video' | 'test' | 'cards'>('video');
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -263,7 +319,7 @@ export default function StudentLessons() {
   const cat = guest ? guestCat : data;
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
-  useEffect(() => { setWatched(0); setSpeed(1); setTab('video'); }, [openId]);
+  useEffect(() => { setWatched(0); setSpeed(1); }, [openId]);
 
   async function complete() {
     if (!lesson) return;
@@ -299,20 +355,7 @@ export default function StudentLessons() {
           </div>
         </div>
 
-        {/* video / test / flehkard — bitta joyda */}
-        <div className="seg">
-          {[
-            { k: 'video', n: '🎬 Video' },
-            { k: 'test', n: '📝 Test' },
-            { k: 'cards', n: '🃏 Flehkard' },
-          ].map((t) => (
-            <button key={t.k} onClick={() => { setTab(t.k as any); haptic('light'); }}
-              className={`seg-btn ${tab === t.k ? 'on' : ''}`}>{t.n}</button>
-          ))}
-        </div>
-
-        {tab === 'video' && (
-          <>
+        <>
             {lesson.video_url ? (
               ytId(lesson.video_url) ? (
                 <VideoBox url={lesson.video_url} />
@@ -354,7 +397,7 @@ export default function StudentLessons() {
                 <p className="font-semibold text-sm">{task.title}</p>
                 <p className="text-[11px] text-tg-hint">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
                 {task.kind === 'test' && !guest && (
-                  <button onClick={() => { setTab('test'); haptic(); }} className="btn-primary w-full py-2 text-sm">📝 Testni shu yerda ishlash</button>
+                  <button onClick={() => haptic('light')} className="btn-primary w-full py-2 text-sm">📝 Testni shu yerda ishlash</button>
                 )}
                 {task.kind === 'recitation' && !guest && (
                   <button onClick={() => nav('/recitation')} className="btn-primary w-full py-2 text-sm">🎬 Video yodlash topshirish</button>
@@ -368,14 +411,16 @@ export default function StudentLessons() {
               </button>
             )}
             {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
-          </>
-        )}
+        </>
 
-        {tab === 'test' && (guest
+        <LessonNote lessonId={lesson.id} />
+        <LessonBoard lessonId={lesson.id} />
+
+        {(guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
           : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
 
-        {tab === 'cards' && (guest
+        {(guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
           : <LessonCards lessonId={lesson.id} />)}
       </div>

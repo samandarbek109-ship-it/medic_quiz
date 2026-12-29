@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call } from '../lib/api';
+import { call, avatarUrl } from '../lib/api';
 import { Spinner } from '../hooks/useApi';
 import { haptic } from '../lib/telegram';
 
@@ -31,8 +31,7 @@ export default function Leaderboard({ compact = false }: { compact?: boolean }) 
   const top: any[] = data?.top ?? [];
   const me = data?.me;
   const medal = (i: number) => (i === 1 ? '🥇' : i === 2 ? '🥈' : i === 3 ? '🥉' : `${i}`);
-  const avatar = (r: any) =>
-    r.photo_url || `https://ui-avatars.com/api/?background=3d6ff5&color=fff&name=${encodeURIComponent(r.name ?? 'U')}`;
+  const avatar = (r: any) => avatarUrl(r.name, r.photo_url);
 
   return (
     <div className="space-y-2">
