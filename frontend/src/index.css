@@ -1161,14 +1161,15 @@ body {
     radial-gradient(85% 60% at 50% 118%, rgba(var(--aura-rose-rgb), .08), transparent 58%);
 }
 
-/* sarlavha — yengil glass (faqat shu yerda blur) */
+/* sarlavha — blur YO'Q (Telegram WebView'da scroll qotmasligi uchun) */
 .tg-header {
-  background: var(--aura-header) !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--tg-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-bottom: 1px solid var(--aura-glass-line);
   height: 56px !important;
   contain: paint;
+  transform: translateZ(0);
 }
 .avatar {
   border-radius: 14px;
@@ -1561,3 +1562,127 @@ html[data-low='1'] .bubble { box-shadow: none !important; }
   border-bottom: 1px solid var(--aura-glass-line);
 }
 html[data-low='1'] .chat-head { background: var(--tg-bg); }
+
+/* ============================================================
+   Ko'rinish almashtirgich + dars ichidagi test / flehkard / pleyer
+   ============================================================ */
+.view-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--tg-text);
+  background: rgba(var(--aura-brand-rgb), .1);
+  border: 1px solid rgba(var(--aura-brand-rgb), .22);
+}
+.view-chip.on { background: var(--aura-grad-2); color: #fff; border-color: transparent; }
+.view-chip-tx { max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-act.on { background: rgba(var(--aura-brand-rgb), .12); border: 1px solid rgba(var(--aura-brand-rgb), .3); }
+
+/* dars sarlavhasi */
+.back-link { align-self: flex-start; font-size: 12.5px; font-weight: 600; color: var(--tg-accent); padding: 2px 0; }
+.lesson-hero {
+  padding: 16px 16px 14px;
+  border-radius: 22px;
+  color: #fff;
+  background: var(--aura-grad-2);
+  box-shadow: 0 14px 34px -22px rgba(61, 111, 245, .95);
+}
+.lesson-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+  border: 1px solid rgba(255, 255, 255, .22);
+}
+
+/* quiz variantlari */
+.quiz-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  background: var(--tg-surface);
+  border: 1.5px solid transparent;
+  transition: transform .13s cubic-bezier(.22, 1, .36, 1), border-color .13s ease;
+}
+.quiz-opt:active { transform: scale(.985); }
+.quiz-opt.on {
+  border-color: rgba(var(--aura-brand-rgb), .55);
+  background: rgba(var(--aura-brand-rgb), .1);
+  color: var(--tg-accent);
+  font-weight: 600;
+}
+.quiz-opt-lb {
+  width: 22px; height: 22px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  font-size: 11.5px; font-weight: 700;
+  background: rgba(var(--aura-brand-rgb), .12);
+  color: var(--tg-accent);
+}
+.quiz-opt.on .quiz-opt-lb { background: var(--aura-grad-2); color: #fff; }
+
+/* flehkard */
+.flashcard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 176px;
+  padding: 20px 18px;
+  border-radius: 22px;
+  text-align: center;
+  background: var(--tg-sec);
+  border: 1px solid var(--aura-glass-line);
+  box-shadow: 0 16px 36px -26px rgba(13, 25, 50, .85);
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1), background .18s ease;
+}
+.flashcard:active { transform: scale(.985); }
+.flashcard.flipped { background: var(--aura-grad-2); border-color: transparent; color: #fff; }
+.flashcard-tag {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .08em;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(var(--aura-brand-rgb), .12); color: var(--tg-accent);
+}
+.flashcard.flipped .flashcard-tag { background: rgba(255, 255, 255, .22); color: #fff; }
+.flashcard-text { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.flashcard-hint { font-size: 11px; opacity: .62; }
+
+/* ilova ichidagi YouTube pleyer */
+.yt-player-wrap {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  padding: 12px;
+  background: rgba(6, 12, 26, .82);
+}
+.yt-player {
+  width: 100%; max-width: 560px;
+  border-radius: 18px; overflow: hidden;
+  background: var(--tg-sec);
+  box-shadow: 0 26px 60px -24px rgba(0, 0, 0, .8);
+}
+.yt-close {
+  width: 30px; height: 30px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font-size: 14px;
+  background: var(--tg-surface);
+  color: var(--tg-text);
+}
+
+/* uzoq ro'yxatlar: ekrandan tashqari qatorlar umuman chizilmaydi (qotmaydi) */
+.list-row, .game-row, .yt-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}

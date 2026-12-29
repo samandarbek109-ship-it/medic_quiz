@@ -1,9 +1,247 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { call, guestCatalog, fmtDate } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
+
+/* ---------------- YouTube havolasidan ID ajratish ---------------- */
+export function ytId(url?: string | null): string | null {
+  if (!url) return null;
+  const m = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+/* ---------------- video: YouTube bo'lsa — ilova ichida ---------------- */
+function VideoBox({ url, onProgress }: { url?: string | null; onProgress?: (p: number) => void }) {
+  const yt = ytId(url);
+  const ref = useRef<HTMLVideoElement>(null);
+  if (yt) {
+    return (
+      <div className="card overflow-hidden p-0">
+        <div className="relative w-full bg-black" style={{ aspectRatio: '16 / 9' }}>
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${yt}?playsinline=1&rel=0&modestbranding=1`}
+            title="Dars videosi"
+            className="absolute inset-0 w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+          />
+        </div>
+      </div>
+    );
+  }
+  if (!url) return <div className="card p-6 text-center text-sm text-tg-hint">🎬 Video hali yuklanmagan (o‘qituvchi joylaydi)</div>;
+  return (
+    <div className="card overflow-hidden p-0">
+      <video
+        ref={ref}
+        src={url}
+        controls
+        playsInline
+        preload="metadata"
+        className="w-full aspect-video bg-black"
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          if (v.duration && onProgress) onProgress(Math.min(100, Math.round((v.currentTime / v.duration) * 100)));
+        }}
+      />
+    </div>
+  );
+}
+
+/* ---------------- dars testi (quiz) ---------------- */
+function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatalog: () => void }) {
+  const [data, setData] = useState<any>(null);
+  const [idx, setIdx] = useState(0);
+  const [ans, setAns] = useState<number[]>([]);
+  const [res, setRes] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setData(null); setErr(null); setRes(null); setIdx(0); setAns([]);
+    call<any>('lesson_quiz', { lessonId }).then(setData).catch((e) => setErr(e.message));
+  }, [lessonId]);
+  useEffect(load, [load]);
+
+  if (err) return <ErrorBox text={err} onRetry={load} />;
+  if (!data) return <Spinner label="Test yuklanmoqda…" />;
+
+  const qs: any[] = data.questions ?? [];
+  if (!data.test || qs.length === 0) {
+    return (
+      <div className="card p-5 text-center text-[13px] text-tg-hint">
+        <p className="text-[15px] font-semibold mb-1">📝 Test hali qo‘shilmagan</p>
+        <p>Bu darsga ustoz test qo‘shgach shu yerda paydo bo‘ladi.</p>
+      </div>
+    );
+  }
+
+  if (res) {
+    const good = res.pct >= 60;
+    return (
+      <div className="space-y-2.5">
+        <div className={`card p-5 text-center ${good ? 'tint-ok' : 'tint-btn'}`}>
+          <p className="text-[40px] leading-none mb-1">{good ? '🎉' : '💪'}</p>
+          <p className="text-[16px] font-semibold">{res.correct} / {res.total} to‘g‘ri</p>
+          <p className="text-[13px] text-tg-hint mt-1">
+            {res.score} / {res.max} ball · {res.pct}% {'★'.repeat(res.stars)}{'☆'.repeat(3 - res.stars)}
+          </p>
+          <p className="text-[12px] text-tg-hint mt-2">
+            {good ? 'Ball reytingga qo‘shildi — musobaqada davom eting!' : 'Yana urinib ko‘ring — ball oshadi.'}
+          </p>
+        </div>
+
+        <div className="card p-3 space-y-1.5">
+          <p className="text-[12px] font-semibold text-tg-hint">JAVOBLAR TAHLILI</p>
+          {qs.map((q, i) => {
+            const d = (res.detail ?? [])[i];
+            return (
+              <div key={q.id} className="flex items-start gap-2 text-[12.5px] py-1 border-b border-dashed border-black/5 last:border-0">
+                <span className={d?.ok ? 'text-ok' : 'text-bad'}>{d?.ok ? '✓' : '✕'}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block font-medium truncate">{q.body}</span>
+                  <span className="block text-[11.5px] text-tg-hint truncate">
+                    To‘g‘ri: {q.options[(d?.correct ?? 0)] ?? '—'}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        <button onClick={() => { haptic('light'); reloadCatalog(); load(); }} className="btn-primary w-full py-3">
+          🔁 Yana ishlash
+        </button>
+      </div>
+    );
+  }
+
+  const q = qs[idx];
+  const picked = ans[idx];
+  const last = idx === qs.length - 1;
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r: any = await call('quiz_submit', { testId: data.test.id, answers: ans });
+      setRes(r);
+      notifyHaptic('success');
+      reloadCatalog();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="card p-4">
+        <div className="flex items-center justify-between text-[12px] text-tg-hint mb-2">
+          <span>{data.test.title || 'Dars testi'}</span>
+          <span className="tabular">{idx + 1} / {qs.length}</span>
+        </div>
+        <div className="h-1.5 bg-tg-surface rounded-full overflow-hidden mb-3">
+          <div className="h-full bg-tg-btn transition-all" style={{ width: `${((idx + 1) / qs.length) * 100}%` }} />
+        </div>
+        <p className="text-[15.5px] font-semibold leading-snug">{q.body}</p>
+        <div className="mt-3 space-y-2">
+          {(q.options ?? []).map((opt: string, i: number) => (
+            <button
+              key={i}
+              onClick={() => { const cp = [...ans]; cp[idx] = i; setAns(cp); haptic('light'); }}
+              className={`quiz-opt ${picked === i ? 'on' : ''}`}
+            >
+              <span className="quiz-opt-lb">{String.fromCharCode(65 + i)}</span>
+              <span className="flex-1 text-left">{opt}</span>
+              {picked === i && <span className="text-[13px]">✓</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        {idx > 0 && (
+          <button onClick={() => { setIdx((v) => v - 1); haptic('light'); }} className="btn-ghost flex-1 py-3">← Orqaga</button>
+        )}
+        {!last ? (
+          <button disabled={picked === undefined} onClick={() => { setIdx((v) => v + 1); haptic('light'); }}
+            className="btn-primary flex-1 py-3 disabled:opacity-45">Keyingi →</button>
+        ) : (
+          <button disabled={busy || ans.filter((a) => a !== undefined).length < qs.length} onClick={submit}
+            className="btn-primary flex-1 py-3 disabled:opacity-45">
+            {busy ? 'Tekshirilmoqda…' : '✓ Yakunlash'}
+          </button>
+        )}
+      </div>
+      {data.best?.score > 0 && (
+        <p className="text-[11.5px] text-tg-hint text-center">Eng yaxshi natijangiz: {data.best.score} ball · {'★'.repeat(data.best.stars ?? 0)}</p>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- flehkardlar ---------------- */
+function LessonCards({ lessonId }: { lessonId: string }) {
+  const [cards, setCards] = useState<any[] | null>(null);
+  const [i, setI] = useState(0);
+  const [flip, setFlip] = useState(false);
+  const [earned, setEarned] = useState(0);
+  const [err, setErr] = useState<string | null>(null);
+  const awarded = useRef<Set<string>>(new Set());
+
+  const load = useCallback(() => {
+    setCards(null); setErr(null); setI(0); setFlip(false);
+    call<any>('cards_list', { lessonId }).then((r) => setCards(r.cards ?? [])).catch((e) => setErr(e.message));
+  }, [lessonId]);
+  useEffect(load, [load]);
+
+  const award = useCallback((card: any) => {
+    if (card.done || awarded.current.has(card.id)) return;
+    awarded.current.add(card.id);
+    call<any>('card_swipe', { cardId: card.id, lessonId })
+      .then((r) => { if (r?.awarded) setEarned((v) => v + r.awarded); })
+      .catch(() => { /* jim */ });
+  }, [lessonId]);
+
+  if (err) return <ErrorBox text={err} onRetry={load} />;
+  if (!cards) return <Spinner label="Flehkardlar yuklanmoqda…" />;
+  if (!cards.length) {
+    return (
+      <div className="card p-5 text-center text-[13px] text-tg-hint">
+        <p className="text-[15px] font-semibold mb-1">🃏 Flehkard hali yo‘q</p>
+        <p>Bu darsga savollar qo‘shilsa, kartalar avtomatik yasaladi.</p>
+      </div>
+    );
+  }
+
+  const c = cards[i];
+  const next = () => { setFlip(false); setI((v) => (v + 1) % cards.length); haptic('light'); };
+  const prev = () => { setFlip(false); setI((v) => (v - 1 + cards.length) % cards.length); haptic('light'); };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between px-1 text-[12px] text-tg-hint">
+        <span>🃏 {i + 1} / {cards.length}</span>
+        <span>{earned > 0 ? `+${earned} ball yig‘ildi` : 'har karta uchun +2 ball'}</span>
+      </div>
+
+      <button onClick={() => { setFlip((v) => { const n = !v; if (n) award(c); return n; }); haptic('medium'); }}
+        className={`flashcard ${flip ? 'flipped' : ''}`}>
+        <span className="flashcard-tag">{flip ? 'JAVOB' : 'SAVOL'}</span>
+        <span className="flashcard-text">{flip ? c.back : c.front}</span>
+        <span className="flashcard-hint">{flip ? 'bosing — savolga qaytish' : 'bosing — javobni ko‘rish'}</span>
+      </button>
+
+      <div className="flex gap-2">
+        <button onClick={prev} className="btn-ghost flex-1 py-3">← Oldingi</button>
+        <button onClick={next} className="btn-primary flex-1 py-3">Keyingi →</button>
+      </div>
+      <p className="text-[11.5px] text-tg-hint text-center">
+        Flehkardlar lug‘atni yodlash uchun · kuniga har karta bir marta ball beradi
+      </p>
+    </div>
+  );
+}
 
 export default function StudentLessons() {
   const guest = !isInTelegram();
@@ -14,6 +252,7 @@ export default function StudentLessons() {
   const [watched, setWatched] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'video' | 'test' | 'cards'>('video');
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -22,9 +261,9 @@ export default function StudentLessons() {
   }, [guest]);
 
   const cat = guest ? guestCat : data;
-  const lesson = cat?.lessons?.find((l: any) => l.id === openId);
+  const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
-  useEffect(() => { setWatched(0); setSpeed(1); }, [openId]);
+  useEffect(() => { setWatched(0); setSpeed(1); setTab('video'); }, [openId]);
 
   async function complete() {
     if (!lesson) return;
@@ -47,68 +286,98 @@ export default function StudentLessons() {
     const task = lesson.tasks?.[0];
     return (
       <div className="space-y-3">
-        <button onClick={() => { setOpenId(null); haptic(); }} className="text-xs text-tg-accent">← Darslar ro'yxati</button>
-        <div className="card p-4">
-          <p className="text-[11px] text-tg-hint">{lesson.module_title}</p>
-          <h2 className="font-bold text-lg">{lesson.title}</h2>
-          <p className="text-sm text-tg-hint mt-1">{lesson.description || 'Tavsif kiritilmagan'}</p>
-          <div className="flex gap-2 text-[11px] mt-2 text-tg-hint">
-            <span>⏱ {lesson.duration_min} daq</span>
-            <span>📅 {fmtDate(lesson.deadline_at)}</span>
-            {lesson.stars > 0 && <span className="text-warn">{'★'.repeat(lesson.stars)}{'☆'.repeat(3 - lesson.stars)}</span>}
+        <button onClick={() => { setOpenId(null); haptic(); }} className="back-link">← Darslar ro‘yxati</button>
+
+        <div className="lesson-hero">
+          <p className="text-[11px] text-white/80">{lesson.module_title}</p>
+          <h2 className="text-[19px] font-semibold text-white leading-tight">{lesson.title}</h2>
+          <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] text-white/85">
+            <span className="lesson-pill">⏱ {lesson.duration_min} daq</span>
+            <span className="lesson-pill">📅 {fmtDate(lesson.deadline_at)}</span>
+            {lesson.stars > 0 && <span className="lesson-pill">{'★'.repeat(lesson.stars)}</span>}
+            {lesson.tests_passed && <span className="lesson-pill">✓ test topshirilgan</span>}
           </div>
         </div>
 
-        {lesson.video_url ? (
-          <div className="card overflow-hidden">
-            <video
-              ref={videoRef} src={lesson.video_url} controls className="w-full aspect-video bg-black"
-              onTimeUpdate={(e) => {
-                const v = e.currentTarget;
-                if (v.duration) setWatched(Math.min(100, Math.round((v.currentTime / v.duration) * 100)));
-              }}
-            />
-            <div className="flex items-center gap-2 p-3 text-xs">
-              <span className="text-tg-hint">Ko'rilgan: <b className="text-tg-accent">{watched}%</b></span>
-              <div className="flex-1 h-1.5 bg-tg-surface rounded-full overflow-hidden">
-                <div className="h-full bg-tg-btn" style={{ width: `${watched}%` }} />
+        {/* video / test / flehkard — bitta joyda */}
+        <div className="seg">
+          {[
+            { k: 'video', n: '🎬 Video' },
+            { k: 'test', n: '📝 Test' },
+            { k: 'cards', n: '🃏 Flehkard' },
+          ].map((t) => (
+            <button key={t.k} onClick={() => { setTab(t.k as any); haptic('light'); }}
+              className={`seg-btn ${tab === t.k ? 'on' : ''}`}>{t.n}</button>
+          ))}
+        </div>
+
+        {tab === 'video' && (
+          <>
+            {lesson.video_url ? (
+              ytId(lesson.video_url) ? (
+                <VideoBox url={lesson.video_url} />
+              ) : (
+                <div className="card overflow-hidden p-0">
+                  <video
+                    ref={videoRef} src={lesson.video_url} controls playsInline preload="metadata"
+                    className="w-full aspect-video bg-black"
+                    onTimeUpdate={(e) => {
+                      const v = e.currentTarget;
+                      if (v.duration) setWatched(Math.min(100, Math.round((v.currentTime / v.duration) * 100)));
+                    }}
+                  />
+                  <div className="flex items-center gap-2 p-3 text-xs">
+                    <span className="text-tg-hint">Ko‘rilgan: <b className="text-tg-accent">{watched}%</b></span>
+                    <div className="flex-1 h-1.5 bg-tg-surface rounded-full overflow-hidden">
+                      <div className="h-full bg-tg-btn" style={{ width: `${watched}%` }} />
+                    </div>
+                    {[1, 1.25, 1.5, 2].map((s) => (
+                      <button key={s} onClick={() => { if (videoRef.current) videoRef.current.playbackRate = s; setSpeed(s); haptic(); }}
+                        className={`px-2 py-0.5 rounded ${speed === s ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>{s}x</button>
+                    ))}
+                  </div>
+                </div>
+              )
+            ) : (
+              <VideoBox url={lesson.video_url} />
+            )}
+
+            {lesson.pdf_url && (
+              <a href={lesson.pdf_url} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
+                <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
+              </a>
+            )}
+
+            {task && (
+              <div className="card p-4 space-y-2">
+                <p className="text-xs text-tg-hint">Vazifa</p>
+                <p className="font-semibold text-sm">{task.title}</p>
+                <p className="text-[11px] text-tg-hint">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
+                {task.kind === 'test' && !guest && (
+                  <button onClick={() => { setTab('test'); haptic(); }} className="btn-primary w-full py-2 text-sm">📝 Testni shu yerda ishlash</button>
+                )}
+                {task.kind === 'recitation' && !guest && (
+                  <button onClick={() => nav('/recitation')} className="btn-primary w-full py-2 text-sm">🎬 Video yodlash topshirish</button>
+                )}
               </div>
-              {[1, 1.25, 1.5, 2].map((s) => (
-                <button key={s} onClick={() => { if (videoRef.current) videoRef.current.playbackRate = s; setSpeed(s); haptic(); }}
-                  className={`px-2 py-0.5 rounded ${speed === s ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>{s}x</button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="card p-6 text-center text-sm text-tg-hint">🎬 Video hali yuklanmagan (o'qituvchi joylaydi)</div>
-        )}
-
-        {lesson.pdf_url && (
-          <a href={lesson.pdf_url} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
-            <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
-          </a>
-        )}
-
-        {task && (
-          <div className="card p-4 space-y-2">
-            <p className="text-xs text-tg-hint">Vazifa</p>
-            <p className="font-semibold text-sm">{task.title}</p>
-            <p className="text-[11px] text-tg-hint">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
-            {task.kind === 'test' && !guest && (
-              <button onClick={() => nav(`/tests?lesson=${lesson.id}`)} className="btn-primary w-full py-2 text-sm">📝 Testni boshlash</button>
             )}
-            {task.kind === 'recitation' && !guest && (
-              <button onClick={() => nav('/recitation')} className="btn-primary w-full py-2 text-sm">🎬 Video yodlash topshirish</button>
+
+            {!guest && (
+              <button disabled={busy} onClick={complete} className="btn-primary w-full py-3 disabled:opacity-50">
+                {busy ? 'Saqlanmoqda…' : 'Darsni yakunladim ✓'}
+              </button>
             )}
-          </div>
+            {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
+          </>
         )}
 
-        {!guest && (
-          <button disabled={busy} onClick={complete} className="btn-primary w-full py-3 disabled:opacity-50">
-            {busy ? 'Saqlanmoqda…' : 'Darsni yakunladim ✓'}
-          </button>
-        )}
-        {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
+        {tab === 'test' && (guest
+          ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
+          : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
+
+        {tab === 'cards' && (guest
+          ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
+          : <LessonCards lessonId={lesson.id} />)}
       </div>
     );
   }
@@ -119,14 +388,14 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* tezkor yo'nalishlar — 4 ta yirik ikonka, ortiqcha tugmasiz */}
+      {/* tezkor yo'nalishlar */}
       {!guest && (
         <div className="quick-row">
           {[
-            { to: '/live', icon: '🎥', name: 'Jonli' },
             { to: '/games', icon: '🎮', name: 'O‘yinlar' },
             { to: '/tests', icon: '📝', name: 'Testlar' },
-            { to: '/recitation', icon: '🎬', name: 'Yodlash' },
+            { to: '/results', icon: '🏆', name: 'Reyting' },
+            { to: '/live', icon: '🎥', name: 'Jonli' },
             { to: '/finance', icon: '💳', name: 'To‘lov' },
           ].map((q) => (
             <button key={q.to} onClick={() => { haptic('light'); nav(q.to); }} className="quick-tile">
@@ -145,7 +414,7 @@ export default function StudentLessons() {
         <div className="h-2 bg-tg-surface rounded-full overflow-hidden">
           <div className="h-full bg-tg-btn" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </div>
-        <p className="text-[12px] text-tg-hint mt-2">Darslar ketma-ket ochiladi: oldingi dars yakunlangach keyingisi ochiladi.</p>
+        <p className="text-[12px] text-tg-hint mt-2">Har bir dars ichida video, test va flehkardlar bor — test va kartalardan ball yig‘iladi.</p>
       </div>
 
       {!guest && (
@@ -155,9 +424,7 @@ export default function StudentLessons() {
           <span className="w-11 h-11 rounded-2xl grid place-items-center text-[20px] bg-white/20 shrink-0">🤖</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-semibold text-white">AI ustoz</span>
-            <span className="block text-[11.5px] text-white/80 leading-tight">
-              Ilova ichida savol bering — darhol javob beradi
-            </span>
+            <span className="block text-[11.5px] text-white/80 leading-tight">Ilova ichida savol bering — darhol javob beradi</span>
           </span>
           <span className="text-white/80 text-[18px]">›</span>
         </button>

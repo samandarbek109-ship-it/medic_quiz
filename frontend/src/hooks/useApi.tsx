@@ -24,6 +24,7 @@ export function useApi<T = any>(
   const pollMs = opts.pollMs ?? 0;
   const quiet = useCallback(async () => {
     if (!action) return;
+    if (typeof document !== 'undefined' && document.hidden) return; // fon rejimida so'rov yubormaymiz
     try { setData(await call<T>(action, JSON.parse(key))); } catch { /* tarmoq xatosi — keyingi urinish */ }
   }, [action, key]);
   useEffect(() => {

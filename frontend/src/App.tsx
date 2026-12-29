@@ -36,6 +36,7 @@ const I = {
   wallet: 'M3 8.5A2.5 2.5 0 0 1 5.5 6H18a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5.5A2.5 2.5 0 0 1 3 16.5zM16 12.5h2',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
+  star: 'M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z',
 };
 
 function Icon({ d, active }: { d: string; active?: boolean }) {
@@ -98,10 +99,25 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 34;
+const APP_V = 35;
+
+const VIEW_KEY = 'aura_view_as';
+const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
+  // «Ko‘rinish» — admin ilovani har bir rol uchun sinab ko‘rishi uchun
+  const [viewAs, setViewAs] = useState<'admin' | 'teacher' | 'student' | null>(() => {
+    try { const v = localStorage.getItem(VIEW_KEY); return v === 'admin' || v === 'teacher' || v === 'student' ? v : null; }
+    catch { return null; }
+  });
+  const [viewOpen, setViewOpen] = useState(false);
+  const setView = (v: 'admin' | 'teacher' | 'student' | null) => {
+    setViewAs(v);
+    try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* ignore */ }
+    setViewOpen(false);
+    haptic('light');
+  };
   const [loading, setLoading] = useState(hasBackend && isInTelegram());
   const [error, setError] = useState<string | null>(null);
   const loc = useLocation();
@@ -202,7 +218,9 @@ function Shell() {
   if (error) return <div className="p-6 text-center text-sm text-rose-500">{error}</div>;
 
   const st = getTgUser();
-  const role = profile?.role ?? 'student';
+  const realRole = profile?.role ?? 'student';
+  // faqat haqiqiy admin ko‘rinishni almashtira oladi
+  const role: 'admin' | 'teacher' | 'student' = realRole === 'admin' && viewAs ? viewAs : realRole;
   const blocked = !!profile?.is_blocked;
   const isChat = loc.pathname === '/chat';
 
@@ -219,12 +237,14 @@ function Shell() {
       : role === 'teacher'
         ? [
             { to: '/', icon: 'person', name: 'Panel' },
+            { to: '/games', icon: 'grid', name: 'O‘yinlar' },
             { to: '/chat', icon: 'chat', name: 'Chat' },
             { to: '/agent', icon: 'spark', name: 'AI' },
             { to: '/finance', icon: 'wallet', name: 'Moliya' },
           ]
         : [
             { to: '/', icon: 'grid', name: 'Admin' },
+            { to: '/games', icon: 'star' as keyof typeof I, name: 'O‘yinlar' },
             { to: '/chat', icon: 'chat', name: 'Chat' },
             { to: '/agent', icon: 'spark', name: 'AI' },
             { to: '/teacher', icon: 'person', name: 'Ustoz' },
@@ -244,11 +264,42 @@ function Shell() {
           </p>
           <p className="text-[12.5px] text-tg-hint leading-tight truncate">
             {blocked ? 'obuna tugagan' : role === 'admin' ? 'admin · ustoz' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+            {viewAs ? ' · sinov ko‘rinishi' : ''}
             {profile?.username ? ` · @${profile.username}` : ''}
           </p>
         </div>
+        {realRole === 'admin' && (
+          <button onClick={() => { setViewOpen(true); haptic('light'); }}
+            className={`view-chip ${viewAs ? 'on' : ''}`} aria-label="ko‘rinishni tanlash">
+            <span>👁</span><span className="view-chip-tx">{viewAs ? VIEW_LABEL[viewAs] : 'Ko‘rinish'}</span>
+          </button>
+        )}
         <span className={`w-2 h-2 rounded-full ${blocked ? 'bg-bad' : 'bg-ok'}`} />
       </header>
+
+      {/* --- rejim tanlash: admin / o‘qituvchi / o‘quvchi --- */}
+      {viewOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setViewOpen(false)}>
+          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <p className="seen-title">👁 Qaysi ko‘rinishda sinab ko‘rasiz?</p>
+            <p className="seen-sub">Ilova tanlangan rol uchun qanday ishlashini ko‘rasiz. Ma’lumotlaringiz o‘zgarmaydi.</p>
+            <div className="msg-acts">
+              {(['admin', 'teacher', 'student'] as const).map((v) => (
+                <button key={v} className={`msg-act ${role === v ? 'on' : ''}`} onClick={() => setView(v)}>
+                  <span className="msg-act-ic">{v === 'admin' ? '🛡' : v === 'teacher' ? '👨‍🏫' : '🎓'}</span>
+                  <span>{VIEW_LABEL[v]}</span>
+                  {role === v && <span className="ml-auto text-[12px] text-tg-accent">✓</span>}
+                </button>
+              ))}
+              <button className="msg-act" onClick={() => setView(null)}>
+                <span className="msg-act-ic">↺</span><span>Asl rolim (admin)</span>
+              </button>
+            </div>
+            <button className="act-close" onClick={() => setViewOpen(false)}>Yopish</button>
+          </div>
+        </div>
+      )}
 
       <main
         className={`w-full max-w-lg mx-auto px-3 ${
