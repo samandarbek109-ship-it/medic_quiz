@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { call, guestCatalog, fmtDate } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import YouTubeLessons from '../components/YouTubeLessons';
 
 export default function StudentLessons() {
   const guest = !isInTelegram();
@@ -128,6 +129,8 @@ export default function StudentLessons() {
         </div>
         <p className="text-[12px] text-tg-hint mt-2">Darslar ketma-ket ochiladi: oldingi dars yakunlangach keyingisi ochiladi.</p>
       </div>
+
+      {!guest && <YouTubeLessons />}
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 

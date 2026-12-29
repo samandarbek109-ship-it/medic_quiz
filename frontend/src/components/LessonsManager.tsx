@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { call, fmtDate, fileToBase64 } from '../lib/api';
 import { Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
+import YouTubeLessons from './YouTubeLessons';
 
 const EMPTY = {
   id: '', moduleId: '', title: '', description: '', videoUrl: '', pdfUrl: '',
@@ -218,6 +219,7 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
           </div>
         </div>
       ))}
+      <YouTubeLessons staff />
     </div>
   );
 }

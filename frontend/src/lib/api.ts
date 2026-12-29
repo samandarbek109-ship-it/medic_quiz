@@ -32,6 +32,7 @@ const FN_URL = `${URL}/functions/v1/tg-api`;
 const FN_ADMIN = `${URL}/functions/v1/tg-admin`;
 const FN_MANAGE = `${URL}/functions/v1/tg-manage`;
 const FN_STUDY = `${URL}/functions/v1/tg-study`;
+const FN_YOUTUBE = `${URL}/functions/v1/tg-youtube`;
 
 // qaysi action qaysi edge function'da
 // tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
@@ -43,6 +44,8 @@ const MANAGE_ACTIONS = new Set([
 const READ_FALLBACK = new Set(['chat_rooms', 'chat_messages']);
 // tg-study: dars/test yuklash va reyting (kichik, tez funksiya)
 const STUDY_ACTIONS = new Set(['asset_upload', 'tests_list', 'test_save', 'test_delete', 'rating']);
+// ustozning YouTube kanali darslari
+const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 
 const ADMIN_ACTIONS = new Set([
   'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
@@ -85,7 +88,8 @@ export async function call<T = any>(
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = STUDY_ACTIONS.has(action) ? FN_STUDY
+  const url = YT_ACTIONS.has(action) ? FN_YOUTUBE
+    : STUDY_ACTIONS.has(action) ? FN_STUDY
     : MANAGE_ACTIONS.has(action) ? FN_MANAGE
       : ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
   const body = JSON.stringify({ action, initData, ...payload });
