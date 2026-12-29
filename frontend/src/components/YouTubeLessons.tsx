@@ -18,7 +18,7 @@ function meta(title: string) {
   };
 }
 
-const titlePart = (t: string) => t.split('|')[0].split(' Мадина')[0].split(' Мадина')[0].trim();
+const titlePart = (t: string) => t.split('|')[0].split(' Arab tili')[0].split(' Мадина')[0].trim();
 
 /** darslarni kitoblar bo'yicha guruhlash: 1-kitob, 2-kitob, Grammatika */
 function group(videos: YtVideo[]): Group[] {
