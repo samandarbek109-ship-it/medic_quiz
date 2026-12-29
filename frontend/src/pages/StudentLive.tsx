@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, fmtDateTime } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, getWebApp, haptic, notifyHaptic, popup } from '../lib/telegram';
+import { ProviderIcon, providerMeta, copyLink } from '../components/LiveProvider';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   present: { label: 'Keldi ✅', cls: 'tint-ok text-ok' },
@@ -9,12 +10,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   absent: { label: 'Kelmadi ❌', cls: 'tint-bad text-bad' },
 };
 
-const PROVIDERS: Record<string, { label: string; icon: string; cls: string }> = {
-  jitsi: { label: 'Ilova ichida', icon: '🎥', cls: 'pv-jitsi' },
-  meet: { label: 'Google Meet', icon: '📹', cls: 'pv-meet' },
-  zoom: { label: 'Zoom', icon: '🟦', cls: 'pv-zoom' },
-  youtube: { label: 'YouTube Live', icon: '▶️', cls: 'pv-yt' },
-};
+const PROVIDERS = ['jitsi', 'meet', 'zoom', 'youtube'];
 
 /** tashqi havolani ochish (Telegram ichida brauzerida) */
 function openLink(url: string) {
@@ -27,7 +23,7 @@ function openLink(url: string) {
 
 function providerOf(s: any): string {
   const p = String(s.provider ?? '').toLowerCase();
-  if (PROVIDERS[p]) return p;
+  if (PROVIDERS.includes(p)) return p;
   const url = String(s.room_url ?? s.zoom_meeting_id ?? '');
   if (/meet\.google\.com/i.test(url)) return 'meet';
   if (/zoom\.us/i.test(url)) return 'zoom';
@@ -183,14 +179,14 @@ export default function StudentLive() {
 
       {next && (
         <div className="live-hero">
-          <span className="live-hero-ic">{PROVIDERS[providerOf(next.s)].icon}</span>
+          <ProviderIcon k={providerOf(next.s)} size={44} />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] text-white/70">
               {next.t > Date.now() ? 'Keyingi dars' : 'Hozir davom etayotgan dars'}
             </p>
             <p className="text-[15px] font-semibold text-white truncate">{next.s.title}</p>
             <p className="text-[11.5px] text-white/75">
-              {PROVIDERS[providerOf(next.s)].label} · {fmtDateTime(next.s.starts_at)}
+              {providerMeta(providerOf(next.s)).label} · {fmtDateTime(next.s.starts_at)}
             </p>
           </div>
         </div>
@@ -209,14 +205,14 @@ export default function StudentLive() {
         const isActive = active?.id === s.id;
         const inRoom = isActive && active ? Math.floor((now - active.startedAt) / 60000) : 0;
         const p = providerOf(s);
-        const prov = PROVIDERS[p];
+        const prov = providerMeta(p);
         const url = roomUrlOf(s);
         const countdown = Math.max(0, Math.ceil((start - now) / 60000));
 
         return (
           <div key={s.id} className={`live-card ${s.is_live ? 'live' : ''}`}>
             <div className="flex items-start gap-2.5">
-              <span className={`pv-badge ${prov.cls}`}>{prov.icon}</span>
+              <ProviderIcon k={p} size={40} />
               <div className="min-w-0 flex-1">
                 <p className="text-[14.5px] font-semibold leading-tight">{s.title}</p>
                 <p className="text-[11.5px] text-tg-hint mt-0.5">
@@ -235,28 +231,46 @@ export default function StudentLive() {
               <div className="mt-2.5 space-y-2">
                 <p className="text-[12px] text-ok">🔴 Darsda: {inRoom} daqiqa</p>
                 <div className="flex gap-2">
-                  {p === 'jitsi' && url && (
-                    <button onClick={() => setRoom({ url, title: s.title })} className="btn-ghost flex-1 py-2 text-[12.5px]">
-                      🎥 Xonani ochish
-                    </button>
+                  {url && (
+                    <button onClick={() => (p === 'jitsi' ? setRoom({ url, title: s.title }) : openLink(url))}
+                      className="btn-ghost flex-1 h-11 text-[13px] font-medium">Xonani ochish</button>
                   )}
+                  <button onClick={() => copyLink(url)} className="icon-btn" aria-label="havolani nusxalash" title="Nusxalash">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1.5" />
+                    </svg>
+                  </button>
                   <button disabled={busy === s.id} onClick={() => leave(s)}
-                    className="flex-1 py-2 rounded-xl tint-bad text-bad text-[13px] font-medium disabled:opacity-50">
-                    Darsdan chiqish
+                    className="flex-1 h-11 rounded-xl tint-bad text-bad text-[13px] font-semibold disabled:opacity-50">
+                    Chiqish
                   </button>
                 </div>
               </div>
             ) : s.my_attendance?.status && s.my_attendance.status !== 'absent' ? (
               <p className="mt-2.5 text-[12px] text-tg-hint">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</p>
             ) : (
-              <button
-                disabled={!open || busy === s.id} onClick={() => join(s)}
-                className={`mt-2.5 w-full py-2.5 rounded-xl text-[13.5px] font-semibold ${open ? 'btn-primary' : 'bg-tg-surface text-tg-hint'}`}
-              >
-                {busy === s.id ? '…' : open
-                  ? (p === 'jitsi' ? '🎥 Darsga kirish (ilova ichida)' : `🎥 ${prov.label} orqali kirish`)
-                  : now > end ? 'Dars tugagan' : 'Kirish oynasi yopiq'}
-              </button>
+              <div className="mt-2.5 flex gap-2">
+                <button
+                  disabled={!open || busy === s.id || !url} onClick={() => join(s)}
+                  className={`flex-1 h-12 rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-2 ${
+                    open && url ? 'btn-primary' : 'bg-tg-surface text-tg-hint'
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M15 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3.5l5 3.5V7l-5 3.5z" />
+                  </svg>
+                  {busy === s.id ? 'Kirilmoqda…' : !url ? 'Havola qo‘yilmagan'
+                    : open ? (p === 'jitsi' ? 'Darsga kirish' : `${prov.label} ochish`)
+                      : now > end ? 'Dars tugagan' : 'Kirish yopiq'}
+                </button>
+                {url && (
+                  <button onClick={() => copyLink(url)} className="icon-btn" style={{ height: 48, width: 48 }} aria-label="nusxalash">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1.5" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         );
