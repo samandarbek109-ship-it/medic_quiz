@@ -116,6 +116,7 @@ async function members(me: any, body: any) {
       role: p.role ?? 'student',
       online: now - seen < ONLINE_MS,
       lastSeen: seenRaw,
+      lastReadAt: fallbackSeen ?? null,
     });
   };
 
@@ -198,6 +199,65 @@ async function reactions(me: any, body: any) {
   return { reactions: map };
 }
 
+/* ---------------- tahrirlash / o'chirish / kim ko'rgan ---------------- */
+async function editMsg(me: any, body: any) {
+  const id = String(body.messageId ?? '');
+  const text = String(body.body ?? '').trim();
+  if (!id || !text) throw new HttpError(400, 'messageId va body kerak');
+  const { data, error } = await sb.from('messages')
+    .update({ body: text, edited_at: new Date().toISOString() })
+    .eq('id', id).eq('sender_id', me.id)
+    .select('id,body,edited_at').maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(403, 'Faqat o‘z xabaringizni tahrirlash mumkin');
+  return data;
+}
+
+async function delMsg(me: any, body: any) {
+  const id = String(body.messageId ?? '');
+  if (!id) throw new HttpError(400, 'messageId kerak');
+  const { data: m } = await sb.from('messages').select('id,sender_id').eq('id', id).maybeSingle();
+  if (!m) throw new HttpError(404, 'Xabar topilmadi');
+  if (m.sender_id !== me.id && !['admin', 'teacher'].includes(me.role)) {
+    throw new HttpError(403, 'Ruxsat yo‘q');
+  }
+  const { error } = await sb.from('messages').delete().eq('id', id);
+  if (error) throw new HttpError(500, error.message);
+  return { ok: true };
+}
+
+/** xabarni kimlar o'qigan (chat_room_members.last_read_at bo'yicha) */
+async function seenBy(me: any, body: any) {
+  const id = String(body.messageId ?? '');
+  if (!id) throw new HttpError(400, 'messageId kerak');
+  const { data: m } = await sb.from('messages')
+    .select('id,room_id,created_at,sender_id').eq('id', id).maybeSingle();
+  if (!m) throw new HttpError(404, 'Xabar topilmadi');
+  const { data: mem } = await sb.from('chat_room_members')
+    .select('profile_id,last_read_at,profiles(id,first_name,last_name,username,photo_url,role)')
+    .eq('room_id', m.room_id).limit(400);
+  const others = (mem ?? []).filter((x: any) => x.profile_id !== m.sender_id);
+  const readers = others
+    .filter((x: any) => x.last_read_at && new Date(x.last_read_at).getTime() >= new Date(m.created_at).getTime())
+    .map((x: any) => ({
+      id: x.profiles?.id ?? x.profile_id,
+      name: [x.profiles?.first_name, x.profiles?.last_name].filter(Boolean).join(' ') || x.profiles?.username || 'A’zo',
+      photo: publicUrl(x.profiles?.photo_url),
+      at: x.last_read_at,
+    }));
+  return { readers, total: others.length };
+}
+
+/** o'qildi — faqat o'zimning last_read_at'im yangilanadi */
+async function read(me: any, body: any) {
+  const roomId = String(body.roomId ?? '');
+  if (!roomId) throw new HttpError(400, 'roomId kerak');
+  await sb.from('chat_room_members')
+    .update({ last_read_at: new Date().toISOString() })
+    .eq('room_id', roomId).eq('profile_id', me.id);
+  return { ok: true };
+}
+
 /* ---------------- so'rovnomalar ---------------- */
 async function pollCreate(me: any, body: any) {
   if (!['admin', 'teacher'].includes(me.role)) throw new HttpError(403, 'Faqat ustoz yaratadi');
@@ -261,6 +321,10 @@ Deno.serve(async (req) => {
       chat_react: react, react,
       chat_reactions: reactions, reactions,
       chat_seen: seen, seen,
+      chat_edit: editMsg, edit: editMsg,
+      chat_delete: delMsg, delete: delMsg,
+      chat_seen_by: seenBy, seen_by: seenBy,
+      chat_read: read, read,
       poll_create: pollCreate, poll_list: pollList, poll_vote: pollVote,
     };
     const fn = map[body.action as string];

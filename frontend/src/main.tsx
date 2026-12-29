@@ -35,3 +35,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     location.reload();
   });
 }
+
+// past quvvatli qurilmalarda og'ir effektlarni o'chirish (qotishga qarshi)
+try {
+  const cores = navigator.hardwareConcurrency ?? 8;
+  const mem = (navigator as any).deviceMemory ?? 8;
+  if (cores <= 4 || mem <= 4) document.documentElement.dataset.low = '1';
+} catch { /* ignore */ }

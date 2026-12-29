@@ -1384,3 +1384,180 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ============================================================
+   Aura chat: galochkalar, matn/ovoz, xabar amallari, o'qilganlar
+   ============================================================ */
+.tick {
+  margin-left: 5px;
+  font-size: 11px;
+  letter-spacing: -1px;
+  opacity: .75;
+}
+.tick.on { opacity: 1; color: #7ee2b8; }
+.bubble-in .tick.on { color: #24c58b; }
+.edited { font-size: 10.5px; opacity: .7; }
+
+/* ovozli xabar: matn ko'rinishi va "matnga o'girish" */
+.voice-tr {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, .18);
+  border: 1px solid rgba(255, 255, 255, .22);
+}
+.bubble-in .voice-tr {
+  color: var(--tg-accent);
+  background: rgba(var(--aura-brand-rgb), .1);
+  border-color: rgba(var(--aura-brand-rgb), .22);
+}
+.voice-tr:disabled { opacity: .65; }
+.voice-text {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  background: rgba(255, 255, 255, .14);
+  border-left: 2px solid rgba(255, 255, 255, .5);
+}
+.bubble-in .voice-text {
+  background: var(--tg-surface);
+  border-left-color: rgba(var(--aura-brand-rgb), .6);
+}
+
+/* xabar amallari oynasi */
+.msg-sheet {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 45;
+  padding: 8px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-radius: 28px 28px 0 0;
+  background: var(--tg-sec);
+  border-top: 1px solid var(--aura-glass-line);
+  box-shadow: 0 -12px 44px -10px rgba(13, 25, 50, .45);
+  animation: sheetUp .26s cubic-bezier(.22, 1, .36, 1) both;
+}
+.react-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 2px 8px;
+  scrollbar-width: none;
+}
+.react-row::-webkit-scrollbar { display: none; }
+.react-row .react-pick {
+  flex: 0 0 auto;
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  font-size: 20px;
+  background: var(--tg-surface);
+  transition: transform .14s cubic-bezier(.22, 1, .36, 1);
+}
+.react-row .react-pick:active { transform: scale(.88); }
+.msg-sheet-preview {
+  font-size: 12px;
+  color: var(--tg-hint);
+  padding: 0 4px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--aura-glass-line);
+  margin-bottom: 8px;
+}
+.msg-acts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.msg-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--tg-surface);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: transform .14s cubic-bezier(.22, 1, .36, 1), background .14s ease;
+}
+.msg-act:active { transform: scale(.97); background: var(--tg-surface-2); }
+.msg-act.danger { color: #f45c9c; }
+.msg-act-ic { font-size: 15px; }
+
+/* kimlar ko'rgan */
+.seen-title { font-size: 15px; font-weight: 600; padding: 2px 4px 0; }
+.seen-sub { font-size: 12px; color: var(--tg-hint); padding: 2px 4px 8px; }
+.seen-list { max-height: 46vh; overflow-y: auto; }
+.seen-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--aura-glass-line);
+}
+.seen-row:last-child { border-bottom: 0; }
+.seen-avatar {
+  width: 34px; height: 34px; border-radius: 12px;
+  object-fit: cover; flex-shrink: 0;
+  background: var(--tg-surface);
+}
+.seen-avatar.ph {
+  display: grid; place-items: center;
+  font-size: 14px; font-weight: 600; color: #fff;
+  background: var(--aura-grad-2);
+}
+
+/* tahrirlash satri */
+.edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--tg-surface);
+  border-left: 3px solid #3d6ff5;
+}
+.edit-ic { font-size: 14px; }
+.edit-x { font-size: 15px; color: var(--tg-hint); padding: 0 4px; }
+
+/* suhbatlar ro'yxati (Aura uslubi) */
+.chat-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--tg-sec);
+  border: 1px solid var(--aura-glass-line);
+  box-shadow: 0 8px 22px -20px rgba(8, 16, 40, .7);
+  margin-bottom: 8px;
+  transition: transform .14s cubic-bezier(.22, 1, .36, 1);
+}
+.chat-list-row:active { transform: scale(.985); }
+
+/* past quvvat rejimi */
+html[data-low='1'] .card,
+html[data-low='1'] .list,
+html[data-low='1'] .game-row,
+html[data-low='1'] .quick-tile,
+html[data-low='1'] .chat-list-row { box-shadow: none !important; }
+html[data-low='1'] .tg-header { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--tg-bg) !important; }
+html[data-low='1'] .bubble { box-shadow: none !important; }
+
+/* suhbat sarlavhasi — yopishqoq, ozgina shaffof */
+.chat-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 6px 2px 8px;
+  background: var(--aura-header);
+  border-bottom: 1px solid var(--aura-glass-line);
+}
+html[data-low='1'] .chat-head { background: var(--tg-bg); }
