@@ -35,8 +35,6 @@ jobs:
         working-directory: frontend
         env:
           BASE_PATH: /
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL }}
         run: |
           npm ci
           npm run build

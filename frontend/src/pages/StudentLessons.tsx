@@ -1,37 +1,153 @@
-import { useState } from 'react';
-import { lessons } from '../lib/mock';
-import { haptic, popup } from '../lib/telegram';
-export default function StudentLessons(){
-  const [active,setActive]=useState(lessons[2]);
-  const [speed,setSpeed]=useState(1); const [watched,setWatched]=useState(45);
-  const [tab,setTab]=useState<'video'|'notes'|'files'>('video');
-  return <div className="space-y-4">
-    <div className="flex items-center justify-between"><h1 className="text-xl font-bold">📚 Darslar</h1><span className="chip bg-sky-500/20 text-sky-300">Ketma-ket ochilish</span></div>
-    <div className="card p-3">
-      <div className="flex gap-2 mb-3">{(['video','notes','files'] as const).map(t=><button key={t} onClick={()=>{setTab(t);haptic('light')}} className={`px-3 py-1.5 rounded-full text-sm ${tab===t?'bg-sky-500 text-white':'bg-white/10'}`}>{t==='video'?'▶ Video':t==='notes'?'📝 Konspekt':'📎 Fayllar'}</button>)}</div>
-      {tab==='video' && <div>
-        <div className="relative rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-          <div className="text-center"><div className="text-5xl mb-2">▶️</div><p className="text-sm text-white/80">{active.title}</p><p className="text-xs text-white/50">Ko\'rish foizi: {watched}%</p></div>
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20"><div className="h-full bg-sky-400" style={{width:`${watched}%`}}/></div>
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { call, guestCatalog, fmtDate } from '../lib/api';
+import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
+import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+
+export default function StudentLessons() {
+  const guest = !isInTelegram();
+  const nav = useNavigate();
+  const { data, loading, error, reload } = useApi<any>(guest ? null : 'catalog');
+  const [guestCat, setGuestCat] = useState<any>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [watched, setWatched] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (!guest) return;
+    guestCatalog().then(setGuestCat).catch(() => setGuestCat({ lessons: [], total: 0, completed: 0 }));
+  }, [guest]);
+
+  const cat = guest ? guestCat : data;
+  const lesson = cat?.lessons?.find((l: any) => l.id === openId);
+
+  useEffect(() => { setWatched(0); setSpeed(1); }, [openId]);
+
+  async function complete() {
+    if (!lesson) return;
+    setBusy(true);
+    try {
+      await call('lesson_complete', { lessonId: lesson.id, watchedPercent: Math.round(watched || 100), tasksDone: lesson.tasks?.length ?? 1, testsPassed: lesson.tests_passed });
+      notifyHaptic('success');
+      popup('Dars yakunlandi ✅');
+      setOpenId(null);
+      reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  if (guest && !guestCat) return <Spinner />;
+  if (!guest && loading) return <Spinner />;
+  if (!guest && error) return <ErrorBox text={error} onRetry={reload} />;
+
+  if (lesson) {
+    const task = lesson.tasks?.[0];
+    return (
+      <div className="space-y-3">
+        <button onClick={() => { setOpenId(null); haptic(); }} className="text-xs text-sky-400">← Darslar ro'yxati</button>
+        <div className="card p-4">
+          <p className="text-[11px] text-slate-400">{lesson.module_title}</p>
+          <h2 className="font-bold text-lg">{lesson.title}</h2>
+          <p className="text-sm text-slate-400 mt-1">{lesson.description || 'Tavsif kiritilmagan'}</p>
+          <div className="flex gap-2 text-[11px] mt-2 text-slate-400">
+            <span>⏱ {lesson.duration_min} daq</span>
+            <span>📅 {fmtDate(lesson.deadline_at)}</span>
+            {lesson.stars > 0 && <span className="text-amber-400">{'★'.repeat(lesson.stars)}{'☆'.repeat(3 - lesson.stars)}</span>}
+          </div>
         </div>
-        <div className="flex items-center gap-2 mt-3">
-          <button onClick={()=>{setWatched(w=>Math.min(100,w+5));haptic('light')}} className="btn-primary px-4 py-2 text-sm">▶ Davom etish</button>
-          {[1,1.25,1.5,2].map(s=><button key={s} onClick={()=>setSpeed(s)} className={`px-2 py-1 rounded text-xs ${speed===s?'bg-sky-500':'bg-white/10'}`}>{s}x</button>)}
-          <span className="text-xs text-slate-400 ml-auto">Tezlik: {speed}x</span>
+
+        {lesson.video_url ? (
+          <div className="card overflow-hidden">
+            <video
+              ref={videoRef} src={lesson.video_url} controls className="w-full aspect-video bg-black"
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                if (v.duration) setWatched(Math.min(100, Math.round((v.currentTime / v.duration) * 100)));
+              }}
+            />
+            <div className="flex items-center gap-2 p-3 text-xs">
+              <span className="text-slate-400">Ko'rilgan: <b className="text-sky-400">{watched}%</b></span>
+              <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full bg-sky-500" style={{ width: `${watched}%` }} />
+              </div>
+              {[1, 1.25, 1.5, 2].map((s) => (
+                <button key={s} onClick={() => { if (videoRef.current) videoRef.current.playbackRate = s; setSpeed(s); haptic(); }}
+                  className={`px-2 py-0.5 rounded ${speed === s ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>{s}x</button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="card p-6 text-center text-sm text-slate-400">🎬 Video hali yuklanmagan (o'qituvchi joylaydi)</div>
+        )}
+
+        {lesson.pdf_url && (
+          <a href={lesson.pdf_url} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
+            <span>📄 Dars materiali (PDF)</span><span className="text-sky-400">Yuklab olish ↓</span>
+          </a>
+        )}
+
+        {task && (
+          <div className="card p-4 space-y-2">
+            <p className="text-xs text-slate-400">Vazifa</p>
+            <p className="font-semibold text-sm">{task.title}</p>
+            <p className="text-[11px] text-slate-400">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
+            {task.kind === 'test' && !guest && (
+              <button onClick={() => nav(`/tests?lesson=${lesson.id}`)} className="btn-primary w-full py-2 text-sm">📝 Testni boshlash</button>
+            )}
+            {task.kind === 'recitation' && !guest && (
+              <button onClick={() => nav('/recitation')} className="btn-primary w-full py-2 text-sm">🎬 Video yodlash topshirish</button>
+            )}
+          </div>
+        )}
+
+        {!guest && (
+          <button disabled={busy} onClick={complete} className="btn-primary w-full py-3 disabled:opacity-50">
+            {busy ? 'Saqlanmoqda…' : 'Darsni yakunladim ✓'}
+          </button>
+        )}
+        {guest && <div className="card p-3 text-xs text-slate-400">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
+      </div>
+    );
+  }
+
+  const lessons = cat?.lessons ?? [];
+  const total = cat?.total ?? 0;
+  const done = cat?.completed ?? 0;
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4">
+        <div className="flex justify-between text-sm mb-2">
+          <span className="font-semibold">Kurs progressi</span>
+          <span className="text-sky-400">{done}/{total}</span>
         </div>
-      </div>}
-      {tab==='notes' && <div className="text-sm space-y-2 text-slate-300"><p><b className="text-white">Konspekt:</b> Yurak 4 kamerali, 2 bo\'lmacha + 2 qorincha. Sistolik bosim 120/80 mmHg norma.</p><p>• Mitral va trikuspidal klapanlar • Aorta va o\'pka arteriyasi</p></div>}
-      {tab==='files' && <div className="space-y-2">{['Dars-3-slides.pdf (2.4 MB)','Yurak-sxema.png (1.1 MB)'].map(f=><div key={f} className="flex justify-between bg-white/5 rounded-lg px-3 py-2 text-sm"><span>📄 {f}</span><button onClick={()=>popup('Yuklab olish boshlandi')} className="text-sky-400">⬇ Yuklash</button></div>)}</div>}
+        <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+          <div className="h-full bg-sky-500 transition-all" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+        </div>
+        <p className="text-[11px] text-slate-400 mt-2">Darslar ketma-ket ochiladi: oldingi dars yakunlangach keyingisi ochiladi.</p>
+      </div>
+
+      {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
+
+      {lessons.map((l: any) => (
+        <button
+          key={l.id} disabled={!l.unlocked} onClick={() => { setOpenId(l.id); haptic(); }}
+          className={`card w-full text-left p-4 flex gap-3 ${l.unlocked ? '' : 'opacity-50'}`}
+        >
+          <div className="text-2xl">{!l.unlocked ? '🔒' : l.completed ? '✅' : '▶️'}</div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[11px] text-slate-400">{l.module_title}</p>
+            <p className="font-semibold text-sm truncate">{l.title}</p>
+            <div className="flex gap-3 text-[11px] text-slate-400 mt-1">
+              <span>⏱ {l.duration_min} daq</span>
+              <span className={l.overdue ? 'text-rose-400' : ''}>📅 {fmtDate(l.deadline_at)}</span>
+              {l.stars > 0 && <span className="text-amber-400">{'★'.repeat(l.stars)}</span>}
+            </div>
+          </div>
+        </button>
+      ))}
     </div>
-    <div className="space-y-2">
-      {lessons.map(l=> <button key={l.id} onClick={()=>{ if(l.status==='locked'){ popup('🔒 Bu dars yopiq. Avval oldingi darsning barcha topshiriqlarini yakunlang.'); haptic('error'); return;} setActive(l); haptic('light'); }} className={`w-full text-left card p-3 flex items-center gap-3 ${active.id===l.id?'ring-2 ring-sky-500':''} ${l.status==='locked'?'opacity-50':''}`}>
-        <div className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style={{background: l.status==='done'?'#16a34a':l.status==='current'?'#0ea5e9':'#334155'}}>{l.status==='locked'?'🔒':l.status==='done'?'✓':'▶'}</div>
-        <div className="flex-1 min-w-0"><p className="text-xs text-slate-400">{l.module}</p><p className="font-semibold text-sm truncate">{l.title}</p>
-        <div className="flex items-center gap-2 mt-1 text-xs"><span>{'⭐'.repeat(l.stars)}{'☆'.repeat(l.maxStars-l.stars)}</span><span className="text-slate-400">{l.duration} • Deadline: {l.deadline}</span>{l.status==='late'&&<span className="text-amber-400">Kechikkan</span>}</div>
-        {l.progress>0&&<div className="h-1.5 bg-white/10 rounded mt-2"><div className="h-full bg-sky-400 rounded" style={{width:`${l.progress}%`}}/></div>}</div>
-        <div className="text-right text-xs">{l.score>0&&<div className="font-bold text-emerald-400">{l.score} ball</div>}<div className="text-slate-400">{l.progress}%</div></div>
-      </button>)}
-    </div>
-    <p className="text-xs text-slate-500 text-center">Yulduzlar: maksimal = yuqori ball + o\'z vaqtida topshirish. Kechikish yulduzlarni kamaytiradi.</p>
-  </div>
+  );
 }

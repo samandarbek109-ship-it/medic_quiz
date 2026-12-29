@@ -1,20 +1,66 @@
-import axios from 'axios';
+// Supabase klienti + tg-api chaqiruvi. Hech qanday mock/demo ma'lumot yo'q.
+import { createClient } from '@supabase/supabase-js';
 import { getInitData } from './telegram';
-const API = import.meta.env.VITE_API_URL || '/api';
-export const api = axios.create({ baseURL: API, timeout: 15000 });
-api.interceptors.request.use(c=>{ c.headers['Authorization'] = `Bearer ${localStorage.getItem('access_token')||''}`; c.headers['X-Telegram-Init-Data'] = getInitData(); return c; });
-const DEMO_USER = { telegram_id: 123456789, username:'jasur_k', first_name:'Jasur', last_name:'Karimov', photo_url:'https://i.pravatar.cc/100?img=12', role:'student' };
 
-// Backend manzili berilmagan bo'lsa (statik demo deploy) — so'rovsiz demo rejim
-const HAS_BACKEND = !!import.meta.env.VITE_API_URL;
+const URL = (import.meta.env.VITE_SUPABASE_URL ?? '') as string;
+const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '') as string;
 
-export async function loginWithTelegram(){
+export const hasBackend = !!URL && !!KEY;
+export const supabase = hasBackend
+  ? createClient(URL, KEY, { auth: { persistSession: false } })
+  : (null as any);
+
+const FN_URL = `${URL}/functions/v1/tg-api`;
+
+/** tg-api edge function chaqiruvi (initData bilan autentifikatsiya) */
+export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const initData = getInitData();
-  if (!HAS_BACKEND) return DEMO_USER;
-  try{ const r = await api.post('/auth/telegram', { initData }); localStorage.setItem('access_token', r.data.access_token); localStorage.setItem('refresh_token', r.data.refresh_token); return r.data.user; }
-  catch{ // demo mode
-    return DEMO_USER;
-  }
+  if (!initData) throw new Error('Ilovani Telegram ichida oching');
+  if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
+  const res = await fetch(FN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${KEY}` },
+    body: JSON.stringify({ action, initData, ...payload }),
+  });
+  const body = await res.json().catch(() => ({ ok: false, error: `Server xatosi (${res.status})` }));
+  if (!body?.ok) throw new Error(body?.error ?? `Server xatosi (${res.status})`);
+  return body.data as T;
 }
-export const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:4000';
-export const hasBackend = HAS_BACKEND;
+
+/** Mehmon rejimi: ochiq katalog (RLS public read) — real bazadan o'qish */
+export async function guestCatalog() {
+  const { data: courses } = await supabase.from('courses').select('id,title,description,price_uzs').eq('is_active', true);
+  const courseIds = (courses ?? []).map((c: any) => c.id);
+  const { data: mods } = await supabase.from('modules').select('id,title,order_index,course_id').in('course_id', courseIds).order('order_index');
+  const modIds = (mods ?? []).map((m: any) => m.id);
+  const { data: lessons } = await supabase
+    .from('lessons')
+    .select('id,module_id,title,description,duration_min,deadline_at,order_index,tasks(id,kind,title,deadline_at)')
+    .in('module_id', modIds.length ? modIds : ['00000000-0000-0000-0000-000000000000'])
+    .order('order_index');
+  const modTitle = new Map((mods ?? []).map((m: any) => [m.id, m.title]));
+  return {
+    courses: courses ?? [],
+    lessons: (lessons ?? []).map((l: any, i: number) => ({
+      ...l, module_title: modTitle.get(l.module_id) ?? '', unlocked: true, completed: false,
+      stars: 0, progress: null, tests_passed: false, overdue: false, guestIndex: i,
+    })),
+    total: (lessons ?? []).length,
+    completed: 0,
+  };
+}
+
+export function fileToBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+export const fmtSum = (n: number) => new Intl.NumberFormat('uz-UZ').format(n || 0) + " so'm";
+export const fmtDate = (d?: string | null) =>
+  d ? new Date(d).toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+export const fmtDateTime = (d?: string | null) =>
+  d ? new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';

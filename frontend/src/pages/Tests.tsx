@@ -1,34 +1,199 @@
-import { useEffect, useRef, useState } from 'react';
-import { testQuestions, proctoringLogs } from '../lib/mock';
-import { haptic, popup } from '../lib/telegram';
-export default function Tests(){
-  const [stage,setStage]=useState<'intro'|'camera'|'test'|'done'>('intro');
-  const [qs,setQs]=useState(()=>[...testQuestions].sort(()=>Math.random()-.5).map(q=>({...q,opts:[...q.opts].sort(()=>Math.random()-.5)})));
-  const [idx,setIdx]=useState(0); const [answers,setAnswers]=useState<number[]>([]); const [time,setTime]=useState(300);
-  const [warnings,setWarnings]=useState(0); const [logs,setLogs]=useState<any[]>([]); const [plays,setPlays]=useState(0);
-  const videoRef=useRef<HTMLVideoElement>(null); const streamRef=useRef<MediaStream|null>(null);
-  useEffect(()=>{ if(stage!=='test') return; const t=setInterval(()=>setTime(s=>{ if(s<=1){ setStage('done'); return 0;} return s-1;}),1000); return ()=>clearInterval(t); },[stage]);
-  useEffect(()=>{ const onVis=()=>{ if(document.hidden && stage==='test'){ addLog('visibilitychange','warning','Oynadan chiqish'); } }; const onBlur=()=>{ if(stage==='test') addLog('blur','warning','Fokus yo\'qotish'); };
-    const onCopy=(e:any)=>{ if(stage==='test'){ e.preventDefault(); addLog('copy_blocked','info','Nusxalash bloklandi'); } };
-    const onPaste=(e:any)=>{ if(stage==='test'){ e.preventDefault(); addLog('paste_blocked','critical','Joylash bloklandi'); } };
-    const onCtx=(e:any)=>{ if(stage==='test') e.preventDefault(); };
-    document.addEventListener('visibilitychange',onVis); window.addEventListener('blur',onBlur); document.addEventListener('copy',onCopy); document.addEventListener('paste',onPaste); document.addEventListener('contextmenu',onCtx);
-    return ()=>{ document.removeEventListener('visibilitychange',onVis); window.removeEventListener('blur',onBlur); document.removeEventListener('copy',onCopy); document.removeEventListener('paste',onPaste); document.removeEventListener('contextmenu',onCtx); };
-  },[stage,warnings]);
-  function addLog(event:string,severity:string,detail:string){ const l={time:new Date().toLocaleTimeString(),event,severity,detail}; setLogs(p=>[...p,l]); setWarnings(w=>{ const n=w+1; if(n>=3){ popup('⚠ 3 ta ogohlantirishdan oshdi — urinish avtomatik yakunlandi va o\'qituvchiga flag yuborildi.'); setStage('done'); } return n; }); haptic('warning'); }
-  async function checkCamera(){ try{ const s=await navigator.mediaDevices.getUserMedia({video:true}); streamRef.current=s; if(videoRef.current) videoRef.current.srcObject=s; setStage('test'); haptic('success'); }catch{ popup('Kamera ruxsati berilmadi. Testni boshlash uchun kamera shart.'); } }
-  useEffect(()=>()=>{ streamRef.current?.getTracks().forEach(t=>t.stop()); },[]);
-  const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-  const score=answers.filter((a,i)=>a===qs[i]?.answer).length;
-  if(stage==='intro') return <div className="space-y-4"><h1 className="text-xl font-bold">📝 Test — Bir martalik</h1><div className="card p-4 text-sm space-y-2 text-slate-300"><p>• Qat'iy taymer: 5:00</p><p>• Savollar va variantlar tasodifiy aralashtiriladi</p><p>• Qayta topshirish imkonsiz (faqat admin/o\'qituvchi reset)</p><p>• Anti-cheat: copy/paste/contextmenu blok, oyna almashtirish hisoblanadi</p><p>• 3 ogohlantirish = avtomatik yakunlash</p></div><button onClick={()=>setStage('camera')} className="btn-primary w-full py-3">📷 Kamera tekshiruviga o\'tish</button></div>;
-  if(stage==='camera') return <div className="space-y-4"><h1 className="text-xl font-bold">📷 Kamera tekshiruvi</h1><video ref={videoRef} autoPlay playsInline muted className="w-full rounded-xl bg-black aspect-video"/><p className="text-xs text-slate-400 text-center">Yuz mavjudligi tekshiriladi (MediaPipe / davriy kadr)</p><button onClick={checkCamera} className="btn-primary w-full py-3">✓ Ruxsat berish va testni boshlash</button></div>;
-  if(stage==='done') return <div className="space-y-4"><h1 className="text-xl font-bold">✅ Yakunlandi</h1><div className="card p-6 text-center"><div className="text-5xl font-bold">{score}/{qs.length}</div><p className="text-slate-400 mt-1">Ball: {Math.round(score/qs.length*100)}% • Yulduz: {'⭐'.repeat(Math.max(1,Math.round(score/qs.length*3)))}</p><p className="text-xs text-slate-500 mt-2">Ogohlantirishlar: {warnings} • Proktoring log: {logs.length} ta</p></div><div className="card p-3"><p className="font-bold text-sm mb-2">Proktoring log</p>{logs.map((l,i)=><div key={i} className="text-xs py-1 flex justify-between"><span>{l.time} — {l.event}</span><span className={l.severity==='critical'?'text-red-400':l.severity==='warning'?'text-amber-400':'text-slate-400'}>{l.severity}</span></div>)}{logs.length===0&&<p className="text-xs text-slate-500">Qoidabuzarlik kuzatilmadi ✓</p>}</div><button onClick={()=>popup('Qayta topshirish faqat admin/o\'qituvchi ruxsati bilan')} className="w-full py-3 bg-white/10 rounded-xl">Qayta topshirish (reset so\'rash)</button></div>;
-  const q=qs[idx];
-  return <div className="space-y-4">
-    <div className="flex justify-between items-center"><span className="chip bg-sky-500/20 text-sky-300">Savol {idx+1}/{qs.length}</span><span className={`chip ${time<60?'bg-red-500/20 text-red-300':'bg-white/10'}`}>⏱ {fmt(time)}</span><span className="chip bg-amber-500/20 text-amber-300">⚠ {warnings}/3</span></div>
-    <div className="h-2 bg-white/10 rounded-full"><div className="h-full bg-sky-400 rounded-full" style={{width:`${(idx+1)/qs.length*100}%`}}/></div>
-    <div className="card p-4"><p className="font-semibold">{q.q}</p><div className="space-y-2 mt-3">{q.opts.map((o,i)=><button key={i} onClick={()=>{setAnswers(p=>{const n=[...p];n[idx]=i;return n;});haptic('light');}} className={`w-full text-left px-3 py-3 rounded-xl text-sm ${answers[idx]===i?'bg-sky-500 text-white':'bg-white/5'}`}>{String.fromCharCode(65+i)}. {o}</button>)}</div></div>
-    <div className="card p-3 flex items-center gap-2"><span className="text-sm">🎧 Listening (max 2x)</span><button onClick={()=>{ if(plays>=2){popup('Eshitish limiti tugadi (max 2)');return;} setPlays(p=>p+1); haptic('light'); }} className="btn-primary px-3 py-1.5 text-xs">▶ Tinglash ({plays}/2)</button><span className="text-xs text-slate-500">Seek cheklangan</span></div>
-    <div className="flex gap-2"><button disabled={idx===0} onClick={()=>setIdx(i=>i-1)} className="flex-1 py-3 bg-white/10 rounded-xl disabled:opacity-40">← Oldingi</button>{idx<qs.length-1?<button onClick={()=>setIdx(i=>i+1)} className="flex-1 py-3 btn-primary">Keyingi →</button>:<button onClick={()=>{setStage('done');haptic('success');}} className="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-bold">Topshirish ✓</button>}</div>
-  </div>
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { call, supabase } from '../lib/api';
+import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
+import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+
+function shuffle<T>(a: T[]): T[] {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
+  return r;
+}
+
+export default function Tests() {
+  const guest = !isInTelegram();
+  const [params] = useSearchParams();
+  const lessonFilter = params.get('lesson');
+  const catalog = useApi<any>(guest ? null : 'catalog');
+  const [tests, setTests] = useState<any[]>([]);
+  const [loadingTests, setLoadingTests] = useState(!guest);
+
+  const [test, setTest] = useState<any>(null);
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [questions, setQuestions] = useState<any[]>([]);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [left, setLeft] = useState(0);
+  const [warnings, setWarnings] = useState(0);
+  const [result, setResult] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [cameraOk, setCameraOk] = useState<boolean | null>(null);
+  const [plays, setPlays] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const finishedRef = useRef(false);
+
+  useEffect(() => {
+    if (guest || !supabase) return;
+    setLoadingTests(true);
+    supabase.from('tests').select('id,title,kind,duration_sec,max_plays,lesson_id').eq('is_active', true)
+      .then(({ data }: any) => setTests(data ?? []))
+      .finally(() => setLoadingTests(false));
+  }, [guest]);
+
+  // taymer
+  useEffect(() => {
+    if (!attemptId || left <= 0) return;
+    const t = setInterval(() => setLeft((v) => v - 1), 1000);
+    return () => clearInterval(t);
+  }, [attemptId]);
+  useEffect(() => { if (attemptId && left === 0) submit(true); }, [left]);
+
+  // anti-cheat: copy/paste/contextmenu + tab switch
+  useEffect(() => {
+    if (!attemptId) return;
+    const block = (e: Event) => { e.preventDefault(); return false; };
+    const onHide = () => { if (document.hidden) logWarning('visibility_hidden'); };
+    const onBlur = () => logWarning('window_blur');
+    document.addEventListener('copy', block); document.addEventListener('cut', block);
+    document.addEventListener('paste', block); document.addEventListener('contextmenu', block);
+    document.addEventListener('visibilitychange', onHide); window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('copy', block); document.removeEventListener('cut', block);
+      document.removeEventListener('paste', block); document.removeEventListener('contextmenu', block);
+      document.removeEventListener('visibilitychange', onHide); window.removeEventListener('blur', onBlur);
+    };
+  }, [attemptId]);
+
+  async function logWarning(event: string) {
+    if (!attemptId || finishedRef.current) return;
+    try {
+      const r = await call('proctoring_log', { attemptId, event, detail: { at: new Date().toISOString() } });
+      setWarnings(r.warnings);
+      notifyHaptic('warning');
+      if (r.autoFinish) { popup('3 ogohlantirish! Test avtomatik yakunlandi.'); submit(true); }
+      else popup(`⚠️ Diqqat! Ogohlantirish ${r.warnings}/3`);
+    } catch {}
+  }
+
+  async function start(t: any) {
+    setBusy(true);
+    try {
+      if (!cameraOk) {
+        await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        setCameraOk(true);
+      }
+      const a = await call('test_start', { testId: t.id });
+      const g = await call('test_get', { testId: t.id });
+      if (g.blocked) { popup(`Bu testni allaqachon topshirgansiz (${g.last_score?.score}/${g.last_score?.max}). Qayta topshirish uchun o'qituvchi ruxsati kerak.`); return; }
+      setTest({ ...t, ...g.test });
+      setAttemptId(a.id);
+      setQuestions(shuffle(g.questions ?? []).map((q: any) => ({ ...q, opts: shuffle((q.options ?? []).map((o: string, i: number) => ({ o, i }))) })));
+      setAnswers({}); setResult(null); setWarnings(0); setPlays(0); finishedRef.current = false;
+      setLeft(g.test?.duration_sec ?? t.duration_sec ?? 600);
+      haptic();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message ?? 'Kamera ruxsati kerak'); }
+    finally { setBusy(false); }
+  }
+
+  async function submit(auto = false) {
+    if (!attemptId || finishedRef.current) return;
+    finishedRef.current = true;
+    setBusy(true);
+    try {
+      const r = await call('test_submit', { attemptId, answers, autoFinished: auto });
+      setResult({ ...r, auto });
+      notifyHaptic(r.score / Math.max(1, r.max_score) >= 0.6 ? 'success' : 'error');
+      catalog.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); setAttemptId(null); setTest(null); setQuestions([]); }
+  }
+
+  const unlockedLessons = useMemo(
+    () => new Set((catalog.data?.lessons ?? []).filter((l: any) => l.unlocked).map((l: any) => l.id)),
+    [catalog.data],
+  );
+  const available = tests.filter((t) => !lessonFilter ? true : t.lesson_id === lessonFilter);
+
+  if (guest) return <Empty text="Testlar Telegram orqali ochiladi" />;
+
+  if (attemptId && test) {
+    return (
+      <div className="space-y-3">
+        <div className="card p-3 flex justify-between items-center sticky top-14 z-10">
+          <div>
+            <p className="text-sm font-semibold">{test.title}</p>
+            <p className="text-[11px] text-slate-400">{Object.keys(answers).length}/{questions.length} javob berildi</p>
+          </div>
+          <div className={`chip ${left < 60 ? 'bg-rose-500/20 text-rose-300' : 'bg-white/10'}`}>
+            ⏱ {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}
+          </div>
+        </div>
+        {warnings > 0 && <div className="text-[11px] text-amber-300">⚠️ Ogohlantirishlar: {warnings}/3</div>}
+
+        {test.kind === 'listening' && (
+          <div className="card p-3">
+            <audio ref={audioRef} src={questions[0]?.audio_url ?? ''} controls
+              onPlay={() => setPlays((p) => p + 1)}
+              onSeeking={(e) => { const a = e.currentTarget; if (a.currentTime > (test.seek_limit_sec ?? 10)) a.currentTime = 0; }}
+              onEnded={() => {}} className="w-full" />
+            <p className="text-[11px] text-slate-400 mt-2">Tinglash: {plays}/{test.max_plays} urinish · orqaga surish cheklangan</p>
+          </div>
+        )}
+
+        {questions.map((q, qi) => (
+          <div key={q.id} className="card p-4">
+            <p className="text-sm font-medium mb-2">{qi + 1}. {q.body}</p>
+            <div className="space-y-1.5">
+              {q.opts.map(({ o, i }: any) => (
+                <button key={i} onClick={() => { setAnswers((a) => ({ ...a, [q.id]: i })); haptic(); }}
+                  className={`w-full text-left text-sm px-3 py-2 rounded-xl ${answers[q.id] === i ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+                  {o}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        <button disabled={busy} onClick={() => submit(false)} className="btn-primary w-full py-3 disabled:opacity-50">
+          {busy ? 'Yuborilmoqda…' : 'Testni yakunlash'}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {result && (
+        <div className="card p-4 text-center">
+          <p className="text-sm text-slate-400">{result.auto ? 'Avtomatik yakunlandi' : 'Natija'}</p>
+          <p className="text-3xl font-bold my-1">{result.score}/{result.max_score}</p>
+          <p className="text-amber-400">{'★'.repeat(result.stars)}{'☆'.repeat(3 - result.stars)}</p>
+          {!result.onTime && <p className="text-[11px] text-rose-400 mt-1">Kech topshirildi — jarima yozildi</p>}
+        </div>
+      )}
+
+      {loadingTests && <Spinner />}
+      {!loadingTests && available.length === 0 && <Empty text="Faol testlar yo'q" />}
+
+      {available.map((t) => {
+        const locked = t.lesson_id && !unlockedLessons.has(t.lesson_id);
+        return (
+          <div key={t.id} className="card p-4 flex justify-between items-center">
+            <div>
+              <p className="text-sm font-semibold">{t.title}</p>
+              <p className="text-[11px] text-slate-400">
+                {t.kind === 'listening' ? '🎧 Tinglash' : '📝 Test'} · ⏱ {Math.round((t.duration_sec ?? 600) / 60)} daq · 1 urinish
+              </p>
+            </div>
+            <button disabled={locked || busy} onClick={() => start(t)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold ${locked ? 'bg-white/5 text-slate-500' : 'btn-primary'}`}>
+              {locked ? '🔒' : 'Boshlash'}
+            </button>
+          </div>
+        );
+      })}
+      <video ref={videoRef} className="hidden" muted playsInline />
+      <p className="text-[11px] text-slate-500 text-center">Test davomida kamera tekshiriladi; copy/paste va oyna almashtirish qayd etiladi.</p>
+    </div>
+  );
 }

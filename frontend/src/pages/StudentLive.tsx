@@ -1,23 +1,99 @@
 import { useEffect, useState } from 'react';
-import { liveSessions } from '../lib/mock';
-import { haptic, popup } from '../lib/telegram';
-export default function StudentLive(){
-  const [joined,setJoined]=useState<string|null>(null); const [elapsed,setElapsed]=useState(0);
-  useEffect(()=>{ if(!joined) return; const t=setInterval(()=>setElapsed(e=>e+1),1000); return ()=>clearInterval(t); },[joined]);
-  const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-  return <div className="space-y-4">
-    <h1 className="text-xl font-bold">🎥 Jonli dars</h1>
-    {joined ? <div className="card p-4 text-center space-y-3">
-      <div className="text-5xl">📹</div><p className="font-semibold">Jonli darsda siz</p>
-      <p className="text-sm text-slate-400">Davomat: <span className="text-emerald-400 font-bold">Keldi</span> • Vaqt: {fmt(elapsed)}</p>
-      <div className="bg-black rounded-xl aspect-video flex items-center justify-center text-slate-400 text-sm">Zoom SDK (Web) — video oqimi shu yerda</div>
-      <button onClick={()=>{setJoined(null);haptic('medium');popup(`Darsdan chiqdingiz. Jami vaqt: ${fmt(elapsed)}`);}} className="w-full py-3 rounded-xl bg-red-500 text-white font-semibold">Darsdan chiqish</button>
-    </div> : liveSessions.map(s=> <div key={s.id} className="card p-4">
-      <div className="flex justify-between"><div><p className="font-semibold text-sm">{s.title}</p><p className="text-xs text-slate-400">{s.teacher} • {s.date}</p></div>
-      {s.status==='upcoming'?<span className="chip bg-emerald-500/20 text-emerald-300 h-fit">Kutilmoqda</span>:<span className="chip bg-white/10 h-fit">Yakunlangan</span>}</div>
-      {s.status==='upcoming' ? <button onClick={()=>{setJoined(new Date().toLocaleTimeString());haptic('success');}} className="btn-primary w-full mt-3 py-3">📹 Darsga qo\'shilish (Zoom)</button>
-      : <div className="mt-3 text-xs space-y-1 text-slate-300"><p>Kirgan: {s.joined} • Davomiylik: {s.duration} daq</p><p>Davomat: {s.attendance==='present'?<span className="text-emerald-400 font-bold">✓ Keldi</span>:<span className="text-amber-400 font-bold">⚠ Kechikdi (-30 ball)</span>}</p></div>}
-    </div>)}
-    <div className="card p-3 text-xs text-slate-400 space-y-1"><p className="font-bold text-white text-sm">Davomat qoidalari</p><p>• 0–10 daq: <b className="text-emerald-400">Keldi</b></p><p>• 10–20 daq: <b className="text-amber-400">Kechikdi</b> (jarima)</p><p>• Kirmasa / &lt;50% qatnashsa: <b className="text-red-400">Kelmadi</b> (kattaroq jarima)</p></div>
-  </div>
+import { call, fmtDateTime } from '../lib/api';
+import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
+import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  present: { label: 'Keldi ✅', cls: 'bg-emerald-500/20 text-emerald-300' },
+  late: { label: 'Kechikdi ⚠️', cls: 'bg-amber-500/20 text-amber-300' },
+  absent: { label: 'Kelmadi ❌', cls: 'bg-rose-500/20 text-rose-300' },
+};
+
+export default function StudentLive() {
+  const guest = !isInTelegram();
+  const { data, loading, error, reload } = useApi<any[]>(guest ? null : 'live_list');
+  const [active, setActive] = useState<{ id: string; startedAt: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function join(s: any) {
+    setBusy(true);
+    try {
+      await call('live_join', { sessionId: s.id });
+      setActive({ id: s.id, startedAt: Date.now() });
+      notifyHaptic('success');
+      popup('Darsga qo\'shildingiz. Zoom havolasi ochilmoqda…');
+      if (s.zoom_meeting_id) window.open(`https://zoom.us/j/${s.zoom_meeting_id}`, '_blank');
+      reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function leave(s: any) {
+    setBusy(true);
+    try {
+      const r = await call('live_leave', { sessionId: s.id });
+      notifyHaptic(r.penalty ? 'warning' : 'success');
+      popup(`Chiqdingiz. Davomat: ${r.status} · ${r.durationMinutes} daq${r.penalty ? ` · jarima ${r.penalty} ball` : ''}`);
+      setActive(null);
+      reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  if (guest) return <Empty text="Jonli darslar Telegram orqali ochiladi" />;
+  if (loading) return <Spinner />;
+  if (error) return <ErrorBox text={error} onRetry={reload} />;
+  const sessions = data ?? [];
+  if (!sessions.length) return <Empty text="Jonli darslar rejalashtirilmagan" />;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-[11px] text-slate-400">
+        Davomat: 0–10 daq kirdi = <b className="text-emerald-300">keldi</b>, 10–20 daq = <b className="text-amber-300">kechikdi</b> (jarima),
+        20 daqdan keyin kirish yopiladi; 30 daqdan kam qatnashish = <b className="text-rose-300">kelmadi</b>.
+      </p>
+      {sessions.map((s) => {
+        const start = new Date(s.starts_at).getTime();
+        const minutesLate = Math.floor((now - start) / 60000);
+        const open = minutesLate >= -15 && minutesLate <= s.late_window;
+        const isActive = active?.id === s.id;
+        const inRoom = isActive && active ? Math.floor((now - active.startedAt) / 60000) : 0;
+        return (
+          <div key={s.id} className="card p-4 space-y-2">
+            <div className="flex justify-between">
+              <p className="font-semibold text-sm">{s.title}</p>
+              <span className="text-[11px] text-slate-400">{fmtDateTime(s.starts_at)}</span>
+            </div>
+            <div className="flex gap-3 text-[11px] text-slate-400">
+              <span>⏱ {s.duration_min} daq</span>
+              {s.my_attendance?.status && (
+                <span className={`chip ${STATUS[s.my_attendance.status]?.cls}`}>{STATUS[s.my_attendance.status]?.label}</span>
+              )}
+            </div>
+            {isActive ? (
+              <div className="space-y-2">
+                <div className="text-emerald-300 text-xs">🔴 Darsda: {inRoom} daqiqa</div>
+                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl bg-rose-500/20 text-rose-300 text-sm">Darsdan chiqish</button>
+              </div>
+            ) : s.my_attendance?.status && s.my_attendance.status !== 'absent' ? (
+              <div className="text-xs text-slate-400">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</div>
+            ) : (
+              <button
+                disabled={!open || busy} onClick={() => join(s)}
+                className={`w-full py-2 rounded-xl text-sm font-semibold ${open ? 'btn-primary' : 'bg-white/5 text-slate-500'}`}
+              >
+                {open ? (minutesLate > s.present_window ? 'Kechikib qo\'shilish' : 'Darsga qo\'shilish') : 'Kirish oynasi yopiq'}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
