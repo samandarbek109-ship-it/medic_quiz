@@ -35,6 +35,8 @@ const FN_STUDY = `${URL}/functions/v1/tg-study`;
 const FN_YOUTUBE = `${URL}/functions/v1/tg-youtube`;
 const FN_FEED = `${URL}/functions/v1/tg-youtube-feed`;
 const FN_PAY = `${URL}/functions/v1/tg-pay`;
+const FN_REC = `${URL}/functions/v1/tg-rec`;
+const FN_LIVE = `${URL}/functions/v1/tg-live`;
 
 // qaysi action qaysi edge function'da
 // tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
@@ -48,6 +50,10 @@ const READ_FALLBACK = new Set(['chat_rooms', 'chat_messages']);
 const STUDY_ACTIONS = new Set(['asset_upload', 'tests_list', 'test_save', 'test_delete', 'rating', 'test_html', 'html_test_submit']);
 // to'lov cheki: rasm Telegramga yuboriladi (alohida kichik funksiya)
 const PAY_ACTIONS = new Set(['payment_receipt']);
+// jonli dars yozuvi bo'laklari (cheklovsiz yozuv)
+const REC_ACTIONS = new Set(['rec_chunk', 'rec_finish']);
+// jonli darslarni rejalashtirish (provayder: jitsi/meet/zoom/youtube)
+const LIVE_ACTIONS = new Set(['live_save', 'live_toggle']);
 // ustozning YouTube kanali darslari
 const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 
@@ -92,7 +98,9 @@ export async function call<T = any>(
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = PAY_ACTIONS.has(action) ? FN_PAY
+  const url = LIVE_ACTIONS.has(action) ? FN_LIVE
+    : REC_ACTIONS.has(action) ? FN_REC
+    : PAY_ACTIONS.has(action) ? FN_PAY
     : YT_ACTIONS.has(action) ? FN_YOUTUBE
     : STUDY_ACTIONS.has(action) ? FN_STUDY
     : MANAGE_ACTIONS.has(action) ? FN_MANAGE

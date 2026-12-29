@@ -19,6 +19,21 @@ const api = (method: string, payload: unknown) =>
     body: JSON.stringify(payload),
   }).then((r) => r.json().catch(() => null)).catch(() => null);
 
+/** tg-ai funksiyasini chaqirish */
+async function ai(action: 'chat' | 'summary', payload: Record<string, unknown>): Promise<string | null> {
+  try {
+    const url = `${Deno.env.get('SUPABASE_URL')}/functions/v1/tg-ai`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
+      body: JSON.stringify({ action, ...payload }),
+    });
+    const j: any = await r.json().catch(() => null);
+    if (!j?.ok) return null;
+    return action === 'chat' ? String(j.data?.answer ?? '') : String(j.data?.summary ?? '');
+  } catch { return null; }
+}
+
 const kb = () => ({
   inline_keyboard: [[{ text: '📖 Ilovani ochish', web_app: { url: APP } }]],
 });
@@ -171,6 +186,7 @@ Deno.serve(async (req) => {
           '<b>Arab tili — o‘quv platformasi</b>\n\n' +
           'Darslar, testlar, jonli darslar, guruh chati va ovozli chat — hammasi shu ilovada.\n\n' +
           '💳 <b>To‘lov qildingizmi?</b> Chek rasmini shu chatga yuboring — ustozga darhol boradi.\n\n' +
+          '🤖 <b>AI ustoz:</b> shu yerga savolingizni yozing — darhol javob beraman. Xulosa uchun /hulosa.\n\n' +
           'Pastdagi tugma orqali kiring 👇',
         parse_mode: 'HTML',
         reply_markup: kb(),
@@ -181,18 +197,40 @@ Deno.serve(async (req) => {
         text: '🧾 To‘lov chekining rasmini shu chatga yuboring — ustoz/admin uni rasm bilan birga ko‘radi.',
         reply_markup: kb(),
       });
+    } else if (text.startsWith('/hulosa') || text.startsWith('/xulosa')) {
+      await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+      const sum = await ai('summary', { telegramId: msg.from?.id ?? chatId });
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: sum ? `📊 <b>Suhbat xulosasi</b>\n\n${sum}` : 'Xulosa tayyorlanmadi — keyinroq urinib ko‘ring.',
+        parse_mode: 'HTML',
+        reply_markup: kb(),
+      });
     } else if (text.startsWith('/help')) {
       await api('sendMessage', {
         chat_id: chatId,
         text:
-          'Buyruqlar:\n/start — ilovani ochish\n/chek — to‘lov chekini yuborish\n/help — yordam\n\n' +
+          'Buyruqlar:\n/start — ilovani ochish\n/chek — to‘lov chekini yuborish\n/hulosa — suhbat xulosasi\n/help — yordam\n\n' +
+          '🤖 Shunchaki savolingizni yozsangiz — AI ustoz javob beradi.\n\n' +
           'Savol bo‘lsa ustozingiz yoki administratorga yozing.',
         reply_markup: kb(),
+      });
+    } else if (text.length > 1 || text.startsWith('/ai')) {
+      // sun'iy intellekt ustoz
+      await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+      const who = msg.from?.first_name ?? '';
+      const q = text.startsWith('/ai') ? text.replace(/^\/ai\s*/, '') : text;
+      const answer = await ai('chat', { telegramId: msg.from?.id ?? chatId, name: who, text: q || text });
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: answer ? answer.slice(0, 3800) : 'Kechirasiz, hozir javob bera olmadim. Birozdan keyin urinib ko‘ring.',
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: [[{ text: '📖 Ilovani ochish', web_app: { url: APP } }]] },
       });
     } else {
       await api('sendMessage', {
         chat_id: chatId,
-        text: 'Ilovani ochish uchun quyidagi tugmani bosing 👇',
+        text: 'Savolingizni yozing yoki ilovani ochish uchun tugmani bosing 👇',
         reply_markup: kb(),
       });
     }

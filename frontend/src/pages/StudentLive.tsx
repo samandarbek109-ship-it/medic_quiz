@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, fmtDateTime } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
-import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import { isInTelegram, getWebApp, haptic, notifyHaptic, popup } from '../lib/telegram';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   present: { label: 'Keldi ✅', cls: 'tint-ok text-ok' },
@@ -9,12 +9,117 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   absent: { label: 'Kelmadi ❌', cls: 'tint-bad text-bad' },
 };
 
+const PROVIDERS: Record<string, { label: string; icon: string; cls: string }> = {
+  jitsi: { label: 'Ilova ichida', icon: '🎥', cls: 'pv-jitsi' },
+  meet: { label: 'Google Meet', icon: '📹', cls: 'pv-meet' },
+  zoom: { label: 'Zoom', icon: '🟦', cls: 'pv-zoom' },
+  youtube: { label: 'YouTube Live', icon: '▶️', cls: 'pv-yt' },
+};
+
+/** tashqi havolani ochish (Telegram ichida brauzerida) */
+function openLink(url: string) {
+  const wa: any = getWebApp();
+  try {
+    if (wa?.openLink) { wa.openLink(url); return; }
+  } catch { /* ignore */ }
+  window.open(url, '_blank');
+}
+
+function providerOf(s: any): string {
+  const p = String(s.provider ?? '').toLowerCase();
+  if (PROVIDERS[p]) return p;
+  const url = String(s.room_url ?? s.zoom_meeting_id ?? '');
+  if (/meet\.google\.com/i.test(url)) return 'meet';
+  if (/zoom\.us/i.test(url)) return 'zoom';
+  if (/youtube\.com|youtu\.be/i.test(url)) return 'youtube';
+  if (/jit\.si|jitsi/i.test(url)) return 'jitsi';
+  return 'meet';
+}
+
+function roomUrlOf(s: any): string {
+  const raw = String(s.room_url ?? s.zoom_meeting_id ?? '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (providerOf(s) === 'zoom') {
+    return `https://zoom.us/j/${raw}${s.zoom_passcode ? `?pwd=${encodeURIComponent(s.zoom_passcode)}` : ''}`;
+  }
+  return raw;
+}
+
+/** Ilova ichidagi video xona (Jitsi) — rasmiy External API, zaxira: iframe */
+function RoomFrame({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+  const holder = useRef<HTMLDivElement | null>(null);
+  const [mode, setMode] = useState<'loading' | 'api' | 'frame'>('loading');
+
+  useEffect(() => {
+    let api: any = null;
+    let dead = false;
+    const boot = () => {
+      if (dead) return;
+      const w: any = window;
+      if (!w.JitsiMeetExternalAPI || !holder.current) { setMode('frame'); return; }
+      try {
+        const room = url.replace(/^https?:\/\/[^/]+\//, '').split(/[?#]/)[0];
+        api = new w.JitsiMeetExternalAPI('meet.jit.si', {
+          roomName: decodeURIComponent(room),
+          parentNode: holder.current,
+          width: '100%',
+          height: '100%',
+          configOverwrite: { prejoinPageEnabled: false, disableDeepLinking: true, startWithAudioMuted: false },
+          interfaceConfigOverwrite: {
+            MOBILE_APP_PROMO: false,
+            TOOLBAR_BUTTONS: ['microphone', 'camera', 'desktop', 'chat', 'raisehand', 'tileview', 'fullscreen', 'hangup', 'settings'],
+          },
+        });
+        setMode('api');
+      } catch { setMode('frame'); }
+    };
+    if ((window as any).JitsiMeetExternalAPI) boot();
+    else {
+      const s = document.createElement('script');
+      s.src = 'https://meet.jit.si/external_api.js';
+      s.async = true;
+      s.onload = boot;
+      s.onerror = () => setMode('frame');
+      document.head.appendChild(s);
+    }
+    return () => { dead = true; try { api?.dispose?.(); } catch { /* ignore */ } };
+  }, [url]);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black flex flex-col">
+      <div className="flex items-center gap-2 px-3 py-2 bg-black/80">
+        <p className="flex-1 min-w-0 truncate text-[13.5px] font-medium text-white">{title}</p>
+        <button onClick={() => openLink(url)} className="chip bg-white/15 text-white text-[11.5px]">↗ brauzerda</button>
+        <button onClick={onClose} className="w-9 h-9 rounded-full bg-white/15 text-white grid place-items-center" aria-label="yopish">
+          <span className="text-[15px] leading-none">✕</span>
+        </button>
+      </div>
+      <div ref={holder} className="flex-1 w-full bg-black [&>iframe]:w-full [&>iframe]:h-full" />
+      {mode === 'loading' && <p className="py-3 text-center text-[12px] text-white/70">Xona yuklanmoqda…</p>}
+      {mode === 'frame' && (
+        <iframe
+          title={title}
+          src={url}
+          allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write"
+          allowFullScreen
+          className="flex-1 w-full border-0 bg-black"
+        />
+      )}
+      <p className="px-3 py-2 text-[11px] text-white/60 text-center">
+        Mikrofon/kamera so‘ralsa — ruxsat bering. Ishlamsa “brauzerda” tugmasini bosing.
+      </p>
+    </div>
+  );
+}
+
 export default function StudentLive() {
   const guest = !isInTelegram();
   const { data, loading, error, reload } = useApi<any[]>(guest ? null : 'live_list');
   const [active, setActive] = useState<{ id: string; startedAt: number } | null>(null);
+  const [room, setRoom] = useState<{ url: string; title: string } | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -22,80 +127,135 @@ export default function StudentLive() {
   }, []);
 
   async function join(s: any) {
-    setBusy(true);
+    setBusy(s.id);
     try {
       await call('live_join', { sessionId: s.id });
       setActive({ id: s.id, startedAt: Date.now() });
       notifyHaptic('success');
-      popup('Darsga qo\'shildingiz — havola ochilmoqda…');
-      // Zoom ID yoki tayyor havola (Zoom / Google Meet / YouTube Live)
-      const raw = String(s.zoom_meeting_id ?? '').trim();
-      if (raw) {
-        const url = /^https?:\/\//i.test(raw)
-          ? raw
-          : `https://zoom.us/j/${raw}${s.zoom_passcode ? `?pwd=${encodeURIComponent(s.zoom_passcode)}` : ''}`;
-        window.open(url, '_blank');
+      const url = roomUrlOf(s);
+      const provider = providerOf(s);
+      if (!url) {
+        popup('Havola hali qo‘yilmagan — ustozga ayting');
+        return;
+      }
+      if (provider === 'jitsi') {
+        haptic('medium');
+        setRoom({ url, title: s.title });
+      } else {
+        popup(provider === 'zoom' ? 'Zoom ochilmoqda…' : provider === 'meet' ? 'Google Meet ochilmoqda…' : 'Havola ochilmoqda…');
+        openLink(url);
       }
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
-    finally { setBusy(false); }
+    finally { setBusy(null); }
   }
 
   async function leave(s: any) {
-    setBusy(true);
+    setBusy(s.id);
     try {
       const r = await call('live_leave', { sessionId: s.id });
       notifyHaptic(r.penalty ? 'warning' : 'success');
       popup(`Chiqdingiz. Davomat: ${r.status} · ${r.durationMinutes} daq${r.penalty ? ` · jarima ${r.penalty} ball` : ''}`);
       setActive(null);
+      setRoom(null);
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
-    finally { setBusy(false); }
+    finally { setBusy(null); }
   }
+
+  const sessions = useMemo(() => data ?? [], [data]);
+  const next = useMemo(() => {
+    const upcoming = sessions
+      .map((s: any) => ({ s, t: new Date(s.starts_at).getTime() }))
+      .filter((x) => x.t + (x.s.duration_min ?? 60) * 60000 > Date.now())
+      .sort((a, b) => a.t - b.t);
+    return upcoming[0] ?? null;
+  }, [sessions]);
 
   if (guest) return <Empty text="Jonli darslar Telegram orqali ochiladi" />;
   if (loading) return <Spinner />;
   if (error) return <ErrorBox text={error} onRetry={reload} />;
-  const sessions = data ?? [];
   if (!sessions.length) return <Empty text="Jonli darslar rejalashtirilmagan" />;
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-tg-hint">
-        Davomat: 0–10 daq kirdi = <b className="text-ok">keldi</b>, 10–20 daq = <b className="text-warn">kechikdi</b> (jarima),
-        20 daqdan keyin kirish yopiladi; 30 daqdan kam qatnashish = <b className="text-bad">kelmadi</b>.
+      {room && <RoomFrame url={room.url} title={room.title} onClose={() => setRoom(null)} />}
+
+      {next && (
+        <div className="live-hero">
+          <span className="live-hero-ic">{PROVIDERS[providerOf(next.s)].icon}</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] text-white/70">
+              {next.t > Date.now() ? 'Keyingi dars' : 'Hozir davom etayotgan dars'}
+            </p>
+            <p className="text-[15px] font-semibold text-white truncate">{next.s.title}</p>
+            <p className="text-[11.5px] text-white/75">
+              {PROVIDERS[providerOf(next.s)].label} · {fmtDateTime(next.s.starts_at)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <p className="text-[11px] text-tg-hint px-1">
+        Davomat: 0–10 daq = <b className="text-ok">keldi</b> · 10–20 daq = <b className="text-warn">kechikdi</b> ·
+        20 daqdan keyin kirish yopiladi · 30 daqdan kam = <b className="text-bad">kelmadi</b>.
       </p>
+
       {sessions.map((s) => {
         const start = new Date(s.starts_at).getTime();
+        const end = start + (s.duration_min ?? 60) * 60000;
         const minutesLate = Math.floor((now - start) / 60000);
-        const open = minutesLate >= -15 && minutesLate <= s.late_window;
+        const open = now >= start - 15 * 60000 && now <= end;
         const isActive = active?.id === s.id;
         const inRoom = isActive && active ? Math.floor((now - active.startedAt) / 60000) : 0;
+        const p = providerOf(s);
+        const prov = PROVIDERS[p];
+        const url = roomUrlOf(s);
+        const countdown = Math.max(0, Math.ceil((start - now) / 60000));
+
         return (
-          <div key={s.id} className="card p-4 space-y-2">
-            <div className="flex justify-between">
-              <p className="font-semibold text-sm">{s.title}</p>
-              <span className="text-[11px] text-tg-hint">{fmtDateTime(s.starts_at)}</span>
-            </div>
-            <div className="flex gap-3 text-[11px] text-tg-hint">
-              <span>⏱ {s.duration_min} daq</span>
-              {s.my_attendance?.status && (
+          <div key={s.id} className={`live-card ${s.is_live ? 'live' : ''}`}>
+            <div className="flex items-start gap-2.5">
+              <span className={`pv-badge ${prov.cls}`}>{prov.icon}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14.5px] font-semibold leading-tight">{s.title}</p>
+                <p className="text-[11.5px] text-tg-hint mt-0.5">
+                  {prov.label} · {fmtDateTime(s.starts_at)}
+                  {now < start ? ` · ${countdown} daqiqadan keyin` : ''}
+                </p>
+              </div>
+              {s.is_live ? (
+                <span className="chip tint-bad text-bad text-[11px]"><span className="live-dot" /> jonli</span>
+              ) : s.my_attendance?.status ? (
                 <span className={`chip ${STATUS[s.my_attendance.status]?.cls}`}>{STATUS[s.my_attendance.status]?.label}</span>
-              )}
+              ) : null}
             </div>
+
             {isActive ? (
-              <div className="space-y-2">
-                <div className="text-ok text-xs">🔴 Darsda: {inRoom} daqiqa</div>
-                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl tint-bad text-bad text-sm">Darsdan chiqish</button>
+              <div className="mt-2.5 space-y-2">
+                <p className="text-[12px] text-ok">🔴 Darsda: {inRoom} daqiqa</p>
+                <div className="flex gap-2">
+                  {p === 'jitsi' && url && (
+                    <button onClick={() => setRoom({ url, title: s.title })} className="btn-ghost flex-1 py-2 text-[12.5px]">
+                      🎥 Xonani ochish
+                    </button>
+                  )}
+                  <button disabled={busy === s.id} onClick={() => leave(s)}
+                    className="flex-1 py-2 rounded-xl tint-bad text-bad text-[13px] font-medium disabled:opacity-50">
+                    Darsdan chiqish
+                  </button>
+                </div>
               </div>
             ) : s.my_attendance?.status && s.my_attendance.status !== 'absent' ? (
-              <div className="text-xs text-tg-hint">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</div>
+              <p className="mt-2.5 text-[12px] text-tg-hint">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</p>
             ) : (
               <button
-                disabled={!open || busy} onClick={() => join(s)}
-                className={`w-full py-2 rounded-xl text-sm font-semibold ${open ? 'btn-primary' : 'bg-tg-surface text-tg-hint'}`}
+                disabled={!open || busy === s.id} onClick={() => join(s)}
+                className={`mt-2.5 w-full py-2.5 rounded-xl text-[13.5px] font-semibold ${open ? 'btn-primary' : 'bg-tg-surface text-tg-hint'}`}
               >
-                {open ? (minutesLate > s.present_window ? 'Kechikib qo\'shilish' : 'Darsga qo\'shilish') : 'Kirish oynasi yopiq'}
+                {busy === s.id ? '…' : open
+                  ? (p === 'jitsi' ? '🎥 Darsga kirish (ilova ichida)' : `🎥 ${prov.label} orqali kirish`)
+                  : now > end ? 'Dars tugagan' : 'Kirish oynasi yopiq'}
               </button>
             )}
           </div>

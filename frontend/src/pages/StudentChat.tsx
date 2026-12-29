@@ -54,6 +54,10 @@ const ICONS = {
   doc: 'M7 3h7l4 4v14H7zM14 3v5h4',
   attach: 'M21 11.5 12.5 20a4.5 4.5 0 0 1-6.4-6.4l8-8a3 3 0 0 1 4.3 4.3l-8 8a1.5 1.5 0 0 1-2.1-2.1l7-7',
   send: 'M3.4 20.4 21 12 3.4 3.6 3.4 10l12 2-12 2z',
+  back: 'M15 19 8 12l7-7',
+  plus: 'M12 5v14M5 12h14',
+  phone: 'M6.5 3.5 9 8l-1.5 2c.9 1.9 2.6 3.6 4.5 4.5L14 13l4.5 2.5-1 3.2c-5-0.3-11-6.3-11.3-11.3z',
+  close: 'M6 6l12 12M18 6 6 18',
 };
 
 function Svg({ d, size = 22 }: { d: string; size?: number }) {
@@ -231,7 +235,6 @@ const ICE_SERVERS: RTCIceServer[] = [
   },
 ];
 const MAX_PEERS = 10;
-const REC_MAX_SECS = 300; // 5 daqiqa — 20MB limitga sig'adi
 
 const hueOf = (s: string) => {
   let h = 0;
@@ -394,13 +397,21 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   /* yozib olish uchun */
   const recRef = useRef<MediaRecorder | null>(null);
   const recChunks = useRef<Blob[]>([]);
+  const recId = useRef<string | null>(null);   // bo'lakma-bo'lak yuklash uchun
+  const recIdx = useRef(0);
+  const recFailed = useRef(false);
+  const recUploads = useRef<Promise<unknown>[]>([]);
   const recMix = useRef<MediaStreamAudioDestinationNode | null>(null);
   const recTimer = useRef<any>(null);
 
   const api = useRef<{
     join: (v: boolean) => void; leave: () => void; mute: () => void; cam: () => void;
-    share: () => void; recStart: () => void; recStop: () => Promise<Blob | null>;
-  }>({ join: () => {}, leave: () => {}, mute: () => {}, cam: () => {}, share: () => {}, recStart: () => {}, recStop: async () => null });
+    share: () => void; recStart: () => void;
+    recStop: () => Promise<{ path: string | null; blob: Blob | null }>;
+  }>({
+    join: () => {}, leave: () => {}, mute: () => {}, cam: () => {}, share: () => {},
+    recStart: () => {}, recStop: async () => ({ path: null, blob: null }),
+  });
 
   /* ---- ovoz faolligi (kim gapiryapti) ---- */
   const speakingRef = useRef<Set<string>>(new Set());
@@ -854,17 +865,30 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
           const rec = mime ? new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 400000, audioBitsPerSecond: 32000 })
             : new MediaRecorder(out);
           recChunks.current = [];
-          rec.ondataavailable = (e) => { if (e.data.size) recChunks.current.push(e.data); };
+          recId.current = (crypto as any).randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+          recIdx.current = 0;
+          recFailed.current = false;
+          recUploads.current = [];
+          rec.ondataavailable = (e) => {
+            if (!e.data.size) return;
+            recChunks.current.push(e.data); // zaxira (yuklash ishlamasa)
+            const idx = recIdx.current++;
+            const blob = e.data;
+            const task = (async () => {
+              try {
+                const b64 = await fileToBase64(blob);
+                await call('rec_chunk', { recId: recId.current, index: idx, fileBase64: b64 }, { retry: false });
+              } catch { recFailed.current = true; }
+            })();
+            recUploads.current.push(task);
+          };
           rec.onstop = () => { recRef.current = null; };
-          rec.start(1000);
+          rec.start(5000); // har 5 s da bo'lak yuboriladi — vaqt cheklovi yo'q
           recRef.current = rec;
           setRecording(true);
           setRecSecs(0);
           recTimer.current = setInterval(() => {
-            setRecSecs((s) => {
-              if (s + 1 >= REC_MAX_SECS) { try { recRef.current?.stop(); } catch { /* ignore */ } }
-              return s + 1;
-            });
+            setRecSecs((s) => s + 1); // vaqt cheklovi yo'q — xohlagancha yoziladi
           }, 1000);
           haptic('medium');
         } catch {
@@ -878,13 +902,27 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         setRecording(false);
         setRecSecs(0);
         const rec = recRef.current;
-        if (!rec) return null;
-        const blob = await new Promise<Blob | null>((res) => {
-          rec.addEventListener('stop', () => res(new Blob(recChunks.current, { type: rec.mimeType || 'audio/webm' })), { once: true });
-          try { rec.stop(); } catch { res(null); }
+        if (!rec) return { path: null, blob: null };
+        const mime = rec.mimeType || 'video/webm';
+        await new Promise<void>((res) => {
+          rec.addEventListener('stop', () => res(), { once: true });
+          try { rec.stop(); } catch { res(); }
         });
         recRef.current = null;
-        return blob;
+        // bo'laklar yuklanishini kutamiz, keyin serverda birlashtiramiz
+        try { await Promise.all(recUploads.current); } catch { /* ignore */ }
+        if (!recFailed.current && recId.current) {
+          try {
+            const r = await call<any>('rec_finish', {
+              recId: recId.current, mime: mime.startsWith('audio') ? 'audio/webm' : 'video/webm',
+            });
+            recChunks.current = [];
+            return { path: r.path as string, blob: null };
+          } catch { /* pastdagi zaxira yo'l ishlatiladi */ }
+        }
+        const blob = new Blob(recChunks.current, { type: mime.split(';')[0] });
+        recChunks.current = [];
+        return { path: null, blob };
       },
     };
 
@@ -1284,10 +1322,21 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   const toggleLessonRec = useCallback(async () => {
     if (!roomCall.recording) { roomCall.startRec(); return; }
     haptic('light');
-    const blob = await roomCall.stopRec();
-    if (!blob || blob.size < 2000) { popup('Yozuv bo`sh — qayta urinib ko`ring'); return; }
-    if (blob.size > 24 * 1024 * 1024) { popup('Yozuv juda katta (24MB). Qisqaroq yozib oling.'); return; }
+    const res = await roomCall.stopRec();
     try {
+      if (res.path) {
+        // serverda birlashtirilgan fayl (cheklovsiz yozuv)
+        const isVideo = res.path.endsWith('.webm') || res.path.endsWith('.mp4');
+        await send(
+          { body: 'Dars yozuvi', kind: isVideo ? 'video' : 'voice', fileUrl: res.path },
+          'Dars yozuvi',
+        );
+        popup('Dars yozuvi chatga yuborildi ✅');
+        return;
+      }
+      const blob = res.blob;
+      if (!blob || blob.size < 2000) { popup('Yozuv bo`sh — qayta urinib ko`ring'); return; }
+      if (blob.size > 24 * 1024 * 1024) { popup('Yozuv juda katta yuklandi — qayta urinib ko`ring'); return; }
       const b64 = await fileToBase64(blob);
       const isVideo = blob.type.startsWith('video');
       await send(
@@ -1407,7 +1456,8 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
 
       {/* --- sarlavha --- */}
       <div className="flex items-center gap-2 pb-1">
-        <button onClick={() => { setRoomId(null); setMsgs([]); rooms.reload(); haptic('light'); }} className="text-tg-accent text-[22px] leading-none px-1">‹</button>
+        <button onClick={() => { setRoomId(null); setMsgs([]); rooms.reload(); haptic('light'); }}
+          className="hdr-btn" aria-label="orqaga"><Svg d={ICONS.back} size={20} /></button>
         <div className="min-w-0 flex-1">
           <p className="text-[16px] font-semibold truncate leading-tight">{activeRoom?.title ?? 'Chat'}</p>
           <p className="text-[12px] text-tg-hint leading-tight">
@@ -1504,7 +1554,9 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         <div className="composer">
           <button onClick={() => { setSheet((v) => !v); haptic('light'); }}
             className={`composer-fab ${sheet ? 'on' : ''}`} aria-label="funksiyalar">
-            <span className="composer-fab-ic">{sheet ? '✕' : '＋'}</span>
+            <span className="composer-fab-ic">
+              <Svg d={sheet ? ICONS.close : ICONS.plus} size={20} />
+            </span>
           </button>
           <div className="composer-field">
             <textarea

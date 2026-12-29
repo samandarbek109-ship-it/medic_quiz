@@ -102,7 +102,10 @@ function QueueTab({ q }: any) {
 
 function LiveTab({ s }: any) {
   const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
-  const [form, setForm] = useState<any>({ groupId: '', title: '', startsAt: '', durationMin: 60, zoomMeetingId: '', zoomPasscode: '' });
+  const [form, setForm] = useState<any>({
+    groupId: '', title: '', startsAt: '', durationMin: 60,
+    provider: 'jitsi', roomUrl: '', zoomPasscode: '',
+  });
   const [busy, setBusy] = useState(false);
 
   async function create() {
@@ -114,10 +117,16 @@ function LiveTab({ s }: any) {
         groupId: form.groupId, title: form.title,
         startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : new Date().toISOString(),
         durationMin: Number(form.durationMin ?? 60),
-        zoomMeetingId: form.zoomMeetingId || null, zoomPasscode: form.zoomPasscode || null,
+        provider: form.provider,
+        roomUrl: form.roomUrl || null,
+        zoomMeetingId: form.roomUrl || null,
+        zoomPasscode: form.zoomPasscode || null,
       });
-      notifyHaptic('success'); popup("Jonli dars rejalashtirildi ✅");
-      setForm({ groupId: form.groupId, title: '', startsAt: '', durationMin: 60, zoomMeetingId: '', zoomPasscode: '' });
+      notifyHaptic('success');
+      popup(form.provider === 'jitsi'
+        ? "Jonli dars yaratildi ✅ Xona avtomatik ochildi — o'quvchilar ilova ichida qo'shiladi"
+        : 'Jonli dars rejalashtirildi ✅');
+      setForm({ groupId: form.groupId, title: '', startsAt: '', durationMin: 60, provider: form.provider, roomUrl: '', zoomPasscode: '' });
       s.reload();
     } catch (e: any) { popup(e.message); }
     finally { setBusy(false); }
@@ -154,11 +163,38 @@ function LiveTab({ s }: any) {
           <input type="number" min={5} value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}
             placeholder="daqiqa" className="w-20 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
         </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {[
+            { k: 'jitsi', t: 'Ilova ichida', i: '🎥' },
+            { k: 'meet', t: 'Meet', i: '📹' },
+            { k: 'zoom', t: 'Zoom', i: '🟦' },
+            { k: 'youtube', t: 'YouTube', i: '▶️' },
+          ].map((pr) => (
+            <button key={pr.k} onClick={() => setForm({ ...form, provider: pr.k })}
+              className={`rounded-xl py-2 text-[11px] font-medium flex flex-col items-center gap-1 ${
+                form.provider === pr.k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'
+              }`}>
+              <span className="text-[15px] leading-none">{pr.i}</span>{pr.t}
+            </button>
+          ))}
+        </div>
+        {form.provider === 'jitsi' ? (
+          <p className="text-[11px] text-tg-hint">
+            Xona avtomatik yaratiladi (meet.jit.si) — o‘quvchi ilovadan chiqmasdan video darsga kiradi.
+            Xohlasangiz o‘z Jitsi havolangizni qo‘yishingiz mumkin.
+          </p>
+        ) : null}
         <div className="flex gap-2">
-          <input value={form.zoomMeetingId} onChange={(e) => setForm({ ...form, zoomMeetingId: e.target.value })}
-            placeholder="Zoom / Meet / YouTube Live havolasi yoki Zoom ID" className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
-          <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
-            placeholder="Parol" className="w-24 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+          <input value={form.roomUrl} onChange={(e) => setForm({ ...form, roomUrl: e.target.value })}
+            placeholder={form.provider === 'jitsi' ? 'Jitsi havolasi (ixtiyoriy — avtomatik yaratiladi)'
+              : form.provider === 'zoom' ? 'Zoom havolasi yoki ID'
+                : form.provider === 'meet' ? 'https://meet.google.com/…'
+                  : 'https://youtube.com/live/…'}
+            className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+          {form.provider === 'zoom' && (
+            <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
+              placeholder="Parol" className="w-20 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+          )}
         </div>
         <button onClick={create} disabled={busy} className="btn-primary w-full py-2 text-sm disabled:opacity-50">
           {busy ? '⏳' : 'Rejalashtirish'}
@@ -171,9 +207,43 @@ function LiveTab({ s }: any) {
           <div className="flex justify-between items-start gap-2">
             <div>
               <p className="text-sm font-semibold">{x.title}</p>
-              <p className="text-[11px] text-tg-hint mb-1">{fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv</p>
+              <p className="text-[11px] text-tg-hint mb-1">
+                {fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv
+                {x.provider ? ` · ${x.provider === 'jitsi' ? 'ilova ichida' : x.provider}` : ''}
+                {x.is_live ? ' · 🔴 jonli' : ''}
+              </p>
             </div>
-            <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded tint-bad text-bad">o'chirish</button>
+            <div className="flex flex-col items-end gap-1">
+              <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded tint-bad text-bad">o'chirish</button>
+            </div>
+          </div>
+          <div className="flex gap-2 mt-1.5">
+            <button
+              onClick={async () => {
+                try {
+                  await call('live_toggle', { sessionId: x.id, isLive: !x.is_live });
+                  notifyHaptic('success');
+                  popup(x.is_live ? 'Dars tugadi' : "Dars jonli deb belgilandi — o'quvchilarga xabar ketdi");
+                  s.reload();
+                } catch (e: any) { popup(e.message); }
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[11.5px] font-medium ${
+                x.is_live ? 'tint-bad text-bad' : 'tint-ok text-ok'
+              }`}>
+              {x.is_live ? '⏹ Darsni tugatish' : '🔴 Jonli efirni boshlash'}
+            </button>
+            {(x.room_url || x.zoom_meeting_id) && (
+              <button
+                onClick={() => {
+                  const raw = String(x.room_url ?? x.zoom_meeting_id ?? '').trim();
+                  const url = /^https?:\/\//i.test(raw) ? raw : `https://zoom.us/j/${raw}`;
+                  const wa: any = (window as any).Telegram?.WebApp;
+                  if (wa?.openLink) wa.openLink(url); else window.open(url, '_blank');
+                }}
+                className="flex-1 py-1.5 rounded-lg text-[11.5px] font-medium bg-tg-surface text-tg-accent">
+                🎥 Xonani ochish
+              </button>
+            )}
           </div>
           {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-tg-hint">Davomat yo'q</p>}
           {(x.attendance ?? []).map((a: any) => (
