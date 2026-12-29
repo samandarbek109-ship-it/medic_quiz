@@ -408,9 +408,18 @@ function StudentsTab() {
       {list.map((u: any) => (
         <div key={u.id} className="card p-3 flex items-center gap-2">
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold truncate">{u.first_name} {u.last_name}</p>
+            <p className="text-sm font-semibold truncate flex items-center gap-1.5">
+              {u.first_name} {u.last_name}
+              {seen[u.id]?.online && <span className="w-2 h-2 rounded-full bg-green-500" title="onlayn" />}
+            </p>
             <p className="text-[11px] text-tg-hint truncate">
-              @{u.username ?? '—'}{u.group ? ` · ${u.group}` : ''} · obuna {fmtDate(u.subscription_end)}
+              @{u.username ?? '—'}{u.group ? ` · ${u.group}` : ''}
+            </p>
+            <p className="text-[11px] truncate">
+              {seen[u.id]?.online
+                ? <span className="text-green-500 font-medium">● hozir onlayn</span>
+                : <span className="text-tg-hint">oxirgi faollik: {timeAgo(seen[u.id]?.lastSeen)}</span>}
+              <span className="text-tg-hint"> · obuna {fmtDate(u.subscription_end)}</span>
             </p>
           </div>
           <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent text-[11px]">💬 yozish</button>

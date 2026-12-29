@@ -58,7 +58,7 @@ const REC_ACTIONS = new Set(['rec_chunk', 'rec_finish']);
 const LIVE_ACTIONS = new Set(['live_save', 'live_toggle']);
 // chat qo'shimchalari: a'zolar, onlayn, reaksiyalar, so'rovnomalar
 const CHAT_ACTIONS = new Set([
-  'chat_touch', 'chat_members', 'chat_react', 'chat_reactions',
+  'chat_touch', 'chat_members', 'chat_seen', 'chat_react', 'chat_reactions',
   'poll_create', 'poll_list', 'poll_vote',
 ]);
 // ilova ichidagi AI yordamchi
@@ -182,7 +182,7 @@ export const fmtDateTime = (d?: string | null) =>
 
 /** «5 daqiqa oldin», «kecha 21:03» kabi — oxirgi faollik uchun */
 export function timeAgo(d?: string | null): string {
-  if (!d) return 'hech qachon';
+  if (!d) return 'hali kirmagan';
   const t = new Date(d).getTime();
   if (Number.isNaN(t)) return '—';
   const diff = Date.now() - t;
