@@ -1172,6 +1172,24 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
   }
 
+  /* ---------- darsni yozib olish (ekran/kamera + aralashgan ovoz) ---------- */
+  const toggleLessonRec = useCallback(async () => {
+    if (!roomCall.recording) { roomCall.startRec(); return; }
+    haptic('light');
+    const blob = await roomCall.stopRec();
+    if (!blob || blob.size < 2000) { popup('Yozuv bo`sh — qayta urinib ko`ring'); return; }
+    if (blob.size > 24 * 1024 * 1024) { popup('Yozuv juda katta (24MB). Qisqaroq yozib oling.'); return; }
+    try {
+      const b64 = await fileToBase64(blob);
+      const isVideo = blob.type.startsWith('video');
+      await send(
+        { body: isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)', kind: isVideo ? 'video' : 'voice', fileBase64: b64, mime: blob.type },
+        isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)',
+      );
+      popup('Dars yozuvi chatga yuborildi');
+    } catch (e: any) { notifyHaptic('error'); popup(e.message ?? 'Yozuvni yuborib bo`lmadi'); }
+  }, [roomCall.recording, send]);
+
   const activeRoom = useMemo(() => (rooms.data ?? []).find((r: any) => r.id === roomId) ?? null, [rooms.data, roomId]);
   const peerVideo = roomCall.video || roomCall.peers.some((p) => p.stream?.getVideoTracks().length);
 
@@ -1249,24 +1267,6 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     if (last && last.day === d) last.items.push(m);
     else groups.push({ day: d, label: dayLabel(m.created_at), items: [m] });
   });
-
-  /* ---------- darsni yozib olish (ekran/kamera + aralashgan ovoz) ---------- */
-  const toggleLessonRec = useCallback(async () => {
-    if (!roomCall.recording) { roomCall.startRec(); return; }
-    haptic('light');
-    const blob = await roomCall.stopRec();
-    if (!blob || blob.size < 2000) { popup('Yozuv bo`sh — qayta urinib ko`ring'); return; }
-    if (blob.size > 24 * 1024 * 1024) { popup('Yozuv juda katta (24MB). Qisqaroq yozib oling.'); return; }
-    try {
-      const b64 = await fileToBase64(blob);
-      const isVideo = blob.type.startsWith('video');
-      await send(
-        { body: isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)', kind: isVideo ? 'video' : 'voice', fileBase64: b64, mime: blob.type },
-        isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)',
-      );
-      popup('Dars yozuvi chatga yuborildi');
-    } catch (e: any) { notifyHaptic('error'); popup(e.message ?? 'Yozuvni yuborib bo`lmadi'); }
-  }, [roomCall.recording, send]);
 
   const inCall = roomCall.status === 'live';
   const liveOthers = Object.keys(roomCall.others).length;
