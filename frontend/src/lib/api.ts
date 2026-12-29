@@ -180,6 +180,32 @@ export const fmtDate = (d?: string | null) =>
 export const fmtDateTime = (d?: string | null) =>
   d ? new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
+/** «5 daqiqa oldin», «kecha 21:03» kabi — oxirgi faollik uchun */
+export function timeAgo(d?: string | null): string {
+  if (!d) return 'hech qachon';
+  const t = new Date(d).getTime();
+  if (Number.isNaN(t)) return '—';
+  const diff = Date.now() - t;
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'hozir';
+  if (min < 60) return `${min} daqiqa oldin`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} soat oldin`;
+  const day = Math.floor(h / 24);
+  if (day === 1) return `kecha ${new Date(d).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' })}`;
+  if (day < 7) return `${day} kun oldin`;
+  return fmtDate(d);
+}
+
+/** havolani to'g'rilash: «meet.google.com/x» → «https://meet.google.com/x» */
+export function fixUrl(raw?: string | null): string {
+  const v = String(raw ?? '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(v)) return `https://${v}`;
+  return v;
+}
+
 /** Ustozning YouTube darslari (ochiq endpoint — initData kerak emas, keshlanadi) */
 export type YtVideo = {
   id: string; title: string; published: string; views: number; thumb: string; url: string;

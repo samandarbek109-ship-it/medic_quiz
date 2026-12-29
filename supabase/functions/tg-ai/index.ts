@@ -134,6 +134,51 @@ async function askAI(messages: Msg[]): Promise<string> {
   return plain(String(body?.choices?.[0]?.message?.content ?? '').trim());
 }
 
+/* ---------------- ustoz/admin uchun "yordamchi" rejimi ---------------- */
+type Snap = { text: string; stats: string };
+
+async function snapshot(telegramId: number): Promise<Snap | null> {
+  const { data: me } = await sb.from('profiles')
+    .select('id,role,first_name').eq('telegram_id', telegramId).maybeSingle();
+  if (!me || !['admin', 'teacher'].includes(me.role)) return null;
+
+  const dayAgo = new Date(Date.now() - 86400000).toISOString();
+  const [studs, groups, lessons, live, pays, polls, active] = await Promise.all([
+    sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student'),
+    sb.from('groups').select('id,name', { count: 'exact' }),
+    sb.from('lessons').select('id', { count: 'exact', head: true }),
+    sb.from('live_sessions').select('title,starts_at,provider,is_live').gte('starts_at', dayAgo)
+      .order('starts_at', { ascending: true }).limit(5),
+    sb.from('payments').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    sb.from('polls').select('question').eq('is_closed', false).limit(5),
+    sb.from('profiles').select('id', { count: 'exact', head: true })
+      .gte('last_seen_at', new Date(Date.now() - 15 * 60000).toISOString()),
+  ]);
+
+  const liveTxt = (live.data ?? []).length
+    ? (live.data ?? []).map((l: any) =>
+      `• ${l.title} — ${new Date(l.starts_at).toLocaleString('uz-UZ')} (${l.provider ?? 'jitsi'}${l.is_live ? ', jonli' : ''})`).join('\n')
+    : '• yaqin kunlarda rejalashtirilgan dars yo‘q';
+
+  const stats =
+    `👥 O‘quvchilar: ${studs.count ?? 0} (onlayn: ${active.count ?? 0})\n` +
+    `📚 Guruhlar: ${groups.count ?? 0} · Darslar: ${lessons.count ?? 0}\n` +
+    `💳 Tasdiqlanmagan to‘lovlar: ${pays.count ?? 0}\n` +
+    `🎥 Jonli darslar:\n${liveTxt}` +
+    ((polls.data ?? []).length ? `\n📊 Faol so‘rovnomalar: ${(polls.data ?? []).map((p: any) => p.question).join('; ')}` : '');
+
+  const text =
+    'SENING REJIMING: sen — platforma EGASINING (admin/ustoz) shaxsiy yordamchisisan. ' +
+    'Vazifang: aniq, qisqa, amaliy javob berish; hisobot va e’lon matnlarini tayyorlash; ' +
+    'test savollari, dars rejasi, o‘quvchilarga xabar, jadval tuzish. ' +
+    'Faqat quyidagi HAQIQIY ma’lumotlarga tayan, o‘ylab topma. ' +
+    'Agarda so‘ralgan ishni bajarish uchun ilovada maxsus bo‘lim kerak bo‘lsa — qaysi bo‘limga kirishni aniq ayt ' +
+    '(Darslar, Testlar, Jonli dars, So‘rovnoma, O‘quvchilar, Moliya).\n\n' +
+    'HOZIRGI HOLAT:\n' + stats;
+
+  return { text, stats };
+}
+
 async function chat(body: any, telegramId: number, name?: string) {
   const text = String(body.text ?? '').trim();
   if (!text) throw new HttpError(400, 'text kerak');
@@ -144,8 +189,16 @@ async function chat(body: any, telegramId: number, name?: string) {
     return { answer: '🧹 Suhbat tozalandi. Yangi savolingizni yozing.' };
   }
 
+  const snap = await snapshot(telegramId);
+
+  // tez hisobot — AI limitidan qat'i nazar ishlaydi
+  if (/^\/(stat|statistika|hisobot)$/i.test(text)) {
+    return { answer: snap ? `📊 HISOBOT\n\n${snap.stats}` : 'Bu buyruq ustoz/admin uchun.' };
+  }
+
   await save(telegramId, 'user', text, name);
   const msgs = await history(telegramId, 16);
+  if (snap) msgs.unshift({ role: 'system', content: snap.text });
   let answer = '';
   try {
     answer = await askAI(msgs);
@@ -202,7 +255,9 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
-    if (body.action === 'chat' || body.action === 'agent') return json({ ok: true, data: await chat(body, telegramId, name) });
+    if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
+      return json({ ok: true, data: await chat(body, telegramId, name) });
+    }
     return json({ ok: false, error: `Noma'lum action: ${body.action}` }, 400);
   } catch (e) {
     const err = e as HttpError;

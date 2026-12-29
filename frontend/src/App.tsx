@@ -7,6 +7,7 @@ import { call, hasBackend } from './lib/api';
 const StudentLessons = lazy(() => import('./pages/StudentLessons'));
 const StudentLive = lazy(() => import('./pages/StudentLive'));
 const Agent = lazy(() => import('./pages/Agent'));
+const Games = lazy(() => import('./pages/Games'));
 const ChatPage = lazy(() => import('./pages/StudentChat'));
 const StudentResults = lazy(() => import('./pages/StudentResults'));
 const StudentFinance = lazy(() => import('./pages/StudentFinance'));
@@ -126,6 +127,15 @@ function Shell() {
     };
   }, [profile]);
 
+  // oxirgi faollik: ilova ochilganda va har 5 daqiqada "men onlaynman" signali
+  useEffect(() => {
+    if (!profile) return;
+    const beat = () => { call('chat_touch', {}).catch(() => { /* jim */ }); };
+    beat();
+    const t = setInterval(beat, 5 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [profile]);
+
   if (loading) {
     return (
       <div className="min-h-full px-4 pt-6">
@@ -205,6 +215,7 @@ function Shell() {
             <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
             <Route path="/live" element={<StudentLive />} />
             <Route path="/agent" element={<Agent />} />
+            <Route path="/games" element={<Games />} />
             <Route path="/chat" element={<ChatPage role={role} />} />
             <Route path="/results" element={<StudentResults />} />
             <Route path="/finance" element={<StudentFinance />} />

@@ -150,6 +150,17 @@ export default function StudentLessons() {
         </button>
       )}
 
+      {!guest && (
+        <button onClick={() => { haptic('light'); nav('/games'); }} className="w-full games-card-row">
+          <span className="w-11 h-11 rounded-2xl grid place-items-center text-[20px] bg-white/20 shrink-0">🎮</span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="block text-[14px] font-semibold text-white">So‘z yodlash o‘yinlari</span>
+            <span className="block text-[11.5px] text-white/80 leading-tight">O‘yin orqali lug‘atni mustahkamlash</span>
+          </span>
+          <span className="text-white/80 text-[18px]">›</span>
+        </button>
+      )}
+
       {!guest && <YouTubeLessons />}
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
