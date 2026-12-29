@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
 import { call, hasBackend } from './lib/api';
@@ -42,6 +42,28 @@ function Icon({ d, active }: { d: string; active?: boolean }) {
       <path d={d} />
     </svg>
   );
+}
+
+/** Bitta sahifadagi xato butun ilovani "oq ekran"ga aylantirmasin */
+class Boundary extends Component<{ children: ReactNode; resetKey: string }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: any) { return { err: e?.message ?? 'Xatolik' }; }
+  static getDerivedStateFromProps(props: any, st: any) {
+    return props.resetKey !== st.resetKey ? { err: null, resetKey: props.resetKey } : null;
+  }
+  componentDidCatch(e: any) { console.error('UI xatosi:', e); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="card p-5 text-center text-[13.5px]">
+        <p className="text-[15px] font-semibold mb-1">Sahifa yuklanmadi</p>
+        <p className="text-tg-hint mb-3">{this.state.err}</p>
+        <button className="btn-primary px-4 py-2 text-[14px]" onClick={() => { this.setState({ err: null }); location.reload(); }}>
+          Qayta yuklash
+        </button>
+      </div>
+    );
+  }
 }
 
 function PageSkeleton() {
@@ -174,6 +196,7 @@ function Shell() {
         }`}
       >
         <Suspense fallback={<PageSkeleton />}>
+          <Boundary resetKey={loc.pathname}>
           <Routes>
             <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
             <Route path="/live" element={<StudentLive />} />
@@ -186,6 +209,7 @@ function Shell() {
             <Route path="/admin" element={<AdminPanel />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
+          </Boundary>
         </Suspense>
         {role === 'student' && !blocked && loc.pathname === '/' && (
           <div className="flex gap-2 mt-4">

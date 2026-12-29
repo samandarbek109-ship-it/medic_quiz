@@ -1,5 +1,5 @@
 // Supabase Edge Function: tg-manage
-// O'qituvchi/admin uchun kontent boshqaruvi: jonli darslar va bo'limlar (modullar).
+// Kontent boshqaruvi (jonli dars, bo'lim) + chat xabarlarini tez o'qish (since).
 // tg-api dan ajratilgan, chunki bu amallar kam o'zgaradi va kichik funksiya bo'lib
 // turishi deploy vaqtini tejaydi. Autentifikatsiya — tg-api bilan bir xil (initData HMAC).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -144,6 +144,147 @@ async function moduleDelete(me: any, body: any) {
   return { ok: true };
 }
 
+/* ---------------- chat: xonalar ro'yxati ---------------- */
+/** guruhda chat bo'lmasa avtomatik yaratamiz — Telegram'da guruh = chat */
+async function chatRooms(me: any, body: any) {
+  const { data: mem } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
+  const gids: string[] = (mem ?? []).map((m: any) => m.group_id);
+  if (me.role !== 'student') {
+    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', me.id);
+    for (const g of taught ?? []) if (!gids.includes(g.id)) gids.push(g.id);
+  }
+
+  if (gids.length) {
+    const { data: have } = await sb.from('chat_rooms').select('id,group_id').in('group_id', gids);
+    const known = new Set((have ?? []).map((r: any) => r.group_id));
+    const missing = gids.filter((g) => !known.has(g));
+    if (missing.length) {
+      const { data: gs } = await sb.from('groups').select('id,name').in('id', missing);
+      const rows = (gs ?? []).map((g: any) => ({
+        kind: 'group', title: `${g.name} — umumiy chat`, group_id: g.id, created_by: me.id,
+      }));
+      if (rows.length) await sb.from('chat_rooms').insert(rows);
+    }
+  }
+
+  const { data: mine } = await sb.from('chat_room_members').select('room_id').eq('profile_id', me.id);
+  const myRoomIds = (mine ?? []).map((r: any) => r.room_id);
+
+  // admin hamma chatni ko'radi, qolganlar — guruh a'zoligi yoki shaxsiy chat
+  if (me.role !== 'admin') return await listRooms(me, gids, myRoomIds);
+  const { data: rooms0, error } = await sb.from('chat_rooms')
+    .select('id,kind,title,group_id,created_at').order('created_at');
+  if (error) throw new HttpError(500, error.message);
+  return await decorate(me, rooms0 ?? []);
+}
+
+async function listRooms(me: any, gids: string[], myRoomIds: string[]) {
+  const ors: string[] = [];
+  if (gids.length) ors.push(`group_id.in.(${gids.join(',')})`);
+  if (myRoomIds.length) ors.push(`id.in.(${myRoomIds.join(',')})`);
+  if (!ors.length) return [];
+  const { data: rooms0, error } = await sb.from('chat_rooms')
+    .select('id,kind,title,group_id,created_at').or(ors.join(',')).order('created_at');
+  if (error) throw new HttpError(500, error.message);
+  return await decorate(me, rooms0 ?? []);
+}
+
+/** oxirgi xabar + o'qilmaganlar soni */
+async function decorate(me: any, rooms: any[]) {
+  if (!rooms.length) return [];
+  const ids = rooms.map((r) => r.id);
+  const { data: latest } = await sb.from('messages')
+    .select('room_id,body,kind,created_at,sender_id')
+    .in('room_id', ids).order('created_at', { ascending: false }).limit(1500);
+  const lastBy = new Map<string, any>();
+  const allBy = new Map<string, any[]>();
+  for (const m of latest ?? []) {
+    if (!lastBy.has(m.room_id)) lastBy.set(m.room_id, m);
+    const arr = allBy.get(m.room_id) ?? [];
+    arr.push(m);
+    allBy.set(m.room_id, arr);
+  }
+  const { data: reads } = await sb.from('chat_room_members')
+    .select('room_id,last_read_at').eq('profile_id', me.id).in('room_id', ids);
+  const readBy = new Map<string, string>();
+  for (const r of reads ?? []) readBy.set(r.room_id, r.last_read_at);
+  return rooms.map((r) => {
+    const lastRead = readBy.get(r.id);
+    const unread = (allBy.get(r.id) ?? []).filter((m) =>
+      !lastRead || new Date(m.created_at) > new Date(lastRead)).length;
+    return { ...r, last_message: lastBy.get(r.id) ?? null, unread };
+  });
+}
+
+/* ---------------- chat: xabarlar (tez, ortib boruvchi) ---------------- */
+/** ko'p fayl uchun BITTA so'rov — 200 xabar = 200 HTTP so'rov emas */
+async function signedMany(paths: string[]) {
+  const out = new Map<string, string>();
+  const uniq = [...new Set(paths.filter(Boolean))];
+  if (!uniq.length) return out;
+  try {
+    const { data } = await sb.storage.from('receipts').createSignedUrls(uniq, 86400);
+    for (const r of data ?? []) if (r?.path && r?.signedUrl) out.set(r.path, r.signedUrl);
+  } catch { /* pastda yakka tartibda */ }
+  for (const p of uniq.filter((x) => !out.has(x))) {
+    const { data } = await sb.storage.from('receipts').createSignedUrl(p, 86400);
+    if (data?.signedUrl) out.set(p, data.signedUrl);
+  }
+  return out;
+}
+
+/**
+ * `since` berilsa — faqat yangi xabarlar (chat qotmaydi: har 3 s da butun
+ * tarixni imzolangan URL'lar bilan qayta yuklash serverga juda og'ir edi).
+ */
+async function chatMessages(me: any, body: any) {
+  if (!body.roomId) throw new HttpError(400, 'roomId kerak');
+  const { data: mem } = await sb.from('chat_room_members').select('room_id')
+    .eq('room_id', body.roomId).eq('profile_id', me.id).maybeSingle();
+  if (!mem && me.role === 'student') {
+    // guruhga a'zo bo'lsa — chatga ham kirishi mumkin (aks holda "qotib qoladi")
+    const { data: room } = await sb.from('chat_rooms').select('group_id').eq('id', body.roomId).maybeSingle();
+    let ok = false;
+    if (room?.group_id) {
+      const { data: gm } = await sb.from('group_members').select('group_id')
+        .eq('group_id', room.group_id).eq('student_id', me.id).maybeSingle();
+      ok = !!gm;
+    }
+    if (!ok) {
+      // yopiq (DM) chat bo'lsa ham a'zo bo'lishi shart
+      throw new HttpError(403, 'Bu chatga ruxsat yo`q');
+    }
+    await sb.from('chat_room_members').upsert(
+      { room_id: body.roomId, profile_id: me.id },
+      { onConflict: 'room_id,profile_id' },
+    );
+  }
+
+  // Eslatma: `reply:messages!messages_reply_to_fkey` self-embed PGRST200 beradi.
+  const sel = 'id,room_id,sender_id,kind,body,file_url,reply_to,created_at,profiles!messages_sender_id_fkey(first_name,last_name,role,photo_url)';
+  let q = sb.from('messages').select(sel).eq('room_id', body.roomId);
+  q = body.since
+    ? q.gt('created_at', body.since).order('created_at', { ascending: true }).limit(100)
+    : q.order('created_at', { ascending: false }).limit(200);
+  const { data, error } = await q;
+  if (error) throw new HttpError(500, error.message);
+  const rows: any[] = data ?? [];
+  if (!body.since) rows.reverse();
+
+  const replyIds = [...new Set(rows.map((m) => m.reply_to).filter(Boolean))] as string[];
+  const replyMap = new Map<string, any>();
+  if (replyIds.length) {
+    const { data: reps } = await sb.from('messages').select('id,body,kind,sender_id').in('id', replyIds);
+    for (const r of reps ?? []) replyMap.set(r.id, r);
+  }
+  const urls = await signedMany(rows.map((m) => m.file_url).filter(Boolean));
+  return rows.map((m) => ({
+    ...m,
+    reply: m.reply_to ? replyMap.get(m.reply_to) ?? null : null,
+    file_url: m.file_url ? urls.get(m.file_url) ?? null : null,
+  }));
+}
+
 /* ---------------- router ---------------- */
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -160,6 +301,8 @@ Deno.serve(async (req) => {
       live_delete: liveDelete,
       module_save: moduleSave,
       module_delete: moduleDelete,
+      chat_rooms: chatRooms,
+      chat_messages: chatMessages,
     };
     const fn = map[body.action as string];
     if (!fn) throw new HttpError(400, `Noma'lum action: ${body.action}`);

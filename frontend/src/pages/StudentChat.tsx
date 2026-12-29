@@ -34,6 +34,8 @@ const sameMessages = (a: any[], b: any[]) =>
     m.id === b[i].id && m.body === b[i].body && m.kind === b[i].kind &&
     pathOf(m.file_url) === pathOf(b[i].file_url));
 
+const dedupe = (arr: any[]) => arr.filter((m, i) => arr.findIndex((x) => x.id === m.id) === i);
+
 /** barqaror "waveform" (xabar id dan) */
 function waveOf(id: string) {
   let h = 0;
@@ -208,198 +210,445 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
-/* ============================ guruh qo'ng'irog'i (mesh) ============================ */
-type CallPeer = { id: string; name: string; stream: MediaStream };
+/* ==================== guruh ovozli/video chati (Telegram uslubi) ==================== */
+/* Mesh WebRTC: har bir ishtirokchi qolganlariga to'g'ridan-to'g'ri ulanadi.
+   Audio uchun ~10 kishigacha qulay. TURN serverlari mobil operator NAT'ini
+   (CGNAT) chetlab o'tish uchun qo'shilgan — ulagichsiz ovoz ulanmasdi. */
+type CallPeer = { id: string; name: string; stream?: MediaStream; speaking?: boolean; muted?: boolean };
 
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['stun:stun.cloudflare.com:3478'] },
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+];
+const MAX_PEERS = 10;
+
+const hueOf = (s: string) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) & 0xffff;
+  return h % 360;
+};
+
+/** stream'ni <video> ga ulash — srcObject (iOS uchun playsInline + muted) */
+function MediaTile({ peer, local, video }: { peer: CallPeer; local?: boolean; video?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const vt = peer.stream?.getVideoTracks?.() ?? [];
+  const hasVideo = !!video && vt.length > 0 && vt[0].enabled !== false;
+  useEffect(() => {
+    const v = ref.current;
+    if (v && peer.stream) {
+      if (v.srcObject !== peer.stream) v.srcObject = peer.stream;
+      v.play().catch(() => {});
+    }
+  }, [peer.stream, hasVideo]);
+
+  if (hasVideo) {
+    return (
+      <div className={`vc-vtile ${peer.speaking ? 'speaking' : ''}`}>
+        <video ref={ref} autoPlay playsInline muted={local} />
+        <span className="nm">{peer.name}{local ? ' (siz)' : ''}</span>
+        {!local && <span className="vc-on" />}
+      </div>
+    );
+  }
+  return (
+    <div className={`vc-p ${peer.speaking ? 'speaking' : ''}`}>
+      <span className="vc-av" style={{ background: `hsl(${hueOf(peer.name)} 45% 42%)` }}>
+        {(peer.name || '?').trim()[0]?.toUpperCase()}
+        {peer.muted && <span className="vc-mute">🔇</span>}
+      </span>
+      <span className="nm">{peer.name}{local ? ' (siz)' : ''}</span>
+    </div>
+  );
+}
+
+function CallScreen(props: {
+  title: string;
+  me: any;
+  local: MediaStream | null;
+  video: boolean;
+  muted: boolean;
+  peers: CallPeer[];
+  seconds: number;
+  onMute: () => void;
+  onCam: () => void;
+  onLeave: () => void;
+}) {
+  const { title, me, local, video, muted, peers, seconds, onMute, onCam, onLeave } = props;
+  const [showList, setShowList] = useState(false);
+  const total = peers.length + 1;
+  const self: CallPeer = { id: 'me', name: me?.first_name ?? 'Siz', stream: local ?? undefined, muted };
+  return (
+    <div className="vc-screen">
+      <div className="vc-top">
+        <p className="vc-title">{title}</p>
+        <p className="vc-sub">
+          {total} ishtirokchi · {video ? 'video' : 'ovozli'} chat · {fmtSecs(seconds)}
+        </p>
+      </div>
+
+      <div className="vc-grid">
+        <MediaTile peer={self} local video={video} />
+        {peers.map((p) => <MediaTile key={p.id} peer={p} video={!!p.stream?.getVideoTracks().length} />)}
+      </div>
+
+      {peers.length === 0 && (
+        <p className="vc-hint">Guruhdoshlar 📞 tugma orqali qo'shiladi — sizni kutmoqda</p>
+      )}
+
+      {showList && (
+        <div className="vc-list">
+          <p className="text-[12px] opacity-60 px-1 pb-1">Ishtirokchilar ({total})</p>
+          {[{ id: 'me', name: `${me?.first_name ?? 'Siz'} (siz)`, muted }, ...peers].map((p) => (
+            <p key={p.id} className="flex items-center gap-2 text-[13.5px] py-1">
+              <span className="w-6 h-6 rounded-full grid place-items-center text-[11px]"
+                style={{ background: `hsl(${hueOf(p.name)} 45% 42%)` }}>
+                {(p.name || '?')[0]}
+              </span>
+              <span className="flex-1 truncate">{p.name}</span>
+              <span className="opacity-60">{p.muted ? '🔇' : '🎙'}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
+      <div className="vc-bar">
+        <button onClick={() => setShowList((v) => !v)} className={`vc-btn sm ${showList ? 'off' : ''}`} aria-label="ishtirokchilar">
+          👥
+        </button>
+        <button onClick={onMute} className={`vc-btn ${muted ? 'off' : ''}`} aria-label="mikrofon">
+          {muted ? '🔇' : '🎙'}
+        </button>
+        <button onClick={onCam} className={`vc-btn ${video ? '' : 'off'}`} aria-label="kamera">🎥</button>
+        <button onClick={onLeave} className="vc-btn end" aria-label="chiqish">📴</button>
+      </div>
+    </div>
+  );
+}
+
+/** guruh qo'ng'irog'i: kanal `call:<roomId>`, event `sig` */
 function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => void) {
   const [status, setStatus] = useState<'idle' | 'live'>('idle');
   const [video, setVideo] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [local, setLocal] = useState<MediaStream | null>(null);
   const [peers, setPeers] = useState<CallPeer[]>([]);
-  const localStream = useRef<MediaStream | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const [others, setOthers] = useState<Record<string, { name: string; video: boolean; at: number }>>({});
+
   const pcs = useRef(new Map<string, RTCPeerConnection>());
   const info = useRef(new Map<string, CallPeer>());
-  const ch = useRef<any>(null);
-  const sbRef = useRef<any>(null);
+  const localStream = useRef<MediaStream | null>(null);
   const live = useRef(false);
   const videoOn = useRef(false);
   const meRef = useRef<any>(null);
+  meRef.current = me;
   const joinSeen = useRef(onJoinSeen);
   joinSeen.current = onJoinSeen;
-  meRef.current = me;
 
-  const publish = useCallback(() => setPeers([...info.current.values()]), []);
-  const send = useCallback((payload: any) => {
-    ch.current?.send({ type: 'broadcast', event: 'sig', payload: { ...payload, from: meRef.current?.id } });
-  }, []);
+  const api = useRef<{ join: (v: boolean) => void; leave: () => void; mute: () => void; cam: () => void }>({
+    join: () => {}, leave: () => {}, mute: () => {}, cam: () => {},
+  });
 
-  const closePeer = useCallback((peerId: string) => {
-    const pc = pcs.current.get(peerId);
-    if (pc) { try { pc.close(); } catch { /* ignore */ } pcs.current.delete(peerId); }
-    if (info.current.delete(peerId)) publish();
-  }, [publish]);
+  const publish = () => {
+    const speaking = speakingRef.current;
+    setPeers([...info.current.values()].map((p) => ({ ...p, speaking: speaking.has(p.id) })));
+  };
 
-  const pcFor = useCallback((peerId: string, name?: string) => {
-    const existing = pcs.current.get(peerId);
-    if (existing) return existing;
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
-    });
-    localStream.current?.getTracks().forEach((t) => pc.addTrack(t, localStream.current!));
-    pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', to: peerId, candidate: e.candidate }); };
-    pc.ontrack = (e) => {
-      const stream = e.streams[0] ?? new MediaStream([e.track]);
-      const known = info.current.get(peerId);
-      info.current.set(peerId, { id: peerId, name: known?.name ?? name ?? 'Ishtirokchi', stream });
-      publish();
-    };
-    pc.onconnectionstatechange = () => {
-      if (['failed', 'closed'].includes(pc.connectionState)) closePeer(peerId);
-    };
-    pcs.current.set(peerId, pc);
-    return pc;
-  }, [send, publish, closePeer]);
+  /* ---- ovoz faolligi (kim gapiryapti) — yengil tahlilchi ---- */
+  const speakingRef = useRef<Set<string>>(new Set());
+  const analysers = useRef(new Map<string, AnalyserNode>());
+  const audioCtx = useRef<AudioContext | null>(null);
+  const watchRef = useRef<any>(null);
 
-  const handle = useCallback(async (p: any) => {
-    if (!p || p.from === meRef.current?.id) return;
-    if (p.to && p.to !== meRef.current?.id) return;
+  const attachLevel = (id: string, stream: MediaStream) => {
     try {
-      if (p.type === 'join' || p.type === 'here') {
-        if (!live.current) { if (p.type === 'join') joinSeen.current(p); return; }
-        // "glare" bo'lmasin: id'si katta tomon offer yuboradi, kichigi javob beradi
-        if (!info.current.has(p.from)) {
-          info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: new MediaStream() });
-          publish();
-        }
-        if ((meRef.current?.id ?? '') > p.from) {
-          const pc = pcFor(p.from, p.name);
-          if (pc.signalingState === 'stable') {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            send({ type: 'offer', to: p.from, sdp: offer, name: meRef.current?.first_name, video: videoOn.current });
-          }
-        } else if (p.type === 'join') {
-          // kichik id — o'zimni tanishtiramiz, offer katta tomondan keladi
-          send({ type: 'here', to: p.from, name: meRef.current?.first_name });
-        }
-      } else if (p.type === 'offer') {
-        if (!live.current) return;
-        const pc = pcFor(p.from, p.name);
-        await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        info.current.set(p.from, {
-          id: p.from, name: p.name ?? 'Ishtirokchi',
-          stream: info.current.get(p.from)?.stream ?? new MediaStream(),
-        });
-        publish();
-        send({ type: 'answer', to: p.from, sdp: answer, name: meRef.current?.first_name });
-      } else if (p.type === 'answer') {
-        const pc = pcs.current.get(p.from);
-        if (pc) await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
-      } else if (p.type === 'ice') {
-        const pc = pcs.current.get(p.from);
-        if (pc && p.candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(p.candidate)); } catch { /* ignore */ } }
-      } else if (p.type === 'leave' || p.type === 'end') {
-        closePeer(p.from);
-      }
-    } catch { /* signaling xatosi — qolgan ishtirokchilarga ta'sir qilmaydi */ }
-  }, [pcFor, publish, send, closePeer]);
+      const Ctx: any = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx.current) audioCtx.current = new Ctx();
+      const ctx = audioCtx.current!;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const an = ctx.createAnalyser();
+      an.fftSize = 256;
+      ctx.createMediaStreamSource(stream).connect(an);
+      analysers.current.set(id, an);
+    } catch { /* faollik ko'rsatkichi ixtiyoriy */ }
+  };
 
-  const ensureChannel = useCallback(async () => {
-    if (!roomId) return null;
-    if (ch.current) return ch.current;
-    const sb = sbRef.current ?? (sbRef.current = await getSupabase());
-    const c = sb.channel(`call:${roomId}`, { config: { broadcast: { self: false } } });
-    c.on('broadcast', { event: 'sig' }, ({ payload }: any) => handle(payload));
-    await c.subscribe();
-    ch.current = c;
-    return c;
-  }, [roomId, handle]);
-
-  const leave = useCallback(() => {
-    send({ type: 'leave' });
-    pcs.current.forEach((pc) => { try { pc.close(); } catch { /* ignore */ } });
-    pcs.current.clear(); info.current.clear();
-    localStream.current?.getTracks().forEach((t) => t.stop());
-    localStream.current = null;
-    live.current = false; videoOn.current = false;
-    setStatus('idle'); setPeers([]); setVideo(false); setMuted(false);
-  }, [send]);
-
-  const join = useCallback(async (withVideo: boolean) => {
-    if (live.current) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: withVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
+  const startWatch = () => {
+    if (watchRef.current) return;
+    watchRef.current = setInterval(() => {
+      const now = new Set<string>();
+      analysers.current.forEach((an, id) => {
+        const buf = new Uint8Array(an.frequencyBinCount);
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        if (Math.sqrt(sum / buf.length) > 0.02) now.add(id);
       });
-      localStream.current = stream;
-      live.current = true; videoOn.current = withVideo;
-      setStatus('live'); setVideo(withVideo); setMuted(false); setPeers([]);
-      try { await ensureChannel(); } catch { /* realtime bo'lmasa ham imkon bor */ }
-      send({ type: 'join', name: meRef.current?.first_name, video: withVideo });
-      haptic('medium');
-    } catch {
-      notifyHaptic('error');
-      popup('Mikrofon/kamera ruxsati kerak — Telegram sozlamalaridan ruxsat bering');
-    }
-  }, [ensureChannel, send]);
+      const prev = speakingRef.current;
+      const changed = now.size !== prev.size || [...now].some((x) => !prev.has(x));
+      if (changed) { speakingRef.current = now; publish(); }
+    }, 400);
+  };
 
-  const toggleMute = useCallback(() => {
-    const tracks = localStream.current?.getAudioTracks() ?? [];
-    const next = !(tracks[0]?.enabled ?? true);
-    tracks.forEach((t) => { t.enabled = next; });
-    setMuted(!next);
-    haptic('light');
-  }, []);
-
-  const toggleCam = useCallback(() => {
-    const tracks = localStream.current?.getVideoTracks() ?? [];
-    if (!tracks.length) return;
-    const next = !(tracks[0]?.enabled ?? true);
-    tracks.forEach((t) => { t.enabled = next; });
-    setVideo(next);
-    haptic('light');
-  }, []);
-
-  // kanalga doim obuna — guruhda kim qo'ng'iroqqa kirganini bilish uchun
   useEffect(() => {
     if (!roomId) return;
-    ensureChannel().catch(() => {});
+    let disposed = false;
+    let channel: any = null;
+    let tick: any = null;
+    let stateTimer: any = null;
+    let pruned = 0;
+    let sbRef: any = null;
+
+    const post = (payload: any) => {
+      try {
+        channel?.send({
+          type: 'broadcast', event: 'sig',
+          payload: { ...payload, from: meRef.current?.id, name: meRef.current?.first_name },
+        });
+      } catch { /* kanal hali tayyor emas */ }
+    };
+
+    const tune = (pc: RTCPeerConnection) => {
+      pc.getSenders().forEach(async (s) => {
+        if (!s.track) return;
+        try {
+          const p = s.getParameters();
+          if (!p.encodings?.length) p.encodings = [{}];
+          p.encodings[0].maxBitrate = s.track.kind === 'audio' ? 32000 : 180000;
+          await s.setParameters(p);
+        } catch { /* ba'zi brauzerlarda yo'q */ }
+      });
+    };
+
+    const closePeer = (id: string) => {
+      const pc = pcs.current.get(id);
+      if (pc) { try { pc.close(); } catch { /* ignore */ } pcs.current.delete(id); }
+      analysers.current.delete(id);
+      speakingRef.current.delete(id);
+      if (info.current.delete(id)) publish();
+    };
+
+    const pcFor = (id: string, name?: string) => {
+      const old = pcs.current.get(id);
+      if (old) return old;
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 2 });
+      localStream.current?.getTracks().forEach((t) => pc.addTrack(t, localStream.current!));
+      pc.onicecandidate = (e) => { if (e.candidate) post({ type: 'ice', to: id, candidate: e.candidate }); };
+      pc.ontrack = (e) => {
+        const stream = e.streams[0] ?? new MediaStream([e.track]);
+        const known = info.current.get(id);
+        info.current.set(id, { id, name: known?.name ?? name ?? 'Ishtirokchi', stream });
+        attachLevel(id, stream);
+        startWatch();
+        publish();
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') closePeer(id);
+      };
+      pcs.current.set(id, pc);
+      if (!info.current.has(id)) {
+        info.current.set(id, { id, name: name ?? 'Ishtirokchi', stream: new MediaStream() });
+        publish();
+      }
+      return pc;
+    };
+
+    const offerTo = async (id: string) => {
+      const pc = pcFor(id);
+      if (pc.signalingState !== 'stable') return;
+      const offer = await pc.createOffer({ offerToReceiveAudio: true });
+      await pc.setLocalDescription(offer);
+      tune(pc);
+      post({ type: 'offer', to: id, sdp: offer, video: videoOn.current });
+    };
+
+    const handle = async (p: any) => {
+      if (!p || !p.from || p.from === meRef.current?.id) return;
+      if (p.to && p.to !== meRef.current?.id) return;
+      try {
+        if (p.type === 'state') {
+          setOthers((prev) => ({ ...prev, [p.from]: { name: p.name ?? 'Ishtirokchi', video: !!p.video, at: Date.now() } }));
+          return;
+        }
+        if (p.type === 'join') {
+          if (!live.current) { joinSeen.current(p); return; }
+          info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: info.current.get(p.from)?.stream ?? new MediaStream() });
+          publish();
+          post({ type: 'here', to: p.from, video: videoOn.current });
+          // takroriy offer (glare) bo'lmasin: faqat id'si katta tomon offer yuboradi
+          if ((meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
+          return;
+        }
+        if (p.type === 'here') {
+          if (!live.current) { joinSeen.current(p); return; }
+          if (!info.current.has(p.from)) info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: new MediaStream() });
+          publish();
+          if ((meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
+          return;
+        }
+        if (p.type === 'offer') {
+          if (!live.current || pcs.current.size >= MAX_PEERS) return;
+          const pc = pcFor(p.from, p.name);
+          await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          tune(pc);
+          post({ type: 'answer', to: p.from, sdp: answer });
+          return;
+        }
+        if (p.type === 'answer') {
+          const pc = pcs.current.get(p.from);
+          if (pc && pc.signalingState === 'have-local-offer') await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+          return;
+        }
+        if (p.type === 'ice') {
+          const pc = pcs.current.get(p.from);
+          if (pc && p.candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(p.candidate)); } catch { /* ignore */ } }
+          return;
+        }
+        if (p.type === 'leave' || p.type === 'end') closePeer(p.from);
+      } catch { /* signalizatsiya xatosi boshqalarga ta'sir qilmaydi */ }
+    };
+
+    api.current = {
+      join: (withVideo: boolean) => {
+        if (live.current) return;
+        navigator.mediaDevices
+          .getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: withVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
+          })
+          .then((stream) => {
+            if (disposed) { stream.getTracks().forEach((t) => t.stop()); return; }
+            localStream.current = stream;
+            live.current = true;
+            videoOn.current = withVideo;
+            setLocal(stream);
+            setStatus('live');
+            setVideo(withVideo);
+            setMuted(false);
+            setSeconds(0);
+            attachLevel('me', stream);
+            startWatch();
+            post({ type: 'join', video: withVideo });
+            haptic('medium');
+            tick = setInterval(() => setSeconds((s) => s + 1), 1000);
+            stateTimer = setInterval(() => post({ type: 'state', video: videoOn.current }), 9000);
+            pruned = setInterval(() => {
+              const now = Date.now();
+              setOthers((prev) => {
+                const next: any = {};
+                let changed = false;
+                for (const [k, v] of Object.entries(prev)) {
+                  if (now - (v as any).at < 24000) next[k] = v; else changed = true;
+                }
+                return changed ? next : prev;
+              });
+            }, 8000);
+          })
+          .catch(() => {
+            notifyHaptic('error');
+            popup('Mikrofon/kamera ruxsati kerak — Telegram sozlamalaridan ruxsat bering');
+          });
+      },
+      leave: () => {
+        post({ type: 'leave' });
+        pcs.current.forEach((pc) => { try { pc.close(); } catch { /* ignore */ } });
+        pcs.current.clear();
+        info.current.clear();
+        analysers.current.clear();
+        speakingRef.current.clear();
+        localStream.current?.getTracks().forEach((t) => t.stop());
+        localStream.current = null;
+        live.current = false;
+        videoOn.current = false;
+        clearInterval(tick); clearInterval(stateTimer); clearInterval(pruned);
+        setLocal(null); setStatus('idle'); setPeers([]); setVideo(false); setMuted(false); setSeconds(0);
+      },
+      mute: () => {
+        const tracks = localStream.current?.getAudioTracks() ?? [];
+        if (!tracks.length) return;
+        const nextOn = !tracks[0].enabled;
+        tracks.forEach((t) => { t.enabled = nextOn; });
+        setMuted(!nextOn);
+        publish();
+        haptic('light');
+      },
+      cam: () => {
+        const tracks = localStream.current?.getVideoTracks() ?? [];
+        if (!tracks.length) { popup("Kamera o'chiq — 🎥 tugma bilan video rejimda qo'shiling"); return; }
+        const nextOn = !tracks[0].enabled;
+        tracks.forEach((t) => { t.enabled = nextOn; });
+        setVideo(nextOn);
+        publish();
+        haptic('light');
+      },
+    };
+
+    // kanalga obuna — chatda "kim qo'ng'iroqda" ko'rinishi uchun ham kerak
+    (async () => {
+      try {
+        const sb = await getSupabase();
+        if (disposed) return;
+        sbRef = sb;
+        channel = sb.channel(`call:${roomId}`, { config: { broadcast: { self: false } } });
+        channel.on('broadcast', { event: 'sig' }, ({ payload }: any) => { handle(payload); });
+        await new Promise<void>((res) => {
+          const t = setTimeout(res, 5000);
+          channel.subscribe((st: string) => {
+            if (['SUBSCRIBED', 'CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(st)) { clearTimeout(t); res(); }
+          });
+        });
+        post({ type: 'state', video: false }); // men ham onlineman
+      } catch { /* realtime bo'lmasa — polling zaxira, qo'ng'iroq ishlamaydi */ }
+    })();
+
     return () => {
-      if (ch.current) { try { sbRef.current?.removeChannel(ch.current); } catch { /* ignore */ } ch.current = null; }
+      disposed = true;
+      post({ type: 'leave' });
+      clearInterval(tick); clearInterval(stateTimer); clearInterval(pruned); clearInterval(watchRef.current);
+      watchRef.current = null;
       pcs.current.forEach((pc) => { try { pc.close(); } catch { /* ignore */ } });
-      pcs.current.clear(); info.current.clear();
+      pcs.current.clear();
+      info.current.clear();
+      analysers.current.clear();
+      speakingRef.current.clear();
       localStream.current?.getTracks().forEach((t) => t.stop());
       localStream.current = null;
       live.current = false;
-      setStatus('idle'); setPeers([]);
+      try { audioCtx.current?.close(); } catch { /* ignore */ }
+      audioCtx.current = null;
+      if (channel && sbRef) { try { sbRef.removeChannel(channel); } catch { /* ignore */ } }
+      channel = null;
+      setLocal(null);
+      setPeers([]);
+      setStatus('idle');
     };
-  }, [roomId, ensureChannel]);
+  }, [roomId]);
 
-  return { status, video, muted, peers, localStream, join, leave, toggleMute, toggleCam };
-}
-
-/* qo'ng'iroqdagi ishtirokchi plitasi */
-function CallTile({ peer, local, video }: { peer: { name: string; stream?: MediaStream }; local?: boolean; video?: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current && peer.stream) ref.current.srcObject = peer.stream;
-  }, [peer.stream]);
-  return (
-    <div className="call-tile">
-      <video ref={ref} autoPlay playsInline muted={local} />
-      {!video && (
-        <div className="absolute inset-0 grid place-items-center bg-[#101820]">
-          <span className="w-14 h-14 rounded-full bg-white/15 text-white grid place-items-center text-[20px] font-semibold">
-            {(peer.name ?? '?')[0]}
-          </span>
-        </div>
-      )}
-      <span className="name">{peer.name}{local ? ' (siz)' : ''}</span>
-    </div>
-  );
+  return {
+    status,
+    video,
+    muted,
+    local,
+    peers,
+    seconds,
+    others,
+    join: (v = false) => api.current.join(v),
+    leave: () => api.current.leave(),
+    toggleMute: () => api.current.mute(),
+    toggleCam: () => api.current.cam(),
+  };
 }
 
 /* ============================ asosiy sahifa ============================ */
@@ -480,22 +729,33 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     }
   }, [recording]);
 
-  /* ---------- xabarlarni yuklash ---------- */
-  const loadMessages = useCallback(async (id: string, opts?: { quiet?: boolean; force?: boolean }) => {
+  /* ---------- xabarlarni yuklash ----------
+     `since` bilan faqat yangi xabarlar olinadi: har 3.5 s da butun tarixni
+     (rasm/ovoz uchun imzolangan URL'lar bilan) qayta yuklash chatni qotirardi. */
+  const sinceRef = useRef<string | null>(null);
+
+  const loadMessages = useCallback(async (id: string, opts?: { quiet?: boolean; force?: boolean; since?: boolean }) => {
     if (!opts?.quiet) setLoadingMsgs(true);
     try {
-      const list = (await call<any[]>('chat_messages', { roomId: id })) ?? [];
+      const payload: Record<string, unknown> = { roomId: id };
+      if (opts?.since && sinceRef.current) payload.since = sinceRef.current;
+      const list = (await call<any[]>('chat_messages', payload, { retry: false })) ?? [];
+      if (list.length) sinceRef.current = list[list.length - 1].created_at ?? sinceRef.current;
       setMsgs((prev) => {
-        const merged = mergeMessages(prev, list, !!opts?.force);
+        // `since` rejimida faqat yangilari keladi — eskilariga tegmaymiz
+        const base = opts?.since ? mergeMessages(prev, list, false) : mergeMessages(prev, list, !!opts?.force);
+        const merged = opts?.since ? dedupe([...prev, ...base.filter((m) => !prev.some((p) => p.id === m.id))]) : base;
         return sameMessages(prev, merged) ? prev : merged;
       });
       const lastId = list[list.length - 1]?.id ?? null;
       if (lastId && lastId !== lastReadId.current) {
         lastReadId.current = lastId;
-        call('chat_read', { roomId: id }).then(() => rooms.reload()).catch(() => {});
+        call('chat_read', { roomId: id }, { retry: false }).then(() => rooms.reload()).catch(() => {});
       }
-    } catch (e: any) { popup(e.message); }
-    finally { if (!opts?.quiet) setLoadingMsgs(false); }
+    } catch (e: any) {
+      // tarmoq xatosi — bir marta ogohlantiramiz, keyingi urinishlar jimgina
+      if (!opts?.quiet) popup(e.message);
+    } finally { if (!opts?.quiet) setLoadingMsgs(false); }
   }, []);
 
   useEffect(() => {
@@ -511,24 +771,31 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     let cancelled = false;
     let sb: any = null;
     let ch: any = null;
-    loadMessages(roomId);
+    sinceRef.current = null;
+    loadMessages(roomId); // to'liq ro'yxat (birinchi ochilish)
     getSupabase()
       .then((client) => {
         if (cancelled) return;
         sb = client;
         ch = client.channel(`room:${roomId}`, { config: { broadcast: { self: true } } });
-        ch.on('broadcast', { event: 'msg' }, () => { loadMessages(roomId, { quiet: true }); rooms.reload(); }).subscribe();
+        // realtime kelsa darhol, kelmasa 3.5 s polling — ikkalasi ham arzon
+        ch.on('broadcast', { event: 'msg' }, () => { loadMessages(roomId, { quiet: true, since: true }); rooms.reload(); }).subscribe();
         roomCh.current = ch;
       })
       .catch(() => { /* polling zaxira */ });
+
     const poll = setInterval(() => {
-      if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true });
-    }, 4000);
+      if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true, since: true });
+    }, 3500);
+    // o'chirilgan xabarlar ham ko'rinishi uchun kamdan-kam to'liq yangilash
+    const full = setInterval(() => {
+      if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true, force: true });
+    }, 45000);
     const onVis = () => { if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true, force: true }); };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       cancelled = true;
-      clearInterval(poll);
+      clearInterval(poll); clearInterval(full);
       document.removeEventListener('visibilitychange', onVis);
       if (sb && ch) sb.removeChannel(ch);
       roomCh.current = null;
@@ -555,7 +822,10 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     setSending(true);
     try {
       const saved: any = await call('chat_send', { roomId, body, replyTo: reply?.id ?? null, ...payload });
-      if (saved?.id) setMsgs((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      if (saved?.id) {
+        setMsgs((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+        if (saved.created_at) sinceRef.current = sinceRef.current && sinceRef.current > saved.created_at ? sinceRef.current : saved.created_at;
+      }
       setText(''); setReply(null);
       roomCh.current?.send({ type: 'broadcast', event: 'msg', payload: { id: saved?.id } });
       haptic();
@@ -735,7 +1005,11 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         {rooms.loading && <Spinner />}
         {rooms.error && <ErrorBox text={rooms.error} onRetry={rooms.reload} />}
         {!rooms.loading && (rooms.data ?? []).length === 0 && (
-          <div className="card p-6 text-center text-[13px] text-tg-hint">Chatlar yo'q</div>
+          <div className="card p-6 text-center text-[13px] text-tg-hint">
+            {role === 'student'
+              ? "Chat hali yo'q — siz hech qanday guruhga qo'shilmagansiz. Ustoz yoki admin guruhga qo'shsa, chat avtomatik paydo bo'ladi."
+              : "Chatlar yo'q — guruh yarating, chati avtomatik ochiladi."}
+          </div>
         )}
         <div className="list">
           {(rooms.data ?? []).map((r: any) => (
@@ -776,40 +1050,24 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   });
 
   const inCall = roomCall.status === 'live';
+  const liveOthers = Object.keys(roomCall.others).length;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 chat-bg -mx-3 px-3">
-      {/* --- guruh qo'ng'irog'i --- */}
+      {/* --- guruh ovozli/video chati (Telegram uslubi) --- */}
       {inCall && (
-        <div className="fixed inset-0 z-50 bg-[#0b1219] flex flex-col items-center justify-between p-4 pt-8 pb-8">
-          <div className="text-center">
-            <p className="text-white/90 text-[17px] font-semibold">{activeRoom?.title}</p>
-            <p className="text-white/50 text-[12.5px] mt-0.5">
-              {roomCall.peers.length + 1} ishtirokchi · {roomCall.video ? 'video' : 'ovozli'} qo'ng'iroq
-            </p>
-          </div>
-
-          <div className="call-grid">
-            <CallTile peer={{ name: me?.first_name ?? 'Siz', stream: roomCall.localStream.current ?? undefined }} local video={roomCall.video} />
-            {roomCall.peers.map((p) => (
-              <CallTile key={p.id} peer={p} video={!!p.stream?.getVideoTracks().length} />
-            ))}
-          </div>
-
-          {roomCall.peers.length === 0 && (
-            <p className="text-white/50 text-[12.5px] text-center">
-              Guruhdoshlar kirishini kutmoqda… ular chatdagi 📞 tugma orqali qo'shiladi
-            </p>
-          )}
-
-          <div className="flex items-center gap-4">
-            <button onClick={roomCall.toggleMute} className={`call-btn ${roomCall.muted ? 'off' : ''}`} aria-label="mikrofon">
-              {roomCall.muted ? '🔇' : '🎙'}
-            </button>
-            <button onClick={roomCall.toggleCam} className={`call-btn ${roomCall.video ? '' : 'off'}`} aria-label="kamera">🎥</button>
-            <button onClick={roomCall.leave} className="call-btn end" aria-label="tugatish">📴</button>
-          </div>
-        </div>
+        <CallScreen
+          title={activeRoom?.title ?? 'Guruh chati'}
+          me={me}
+          local={roomCall.local}
+          video={roomCall.video}
+          muted={roomCall.muted}
+          peers={roomCall.peers}
+          seconds={roomCall.seconds}
+          onMute={roomCall.toggleMute}
+          onCam={roomCall.toggleCam}
+          onLeave={roomCall.leave}
+        />
       )}
 
       {/* --- sarlavha --- */}
@@ -821,8 +1079,9 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
             {inCall ? `qo'ng'iroqda · ${roomCall.peers.length + 1}` : `${msgs.length} xabar`}
           </p>
         </div>
-        <button onClick={() => (inCall ? roomCall.leave() : roomCall.join(false))}
-          className={`w-9 h-9 rounded-full grid place-items-center ${inCall ? 'bg-ok text-tg-btnText' : 'bg-tg-surface'}`} aria-label="ovozli qo'ng'iroq">
+        <button onClick={() => (inCall ? roomCall.toggleMute() : roomCall.join(false))}
+          className={`w-9 h-9 rounded-full grid place-items-center ${inCall ? (roomCall.muted ? 'bg-bad text-tg-btnText' : 'bg-ok text-tg-btnText') : 'bg-tg-surface'}`}
+          aria-label="ovozli chat">
           <Svg d={ICONS.mic} size={18} />
         </button>
         <button onClick={() => (inCall ? roomCall.toggleCam() : roomCall.join(true))}
@@ -832,6 +1091,18 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       </div>
 
       {/* --- kimdir qo'ng'iroqqa kirdi --- */}
+      {!inCall && !incoming && liveOthers > 0 && (
+        <button onClick={() => roomCall.join(false)}
+          className="live-bar mb-1">
+          <span className="live-dot" />
+          <span className="flex-1 text-left text-[13px]">
+            <b>Ovozli chat</b> · {liveOthers + 1} kishi
+            <span className="block text-[11.5px] text-tg-hint">Qo'shilish uchun bosing</span>
+          </span>
+          <span className="text-[12px] font-medium text-tg-accent">Qo'shilish</span>
+        </button>
+      )}
+
       {!inCall && incoming && (
         <button onClick={() => { roomCall.join(false); setIncoming(null); }}
           className="flex items-center gap-2 bg-tg-sec rounded-xl px-3 py-2 mb-1 text-left">
@@ -972,16 +1243,22 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   );
 }
 
+let roomsCache: any[] | null = null; // tab almashtirilganda chat ro'yxati darhol ko'rinadi
+
 function useRoomList() {
-  const [data, setData] = useState<any[] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any[] | null>(roomsCache);
+  const [loading, setLoading] = useState(!roomsCache);
   const [error, setError] = useState<string | null>(null);
   const load = useRef<(quiet?: boolean) => Promise<void>>();
   load.current = async (quiet = false) => {
-    if (!quiet) { setLoading(true); setError(null); }
-    try { setData(await call<any[]>('chat_rooms')); }
-    catch (e: any) { if (!quiet) setError(e.message); }
-    finally { if (!quiet) setLoading(false); }
+    if (!quiet && !roomsCache) { setLoading(true); setError(null); }
+    try {
+      const list = await call<any[]>('chat_rooms', {}, { retry: false });
+      roomsCache = list;
+      setData(list);
+      setError(null);
+    } catch (e: any) { if (!roomsCache) setError(e.message); }
+    finally { setLoading(false); }
   };
   useEffect(() => { load.current?.(); }, []);
   return { data, loading, error, reload: () => load.current?.(true) };

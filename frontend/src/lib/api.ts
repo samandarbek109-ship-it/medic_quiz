@@ -34,7 +34,12 @@ const FN_MANAGE = `${URL}/functions/v1/tg-manage`;
 
 // qaysi action qaysi edge function'da
 // tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
-const MANAGE_ACTIONS = new Set(['live_save', 'live_delete', 'module_save', 'module_delete']);
+const MANAGE_ACTIONS = new Set([
+  'live_save', 'live_delete', 'module_save', 'module_delete',
+  'chat_rooms', 'chat_messages', // tez, ortib boruvchi o'qish (since)
+]);
+// o'qish amallari: tg-manage yiqilsa tg-api'dan olinadi (chat hech qachon bo'sh qolmaydi)
+const READ_FALLBACK = new Set(['chat_rooms', 'chat_messages']);
 
 const ADMIN_ACTIONS = new Set([
   'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
@@ -42,23 +47,68 @@ const ADMIN_ACTIONS = new Set([
   'admin_block', 'admin_payments', 'admin_payment_review', 'admin_analytics', 'subscription_set',
 ]);
 
-/** tg-api edge function chaqiruvi (initData bilan autentifikatsiya) */
-export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+/** bitta HTTP urinish (timeout bilan) */
+async function postOnce(url: string, body: string, timeoutMs: number): Promise<any> {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${KEY}` },
+      body,
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    const json = await res.json().catch(() => ({ ok: false, error: `Server xatosi (${res.status})` }));
+    if (!json?.ok) {
+      const e: any = new Error(json?.error ?? `Server xatosi (${res.status})`);
+      e.fatal = true; // biznes-xato: qayta urinish/fallback kerak emas
+      throw e;
+    }
+    return json.data;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** tg-api edge function chaqiruvi (initData bilan autentifikatsiya)
+ *  - 18 s timeout: sekin tarmoqda UI abadiy "yuklanmoqda"da qotib qolmaydi
+ *  - tarmoq xatosida 1 marta avtomatik qayta urinish
+ *  - tg-manage'dagi action topilmasa — tg-api'ga zaxira yo'l */
+export async function call<T = any>(
+  action: string,
+  payload: Record<string, unknown> = {},
+  opts: { timeoutMs?: number; retry?: boolean } = {},
+): Promise<T> {
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
   const url = MANAGE_ACTIONS.has(action) ? FN_MANAGE : ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${KEY}` },
-    body: JSON.stringify({ action, initData, ...payload }),
-  });
-  const body = await res.json().catch(() => ({ ok: false, error: `Server xatosi (${res.status})` }));
-  if (!body?.ok) throw new Error(body?.error ?? `Server xatosi (${res.status})`);
-  return body.data as T;
+  const body = JSON.stringify({ action, initData, ...payload });
+  const tries = opts.retry === false ? 1 : 2;
+  const timeoutMs = opts.timeoutMs ?? 18000;
+  let lastErr: any = null;
+
+  for (let i = 0; i < tries; i++) {
+    try {
+      return (await postOnce(url, body, timeoutMs)) as T;
+    } catch (e: any) {
+      lastErr = e;
+      if (e?.fatal) {
+        if (url !== FN_URL && (READ_FALLBACK.has(action) || /Noma'lum action|Not Found|404/i.test(e.message ?? ''))) {
+          try { return (await postOnce(FN_URL, body, timeoutMs)) as T; } catch { /* asl xatoni qaytaramiz */ }
+        }
+        throw e;
+      }
+      if (i === tries - 1) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+  if (lastErr?.name === 'AbortError') throw new Error('Server javob bermadi — internetni tekshirib, qayta urinib ko`ring');
+  throw new Error(lastErr?.message && lastErr.message !== 'Failed to fetch'
+    ? lastErr.message
+    : 'Internet aloqasi yo`q — qayta urinib ko`ring');
 }
 
-/** Mehmon rejimi: ochiq katalog (RLS public read) — real bazadan o'qish */
 export async function guestCatalog() {
   const supabase = await getSupabase();
   const { data: courses } = await supabase.from('courses').select('id,title,description,price_uzs').eq('is_active', true);
