@@ -27,8 +27,15 @@ export default function StudentLive() {
       await call('live_join', { sessionId: s.id });
       setActive({ id: s.id, startedAt: Date.now() });
       notifyHaptic('success');
-      popup('Darsga qo\'shildingiz. Zoom havolasi ochilmoqda…');
-      if (s.zoom_meeting_id) window.open(`https://zoom.us/j/${s.zoom_meeting_id}`, '_blank');
+      popup('Darsga qo\'shildingiz — havola ochilmoqda…');
+      // Zoom ID yoki tayyor havola (Zoom / Google Meet / YouTube Live)
+      const raw = String(s.zoom_meeting_id ?? '').trim();
+      if (raw) {
+        const url = /^https?:\/\//i.test(raw)
+          ? raw
+          : `https://zoom.us/j/${raw}${s.zoom_passcode ? `?pwd=${encodeURIComponent(s.zoom_passcode)}` : ''}`;
+        window.open(url, '_blank');
+      }
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
     finally { setBusy(false); }
