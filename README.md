@@ -19,8 +19,11 @@ PostgreSQL (RLS bilan) + Storage (receipts, recitations)
 ```
 
 - **Frontend** — `frontend/`: barcha sahifalar `tg-api` chaqiradi (`src/lib/api.ts`).
-- **API** — `supabase/functions/tg-api/index.ts`: 33 ta action (katalog, davomat, chat, testlar,
-  yodlash, moliya, o'qituvchi va admin amallari).
+- **API** —
+  - `supabase/functions/tg-api/index.ts` — o'quvchi oqimi: katalog, davomat, chat, testlar, yodlash, moliya (33 action)
+  - `supabase/functions/tg-admin/index.ts` — boshqaruv: a'zolar/rollar/blok, guruhlar, dars CRUD,
+    obuna, to'lovlar, analitika, DM ochish (18 action)
+  - `supabase/functions/tg-bot/index.ts` — bot webhooki (`/start` → Mini App tugmasi)
 - **Baza** — `supabase/migrations/`: sxema, RLS, leaderboard view, real o'quv kontenti.
 
 ## Baza sxemasi (22 jadval)
@@ -97,8 +100,16 @@ limit, `recitations` bucketiga yuklanadi, o'qituvchi navbatiga tushadi.
 **O'qituvchi:** tekshiruv navbati (ball/yulduz/izoh), dars qo'shish, davomat + jarimani bekor qilish,
 proktoring jurnali.
 
-**Admin:** foydalanuvchi rollari/blok, to'lov cheklarini tasdiqlash (obuna uzaytiriladi + bot xabari),
-analitika, qarzdorlar, audit jurnali.
+**Admin panel (5 bo'lim):**
+- **A'zolar** — kim ro'yxatdan o'tgani, izlash/filtrlash, rol berish, bloklash, obunani +30 kun uzaytirish, DM ochish
+- **Guruhlar** — guruh yaratish, o'qituvchi biriktirish, a'zolarni checkbox bilan boshqarish (chat avtomatik sinxron)
+- **Darslar** — to'liq CRUD: modul, video/PDF havola, davomiylik, muddat, vazifa (task/test/yodlash)
+- **Moliya** — cheklarni ko'rish/tasdiqlash, obuna avtomatik uzayadi + bot xabari
+- **Analitika** — statistika, tushum, qarzdorlar, audit jurnali
+- Adminlar `Ustoz` tabidan o'qituvchi panelining barcha imkoniyatlariga ham ega.
+
+**Chat:** guruh va shaxsiy (DM) xonalar, matn/rasm/fayl/**ovozli** va **video xabar** (ilova ichida yozib olish),
+reply, o'qilgan belgisi, realtime yangilanish, **1:1 audio/video qo'ng'iroq** (WebRTC + Supabase Realtime signaling).
 
 ## API actionlar
 

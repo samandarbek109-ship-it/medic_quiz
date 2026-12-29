@@ -1,120 +1,300 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call, fmtDate, fmtDateTime, fmtSum } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
-import { haptic, notifyHaptic, popup } from '../lib/telegram';
+import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
+import LessonsManager from '../components/LessonsManager';
 
 const TABS = [
-  { id: 'users', label: 'Foydalanuvchi' },
-  { id: 'finance', label: 'Moliya' },
-  { id: 'stats', label: 'Analitika' },
+  { id: 'users', label: '👥 A\'zolar' },
+  { id: 'groups', label: '🏫 Guruhlar' },
+  { id: 'lessons', label: '📚 Darslar' },
+  { id: 'finance', label: '💳 Moliya' },
+  { id: 'stats', label: '📊 Analitika' },
 ];
 
 export default function AdminPanel() {
   const [tab, setTab] = useState('users');
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-1 overflow-x-auto no-scrollbar">
+        {TABS.map((t) => (
+          <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
+            className={`whitespace-nowrap flex-1 py-1.5 px-2 rounded-lg text-[11px] ${tab === t.id ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === 'users' && <UsersTab />}
+      {tab === 'groups' && <GroupsTab />}
+      {tab === 'lessons' && <LessonsManager />}
+      {tab === 'finance' && <FinanceTab />}
+      {tab === 'stats' && <StatsTab />}
+    </div>
+  );
+}
+
+/* ---------------- A'ZOLAR ---------------- */
+function UsersTab() {
   const users = useApi<any[]>('admin_users');
-  const payments = useApi<any[]>('admin_payments');
-  const stats = useApi<any>('admin_analytics');
+  const nav = useNavigate();
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [me, setMe] = useState<any>(null);
+  useEffect(() => { call('me').then((r: any) => setMe(r.profile)).catch(() => {}); }, []);
+
+  const list = useMemo(() => {
+    let arr = users.data ?? [];
+    if (filter !== 'all') arr = arr.filter((u: any) => filter === 'blocked' ? u.is_blocked : u.role === filter);
+    const s = q.trim().toLowerCase();
+    if (s) arr = arr.filter((u: any) =>
+      `${u.first_name} ${u.last_name} ${u.username} ${u.telegram_id}`.toLowerCase().includes(s));
+    return arr;
+  }, [users.data, q, filter]);
+
+  async function setRole(u: any, role: string) {
+    try { await call('admin_set_role', { userId: u.id, role }); notifyHaptic('success'); popup(`Rol: ${role}`); users.reload(); }
+    catch (e: any) { notifyHaptic('error'); popup(e.message); users.reload(); }
+  }
+  async function block(u: any) {
+    try { await call('admin_block', { userId: u.id, blocked: !u.is_blocked }); notifyHaptic('success'); users.reload(); }
+    catch (e: any) { popup(e.message); }
+  }
+  async function extend(u: any, days: number) {
+    try { await call('subscription_set', { userId: u.id, days }); notifyHaptic('success'); popup(`+${days} kun`); users.reload(); }
+    catch (e: any) { popup(e.message); }
+  }
+  async function dm(u: any) {
+    try { await call('chat_dm_open', { userId: u.id }); haptic(); nav('/chat'); }
+    catch (e: any) { notifyHaptic('error'); popup(e.message); }
+  }
+
+  if (users.loading) return <Spinner />;
+  if (users.error) return <ErrorBox text={users.error} onRetry={users.reload} />;
+
+  return (
+    <div className="space-y-2">
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism / username / telegram_id bo'yicha izlash"
+        className="w-full bg-white/10 rounded-xl px-3 py-2 text-sm" />
+      <div className="flex gap-1 text-[11px]">
+        {[['all', 'Hammasi'], ['student', 'O\'quvchi'], ['teacher', 'O\'qituvchi'], ['admin', 'Admin'], ['blocked', 'Bloklangan']].map(([k, l]) => (
+          <button key={k} onClick={() => setFilter(k)}
+            className={`flex-1 py-1 rounded-lg ${filter === k ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>{l}</button>
+        ))}
+      </div>
+      <p className="text-[11px] text-slate-400">{list.length} ta foydalanuvchi</p>
+
+      {list.length === 0 && <Empty text="Foydalanuvchi topilmadi" />}
+      {list.map((u: any) => {
+        const isMe = me?.id === u.id;
+        const expired = u.subscription_end && new Date(u.subscription_end) < new Date();
+        return (
+          <div key={u.id} className="card p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <img src={u.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.first_name)}`} className="w-9 h-9 rounded-full" alt="" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold truncate">
+                  {u.first_name} {u.last_name} {isMe && <span className="text-[10px] text-sky-400">(siz)</span>}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">
+                  @{u.username ?? '—'} · tg {u.telegram_id}{u.group_name ? ` · ${u.group_name}` : ''}
+                </p>
+              </div>
+              <div className="text-right text-[10px]">
+                <span className={`chip ${u.role === 'admin' ? 'bg-sky-500/20 text-sky-300' : u.role === 'teacher' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10'}`}>{u.role}</span>
+                {u.is_blocked && <p className="text-rose-400 mt-1">blok</p>}
+              </div>
+            </div>
+            <p className={`text-[11px] ${expired ? 'text-rose-400' : 'text-slate-400'}`}>Obuna: {fmtDate(u.subscription_end)}</p>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {!isMe && (
+                <>
+                  <select value={u.role} onChange={(e) => setRole(u, e.target.value)}
+                    className="bg-white/10 rounded-lg px-2 py-1">
+                    <option value="student">student</option><option value="teacher">teacher</option><option value="admin">admin</option>
+                  </select>
+                  <button onClick={() => block(u)} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                    {u.is_blocked ? 'blokdan chiqarish' : 'bloklash'}
+                  </button>
+                  <button onClick={() => extend(u, 30)} className="px-2 py-1 rounded-lg bg-white/10">+30 kun</button>
+                  <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-sky-500/20 text-sky-300">💬 yozish</button>
+                </>
+              )}
+              {u.telegram_id && (
+                <a href={`https://t.me/${u.username ?? ''}`} target="_blank" rel="noreferrer"
+                  className={`px-2 py-1 rounded-lg bg-white/10 ${u.username ? '' : 'hidden'}`}>Telegram</a>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------------- GURUHLAR ---------------- */
+function GroupsTab() {
+  const groups = useApi<any[]>('groups_list');
+  const users = useApi<any[]>('admin_users');
+  const [form, setForm] = useState<any>({ name: '', schedule: '', teacherId: '' });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [sel, setSel] = useState<Record<string, Set<string>>>({});
+
+  if (groups.loading) return <Spinner />;
+  if (groups.error) return <ErrorBox text={groups.error} onRetry={groups.reload} />;
+
+  const teachers = (users.data ?? []).filter((u: any) => u.role === 'teacher' || u.role === 'admin');
+  const students = (users.data ?? []).filter((u: any) => u.role === 'student');
+
+  async function create() {
+    if (!form.name.trim()) return popup('Guruh nomini kiriting');
+    try {
+      await call('group_save', { name: form.name, schedule: form.schedule || null, teacherId: form.teacherId || null });
+      notifyHaptic('success'); popup('Guruh yaratildi ✅'); setForm({ name: '', schedule: '', teacherId: '' }); groups.reload();
+    } catch (e: any) { popup(e.message); }
+  }
+
+  async function saveMembers(g: any) {
+    const set = sel[g.id] ?? new Set((g.group_members ?? []).map((m: any) => m.student_id));
+    try {
+      await call('group_members_set', { groupId: g.id, studentIds: [...set] });
+      notifyHaptic('success'); popup(`${set.size} o'quvchi saqlandi`); groups.reload(); setOpenId(null);
+    } catch (e: any) { popup(e.message); }
+  }
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`flex-1 py-1.5 rounded-lg text-[11px] ${tab === t.id ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>{t.label}</button>
-        ))}
+      <div className="card p-3 space-y-2">
+        <p className="text-xs text-slate-400">Yangi guruh</p>
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="Guruh nomi (masalan 102-guruh)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+        <input value={form.schedule} onChange={(e) => setForm({ ...form, schedule: e.target.value })}
+          placeholder="Jadval (Du/Cho/Ju 18:00)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-xs" />
+        <select value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })}
+          className="w-full bg-white/10 rounded-lg px-2 py-2 text-xs">
+          <option value="">O'qituvchi tanlanmagan</option>
+          {teachers.map((t: any) => <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>)}
+        </select>
+        <button onClick={create} className="btn-primary w-full py-2 text-sm">Guruh yaratish</button>
       </div>
 
-      {tab === 'users' && (
-        users.loading ? <Spinner /> : users.error ? <ErrorBox text={users.error} onRetry={users.reload} /> :
-        (users.data ?? []).length === 0 ? <Empty text="Foydalanuvchilar yo'q" /> :
-        (users.data ?? []).map((u) => (
-          <div key={u.id} className="card p-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <img src={u.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(u.first_name)}`} className="w-8 h-8 rounded-full" alt="" />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold truncate">{u.first_name} {u.last_name}</p>
-                <p className="text-[11px] text-slate-400">@{u.username ?? '—'} · tg {u.telegram_id}</p>
+      {(groups.data ?? []).length === 0 && <Empty text="Guruhlar yo'q" />}
+      {(groups.data ?? []).map((g: any) => {
+        const members = g.group_members ?? [];
+        const editing = openId === g.id;
+        const set = sel[g.id] ?? new Set<string>(members.map((m: any) => m.student_id));
+        return (
+          <div key={g.id} className="card p-3 space-y-2">
+            <div className="flex justify-between">
+              <div>
+                <p className="text-sm font-semibold">{g.name}</p>
+                <p className="text-[11px] text-slate-400">
+                  {g.schedule ?? 'jadval yo\'q'} · {g.teacher ? `${g.teacher.first_name} ${g.teacher.last_name}` : 'o\'qituvchisiz'} · {members.length} o'quvchi
+                </p>
               </div>
-              {u.is_blocked && <span className="chip bg-rose-500/20 text-rose-300">blok</span>}
-            </div>
-            <div className="flex gap-2 text-xs">
-              <select value={u.role} onChange={async (e) => {
-                try { await call('admin_set_role', { userId: u.id, role: e.target.value }); notifyHaptic('success'); users.reload(); }
-                catch (err: any) { popup(err.message); }
-              }} className="bg-white/10 rounded-lg px-2 py-1">
-                <option value="student">student</option><option value="teacher">teacher</option><option value="admin">admin</option>
-              </select>
-              <button onClick={async () => {
-                try { await call('admin_block', { userId: u.id, blocked: !u.is_blocked }); notifyHaptic('success'); users.reload(); }
-                catch (err: any) { popup(err.message); }
-              }} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
-                {u.is_blocked ? 'blokdan chiqarish' : 'bloklash'}
+              <button onClick={() => setOpenId(editing ? null : g.id)} className="text-[11px] px-2 py-1 rounded bg-white/10">
+                {editing ? 'yopish' : 'a\'zolar'}
               </button>
-              <span className="ml-auto text-slate-500 self-center">obuna: {fmtDate(u.subscription_end)}</span>
             </div>
-          </div>
-        ))
-      )}
-
-      {tab === 'finance' && (
-        payments.loading ? <Spinner /> : payments.error ? <ErrorBox text={payments.error} onRetry={payments.reload} /> :
-        (payments.data ?? []).length === 0 ? <Empty text="To'lovlar yo'q" /> :
-        (payments.data ?? []).map((p) => (
-          <div key={p.id} className="card p-3 space-y-2">
-            <div className="flex justify-between text-xs">
-              <span className="font-semibold">{p.profiles?.first_name} {p.profiles?.last_name}</span>
-              <span className={p.status === 'approved' ? 'text-emerald-400' : p.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'}>{p.status}</span>
-            </div>
-            <p className="text-[11px] text-slate-400">{fmtSum(p.amount_uzs)} · {p.method} · {fmtDateTime(p.created_at)}</p>
-            {p.receipt_url && <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-400">🧾 Chekni ko'rish</a>}
-            {p.status === 'pending' && (
-              <div className="flex gap-2 text-xs">
-                <button onClick={async () => {
-                  try { await call('admin_payment_review', { paymentId: p.id, status: 'approved' }); notifyHaptic('success'); payments.reload(); users.reload(); }
-                  catch (e: any) { popup(e.message); }
-                }} className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300">Tasdiqlash</button>
-                <button onClick={async () => {
-                  try { await call('admin_payment_review', { paymentId: p.id, status: 'rejected' }); notifyHaptic('warning'); payments.reload(); }
-                  catch (e: any) { popup(e.message); }
-                }} className="flex-1 py-1.5 rounded-lg bg-rose-500/20 text-rose-300">Rad etish</button>
+            {editing && (
+              <div className="space-y-1 max-h-64 overflow-y-auto">
+                {students.length === 0 && <p className="text-[11px] text-slate-500">O'quvchilar yo'q — ular botga kirganda paydo bo'ladi</p>}
+                {students.map((s: any) => (
+                  <label key={s.id} className="flex items-center gap-2 text-xs p-1.5 rounded bg-white/5">
+                    <input type="checkbox" checked={set.has(s.id)} onChange={(e) => {
+                      const next = new Set(set);
+                      e.target.checked ? next.add(s.id) : next.delete(s.id);
+                      setSel({ ...sel, [g.id]: next });
+                    }} />
+                    <span className="flex-1 truncate">{s.first_name} {s.last_name} <span className="text-slate-500">@{s.username ?? '—'}</span></span>
+                  </label>
+                ))}
+                <button onClick={() => saveMembers(g)} className="btn-primary w-full py-2 text-xs mt-1">Saqlash</button>
               </div>
             )}
           </div>
-        ))
-      )}
+        );
+      })}
+    </div>
+  );
+}
 
-      {tab === 'stats' && (
-        stats.loading ? <Spinner /> : stats.error ? <ErrorBox text={stats.error} onRetry={stats.reload} /> :
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            {Object.entries(stats.data?.stats ?? {}).map(([k, v]) => (
-              <div key={k} className="card p-3">
-                <p className="text-xl font-bold">{String(v)}</p>
-                <p className="text-[10px] text-slate-400">{k}</p>
-              </div>
-            ))}
+/* ---------------- MOLIYA ---------------- */
+function FinanceTab() {
+  const payments = useApi<any[]>('admin_payments');
+  if (payments.loading) return <Spinner />;
+  if (payments.error) return <ErrorBox text={payments.error} onRetry={payments.reload} />;
+  const list = payments.data ?? [];
+  if (!list.length) return <Empty text="To'lovlar yo'q" />;
+
+  async function review(p: any, status: string) {
+    try { await call('admin_payment_review', { paymentId: p.id, status }); notifyHaptic('success'); payments.reload(); }
+    catch (e: any) { popup(e.message); }
+  }
+  return (
+    <div className="space-y-2">
+      {list.map((p) => (
+        <div key={p.id} className="card p-3 space-y-2">
+          <div className="flex justify-between text-xs">
+            <span className="font-semibold">{p.profiles?.first_name} {p.profiles?.last_name}</span>
+            <span className={p.status === 'approved' ? 'text-emerald-400' : p.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'}>{p.status}</span>
           </div>
-          <div className="card p-3">
-            <p className="text-xs text-slate-400 mb-2">Qarzdorlar (obuna tugagan)</p>
-            {(stats.data?.debtors ?? []).length === 0 && <p className="text-xs text-slate-500">Yo'q</p>}
-            {(stats.data?.debtors ?? []).map((d: any) => (
-              <div key={d.id} className="flex justify-between text-xs py-1">
-                <span>{d.first_name} {d.last_name}</span>
-                <span className="text-rose-400">{fmtDate(d.subscription_end)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="card p-3">
-            <p className="text-xs text-slate-400 mb-2">Audit jurnali</p>
-            {(stats.data?.audit ?? []).map((a: any) => (
-              <div key={a.id} className="flex justify-between text-[11px] py-1 border-b border-white/5 last:border-0">
-                <span>{a.action} · {a.profiles?.first_name ?? 'system'}</span>
-                <span className="text-slate-500">{fmtDateTime(a.created_at)}</span>
-              </div>
-            ))}
+          <p className="text-[11px] text-slate-400">{fmtSum(p.amount_uzs)} · {p.method} · {fmtDateTime(p.created_at)}</p>
+          <div className="flex gap-2">
+            {p.receipt_url && <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-400 px-2 py-1 rounded bg-white/10">🧾 Chek</a>}
+            {p.status === 'pending' && (
+              <>
+                <button onClick={() => review(p, 'approved')} className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs">Tasdiqlash</button>
+                <button onClick={() => review(p, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs">Rad etish</button>
+              </>
+            )}
           </div>
         </div>
-      )}
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- ANALITIKA ---------------- */
+function StatsTab() {
+  const stats = useApi<any>('admin_analytics');
+  if (stats.loading) return <Spinner />;
+  if (stats.error) return <ErrorBox text={stats.error} onRetry={stats.reload} />;
+  const s = stats.data?.stats ?? {};
+  const labels: Record<string, string> = {
+    users: 'Foydalanuvchi', students: 'O\'quvchi', teachers: 'O\'qituvchi', admins: 'Admin',
+    groups: 'Guruh', lessons: 'Dars', attempts: 'Test urinish', recitPending: 'Tekshiruv',
+    paymentsPending: 'To\'lov kutilmoqda', live: 'Jonli dars', revenue: 'Tushum (so\'m)',
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        {Object.entries(s).map(([k, v]) => (
+          <div key={k} className="card p-3">
+            <p className="text-xl font-bold">{k === 'revenue' ? fmtSum(Number(v)) : String(v)}</p>
+            <p className="text-[10px] text-slate-400">{labels[k] ?? k}</p>
+          </div>
+        ))}
+      </div>
+      <div className="card p-3">
+        <p className="text-xs text-slate-400 mb-2">Qarzdorlar</p>
+        {(stats.data?.debtors ?? []).length === 0 && <p className="text-xs text-slate-500">Yo'q 👍</p>}
+        {(stats.data?.debtors ?? []).map((d: any) => (
+          <div key={d.id} className="flex justify-between text-xs py-1">
+            <span>{d.first_name} {d.last_name}</span>
+            <span className="text-rose-400">{fmtDate(d.subscription_end)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="card p-3">
+        <p className="text-xs text-slate-400 mb-2">Audit jurnali</p>
+        {(stats.data?.audit ?? []).map((a: any) => (
+          <div key={a.id} className="flex justify-between text-[11px] py-1 border-b border-white/5 last:border-0">
+            <span>{a.action} · {a.profiles?.first_name ?? 'system'}</span>
+            <span className="text-slate-500">{fmtDateTime(a.created_at)}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
