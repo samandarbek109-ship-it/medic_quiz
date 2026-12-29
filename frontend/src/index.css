@@ -410,36 +410,153 @@ select option {
   background: #000;
 }
 
-/* qo'ng'iroq (guruh) */
-.call-grid {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  max-width: 420px;
+/* ================= Telegram uslubidagi guruh qo'ng'irog'i ================= */
+.vc-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  background:
+    radial-gradient(120% 70% at 50% 0%, #22303d 0%, #101a23 55%, #070b0f 100%);
 }
-.call-tile {
-  position: relative;
-  aspect-ratio: 3 / 4;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #101820;
+.vc-top {
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 2px;
+}
+.vc-title { font-size: 16px; font-weight: 600; text-align: center; }
+.vc-sub { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); text-align: center; margin-top: 3px; }
+.vc-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 16px 18px;
+  padding: 14px 12px;
+}
+.vc-p { display: flex; flex-direction: column; align-items: center; gap: 7px; width: 80px; }
+.vc-av {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
+  font-size: 25px;
+  font-weight: 600;
+  position: relative;
+  transition: box-shadow 0.14s ease, transform 0.14s ease;
 }
-.call-tile video { width: 100%; height: 100%; object-fit: cover; }
-.call-tile .name {
-  position: absolute; left: 6px; bottom: 6px; right: 6px;
-  font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.45);
-  padding: 2px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.vc-p.speaking .vc-av { box-shadow: 0 0 0 3px #4ee27a; transform: scale(1.05); }
+.vc-p .nm,
+.vc-vtile .nm {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.85);
+  max-width: 92px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.call-btn {
-  width: 52px; height: 52px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 20px;
-  background: rgba(255, 255, 255, 0.16); color: #fff;
+.vc-mute {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #e5484d;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
 }
-.call-btn.off { background: rgba(255, 255, 255, 0.9); color: #111; }
-.call-btn.end { background: #ef4444; color: #fff; }
+.vc-vtile {
+  position: relative;
+  width: 150px;
+  height: 200px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #17202a;
+  transition: box-shadow 0.14s ease;
+}
+.vc-vtile.speaking { box-shadow: 0 0 0 2.5px #4ee27a; }
+.vc-vtile video { width: 100%; height: 100%; object-fit: cover; }
+.vc-vtile .nm {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  right: 6px;
+  max-width: none;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.42);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.vc-on {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ee27a;
+}
+.vc-hint {
+  text-align: center;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.55);
+  padding: 0 28px 6px;
+}
+.vc-list {
+  margin: 0 14px 6px;
+  padding: 10px 12px;
+  max-height: 34vh;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.vc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.vc-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+.vc-btn:active { transform: scale(0.94); }
+.vc-btn.sm { width: 46px; height: 46px; font-size: 17px; }
+.vc-btn.off { background: rgba(255, 255, 255, 0.92); color: #10171f; }
+.vc-btn.end { background: #e5484d; }
+
+/* chat ichida "ovozli chat davom etyapti" paneli */
+.live-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tg-accent) 14%, var(--tg-sec));
+}
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #4ee27a;
+  box-shadow: 0 0 0 3px rgba(78, 226, 122, 0.22);
+  animation: rec-pulse 1.4s infinite;
+}
 
 /* skeleton (tez yuklanish hissi) */
 .skeleton {

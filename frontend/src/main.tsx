@@ -3,16 +3,35 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
+// Tanani bo'yash: birinchi render'gacha fon miltillamasin
+document.getElementById('boot')?.remove();
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
   </React.StrictMode>,
 );
 
-// Service worker: takroriy ochilishda asset'lar keshdan — deyarli bir zumda
+// Service worker: takroriy ochilishda asset'lar keshdan — deyarli bir zumda.
+// HTML keshlanmaydi (sw.js ga qarang) — shuning uchun yangi versiya darhol keladi.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const base = import.meta.env.BASE_URL || '/';
   window.addEventListener('load', () => {
-    const base = import.meta.env.BASE_URL || '/';
     navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
+  });
+
+  // yangi SW ishga tushganda sahifani BIR MARTA yangilaymiz (loop bo'lmasin)
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded) return;
+    reloaded = true;
+    if (sessionStorage.getItem('mq-sw-reloaded') === '1') return;
+    try { sessionStorage.setItem('mq-sw-reloaded', '1'); } catch { /* ignore */ }
+    // foydalanuvchi yozayotgan bo'lishi mumkin — keyingi safar ochilishida o'zi yangilanadi
+    if (document.visibilityState === 'visible' && (window as any).Telegram?.WebApp) {
+      // Mini App ichida majburiy reload qilmaymiz (chat holati yo'qolmasin)
+      return;
+    }
+    location.reload();
   });
 }

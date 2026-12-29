@@ -47,6 +47,28 @@
   </head>
   <body>
     <div id="root"><div id="boot">Yuklanmoqda…</div></div>
+    <script>
+      // Qo'riqchi: JS yuklanmay qolsa (eski kesh / tarmoq) — oq ekran o'rniga
+      // aniq xabar va "tozalab qayta yuklash" tugmasi (telefonda qotib qolmaydi)
+      setTimeout(function () {
+        var boot = document.getElementById('boot');
+        if (!boot) return;
+        boot.innerHTML =
+          '<div style="text-align:center;padding:0 24px">' +
+          '<p style="font-size:34px;margin:0 0 10px">🩺</p>' +
+          '<p style="margin:0 0 14px">Ilova yuklanmadi. Internetni tekshirib, qayta urinib ko‘ring.</p>' +
+          '<button id="boot-retry" style="padding:11px 20px;border:0;border-radius:10px;background:#3390ec;color:#fff;font-size:15px">Qayta yuklash</button>' +
+          '</div>';
+        var b = document.getElementById('boot-retry');
+        if (b) b.onclick = function () {
+          try {
+            if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
+            if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); });
+          } catch (e) {}
+          location.reload();
+        };
+      }, 12000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
