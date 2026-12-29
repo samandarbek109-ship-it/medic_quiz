@@ -26,7 +26,11 @@ export function useApi<T = any>(
     if (!action) return;
     try { setData(await call<T>(action, JSON.parse(key))); } catch { /* tarmoq xatosi — keyingi urinish */ }
   }, [action, key]);
-  useEffect(() => { const t = setInterval(quiet, pollMs); return () => clearInterval(t); }, [quiet, pollMs]);
+  useEffect(() => {
+    if (!pollMs) return; // 0 bo'lsa interval ochilmaydi (cheksiz so'rov bo'lmasin)
+    const t = setInterval(quiet, pollMs);
+    return () => clearInterval(t);
+  }, [quiet, pollMs]);
 
   useEffect(() => { load(); }, [load]);
   return { data, loading, error, reload: load, setData };
