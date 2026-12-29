@@ -230,7 +230,6 @@ const ICE_SERVERS: RTCIceServer[] = [
   },
 ];
 const MAX_PEERS = 10;
-let webAudioOk = true; // WebAudio bo'lmasa — <audio> elementi zaxira
 const REC_MAX_SECS = 300; // 5 daqiqa — 20MB limitga sig'adi
 
 const hueOf = (s: string) => {
@@ -241,8 +240,8 @@ const hueOf = (s: string) => {
 const initials = (n?: string) => (n || '?').trim()[0]?.toUpperCase() ?? '?';
 
 /**
- * Ishtirokchi plitasi. MUHIM: ovozli rejimda ham <audio> elementi bo'lishi shart —
- * aks holda masofadagi ovoz umuman eshitilmaydi (avvalgi xato shu edi).
+ * Ishtirokchi plitasi. Masofadagi ovoz alohida ko'rinmas <video> "sink" orqali
+ * ijro etiladi (useGroupCall ichida), shu sabab plita ichidagi video mute.
  */
 function MediaTile({ peer, local, video }: { peer: CallPeer; local?: boolean; video?: boolean }) {
   const vRef = useRef<HTMLVideoElement>(null);
@@ -263,7 +262,6 @@ function MediaTile({ peer, local, video }: { peer: CallPeer; local?: boolean; vi
         <video ref={vRef} autoPlay playsInline muted className="vc-video" />
       ) : (
         <>
-          {!webAudioOk && !local && <audio autoPlay playsInline ref={(el) => { if (el && peer.stream && el.srcObject !== peer.stream) el.srcObject = peer.stream; }} />}
           <span className="vc-av-lg" style={{ background: `hsl(${hueOf(peer.name)} 42% 38%)` }}>
             {initials(peer.name)}
             {peer.muted && <span className="vc-mute">🔇</span>}
@@ -305,9 +303,10 @@ function CallScreen(props: {
   onRec: () => void;
   onLeave: () => void;
   audioOk: boolean;
+  needTap: boolean;
   onSpeaker: () => void;
 }) {
-  const { title, me, local, video, muted, screen, peers, seconds, recording, recSecs, audioOk } = props;
+  const { title, me, local, video, muted, screen, peers, seconds, recording, recSecs, audioOk, needTap } = props;
   const self: CallPeer = { id: 'me', name: me?.first_name ?? 'Siz', stream: local ?? undefined, muted };
   const all = [self, ...peers];
   const videoPeers = peers.filter((p) => (p.stream?.getVideoTracks?.() ?? []).length > 0 && p.stream!.getVideoTracks()[0].enabled !== false);
@@ -351,8 +350,8 @@ function CallScreen(props: {
         <p className="vc-hint">Guruhdoshlar chatdagi 📞 tugma orqali qo'shiladi</p>
       )}
 
-      {!audioOk && peers.length > 0 && (
-        <button onClick={props.onSpeaker} className="vc-sound">🔊 Ovozni yoqish (bosib turing)</button>
+      {(needTap || !audioOk) && peers.length > 0 && (
+        <button onClick={props.onSpeaker} className="vc-sound">🔊 Ovozni yoqish</button>
       )}
 
       <div className="vc-bar">
@@ -405,8 +404,10 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   /* ---- ovoz faolligi (kim gapiryapti) ---- */
   const speakingRef = useRef<Set<string>>(new Set());
   const analysers = useRef(new Map<string, AnalyserNode>());
-  const songs = useRef(new Map<string, MediaStreamAudioSourceNode>()); // masofadagi ovoz manbalari
+  const songs = useRef(new Map<string, MediaStreamAudioSourceNode>()); // masofadagi ovoz manbalari (zaxira)
+  const sinks = useRef(new Map<string, HTMLVideoElement>()); // ko'rinmas <video> ijro elementlari (asosiy yo'l)
   const audioCtx = useRef<AudioContext | null>(null);
+  const [needTap, setNeedTap] = useState(false);
   const watchRef = useRef<any>(null);
 
   const publish = () => {
@@ -417,42 +418,85 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   const getCtx = (): AudioContext | null => {
     try {
       const Ctx: any = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!Ctx) { webAudioOk = false; return null; }
+      if (!Ctx) return null;
       if (!audioCtx.current) audioCtx.current = new Ctx();
       if (audioCtx.current!.state === 'suspended') audioCtx.current!.resume().catch(() => {});
       return audioCtx.current;
     } catch { return null; }
   };
 
-  /** Ovozni majburan yoqish — brauzer avtoijroni bloklasa, tugma bosilganda chaqiriladi */
-  const resumeAudio = () => {
-    const ctx = getCtx();
-    if (!ctx) return;
-    ctx.resume().then(() => setAudioOk(ctx.state === 'running')).catch(() => {});
+  const dropSink = (id: string) => {
+    const el = sinks.current.get(id);
+    if (!el) return;
+    try { el.pause(); } catch { /* ignore */ }
+    el.srcObject = null;
+    el.remove();
+    sinks.current.delete(id);
   };
 
-  /* masofadagi ovozni WebAudio orqali ijro etish:
-     <audio autoplay> Telegram WebView'da bloklanishi mumkin, AudioContext esa
-     foydalanuvchi bosishi bilan "ochiladi" — shuning uchun eng ishonchli yo'l. */
-  useEffect(() => {
-    const ctx = audioCtx.current;
-    if (!ctx) return;
-    for (const [id, node] of [...songs.current]) {
-      if (!peers.some((p) => p.id === id)) {
-        try { node.disconnect(); } catch { /* ignore */ }
-        songs.current.delete(id);
+  /** zaxira yo'l: WebAudio orqali ijro (media element bloklansa) */
+  const weakAudio = (id: string, stream: MediaStream) => {
+    const ctx = getCtx();
+    if (!ctx || songs.current.has(id) || !stream.getAudioTracks().length) return;
+    try {
+      const src = ctx.createMediaStreamSource(stream);
+      src.connect(ctx.destination);
+      songs.current.set(id, src);
+      ctx.resume().catch(() => {});
+    } catch { /* ignore */ }
+  };
+
+  /** asosiy yo'l: ko'rinmas <video playsInline> — Telegram WebView'da ishlaydi */
+  const wireSink = (id: string, stream: MediaStream) => {
+    if (!stream.getAudioTracks().length) return;
+    let el = sinks.current.get(id);
+    if (!el) {
+      el = document.createElement('video');
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.autoplay = true;
+      el.setAttribute('data-call-sink', id);
+      el.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';
+      document.body.appendChild(el);
+      sinks.current.set(id, el);
+    }
+    if (el.srcObject !== stream) el.srcObject = stream;
+    el.muted = false;
+    el.volume = 1;
+    const p = el.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => { setAudioOk(true); setNeedTap(false); })
+        .catch(() => { weakAudio(id, stream); setNeedTap(true); });
+    }
+  };
+
+  /** Ovozni majburan yoqish — foydalanuvchi bosganda (Telegram WebView talabi) */
+  const resumeAudio = () => {
+    const ctx = getCtx();
+    ctx?.resume().then(() => setAudioOk(true)).catch(() => {});
+    sinks.current.forEach((el, id) => {
+      el.muted = false;
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => { const peer = info.current.get(id); if (peer?.stream) weakAudio(id, peer.stream); });
       }
+    });
+    for (const peer of info.current.values()) if (peer.stream) weakAudio(peer.id, peer.stream);
+    setAudioOk(true);
+    setNeedTap(false);
+    haptic('light');
+  };
+
+  /* masofadagi ovozni ijro etish: har bir ishtirokchi uchun ko'rinmas sink */
+  useEffect(() => {
+    for (const id of [...sinks.current.keys()]) {
+      if (!peers.some((p) => p.id === id)) dropSink(id);
     }
     for (const p of peers) {
-      if (songs.current.has(p.id) || !p.stream) continue;
-      if (!p.stream.getAudioTracks().length) continue;
-      try {
-        const src = ctx.createMediaStreamSource(p.stream);
-        src.connect(ctx.destination);
-        songs.current.set(p.id, src);
-      } catch { /* ignore */ }
+      if (p.stream && p.id !== 'me' && p.stream.getAudioTracks().length) wireSink(p.id, p.stream);
     }
-    if (ctx.state === 'running' && !audioOk) setAudioOk(true);
   }, [peers]);
 
   const attachLevel = (id: string, stream: MediaStream) => {
@@ -525,6 +569,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       if (pc) { try { pc.close(); } catch { /* ignore */ } pcs.current.delete(id); }
       analysers.current.delete(id);
       speakingRef.current.delete(id);
+      dropSink(id);
       if (info.current.delete(id)) publish();
     };
 
@@ -698,6 +743,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         speakingRef.current.clear();
         songs.current.forEach((n) => { try { n.disconnect(); } catch { /* ignore */ } });
         songs.current.clear();
+        [...sinks.current.keys()].forEach(dropSink);
         localStream.current?.getTracks().forEach((t) => t.stop());
         localStream.current = null;
         screenStream.current?.getTracks().forEach((t) => t.stop());
@@ -859,6 +905,9 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       info.current.clear();
       analysers.current.clear();
       speakingRef.current.clear();
+      songs.current.forEach((n) => { try { n.disconnect(); } catch { /* ignore */ } });
+      songs.current.clear();
+      [...sinks.current.keys()].forEach(dropSink);
       localStream.current?.getTracks().forEach((t) => t.stop());
       localStream.current = null;
       screenStream.current?.getTracks().forEach((t) => t.stop());
@@ -876,7 +925,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   }, [roomId]);
 
   return {
-    status, video, muted, screen, local, peers, seconds, others, recording, recSecs, audioOk,
+    status, video, muted, screen, local, peers, seconds, others, recording, recSecs, audioOk, needTap,
     resumeAudio,
     join: (v = false) => api.current.join(v),
     leave: () => api.current.leave(),
@@ -1328,6 +1377,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
           onRec={toggleLessonRec}
           onLeave={roomCall.leave}
           audioOk={roomCall.audioOk}
+          needTap={roomCall.needTap}
           onSpeaker={roomCall.resumeAudio}
         />
       )}

@@ -43,6 +43,10 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
 
   const videos = data?.videos ?? [];
   const shown = openAll ? videos : videos.slice(0, 6);
+  const lessonTag = (title: string) => {
+    const m = title.match(/Madina\s*(\d+)\s*-?\s*kitob\s*(\d+)\s*-?\s*dars/i);
+    return m ? `${m[1]}-kitob · ${m[2]}-dars` : '';
+  };
   const when = (d: string) => {
     try { return new Date(d).toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short' }); } catch { return ''; }
   };
@@ -54,7 +58,12 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
   return (
     <div className="card overflow-hidden">
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <span className="text-[15px] font-semibold flex-1">▶️ Ustoz darslari (YouTube)</span>
+        <span className="text-[15px] font-semibold flex-1">
+          ▶️ Ustoz darslari (YouTube)
+          {data?.channel?.title && (
+            <span className="block text-[11px] font-normal text-tg-hint">{data.channel.title}</span>
+          )}
+        </span>
         {videos.length > 6 && (
           <button onClick={() => setOpenAll((v) => !v)} className="text-[12px] text-tg-accent">
             {openAll ? 'kamroq' : `hammasi (${videos.length})`}
@@ -96,6 +105,11 @@ export default function YouTubeLessons({ staff = false }: { staff?: boolean }) {
               </span>
             </span>
             <span className="block px-2 py-1.5">
+              {lessonTag(v.title) && (
+                <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-tg-btn/15 text-tg-accent text-[10px] font-medium">
+                  {lessonTag(v.title)}
+                </span>
+              )}
               <span className="block text-[12px] leading-tight yt-clamp">{v.title}</span>
               <span className="block text-[10.5px] text-tg-hint mt-0.5">
                 {when(v.published)}{v.views ? ` · ${(v.views / 1000).toFixed(0)}k ko'rish` : ''}
