@@ -184,7 +184,7 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
             </div>
             <div className="flex flex-col gap-1">
               <button onClick={() => edit(l)} className="px-2 py-1 rounded bg-tg-surface text-[11px]">✏️</button>
-              <button onClick={() => remove(l)} className="px-2 py-1 rounded bg-bad/15 text-bad text-[11px]">🗑</button>
+              <button onClick={() => remove(l)} className="px-2 py-1 rounded tint-bad text-bad text-[11px]">🗑</button>
             </div>
           </div>
         </div>

@@ -96,7 +96,7 @@ export default function Recitation() {
         {recording ? (
           <div className="text-center py-3">
             <p className="text-bad text-2xl font-bold tabular-nums">● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
-            <button onClick={stop} className="mt-2 px-4 py-2 rounded-xl bg-bad/15 text-bad text-sm">Yozishni to'xtatish</button>
+            <button onClick={stop} className="mt-2 px-4 py-2 rounded-xl tint-bad text-bad text-sm">Yozishni to'xtatish</button>
           </div>
         ) : (
           <button onClick={start} className="btn-primary w-full py-2.5 text-sm">Kamerani yoqish va yozish</button>

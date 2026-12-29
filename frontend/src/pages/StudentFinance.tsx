@@ -33,10 +33,10 @@ export default function StudentFinance() {
   const secs = Math.floor((diff % 6e4) / 1000);
 
   const state = data.is_blocked || diff <= 0
-    ? { label: 'Bloklangan', cls: 'bg-bad/15 text-bad', hint: 'Obuna muddati tugagan. Faqat moliya va admin bilan chat ochiq.' }
-    : days >= 7 ? { label: 'Faol', cls: 'bg-ok/15 text-ok', hint: 'Obuna faol — barcha bo\'limlar ochiq.' }
-    : days >= 3 ? { label: 'Ogohlantirish', cls: 'bg-warn/15 text-warn', hint: 'Muddat yaqinlashdi — bot eslatma yubordi.' }
-    : { label: 'Kritik', cls: 'bg-bad/15 text-bad', hint: '1–3 kun qoldi! Tez to\'lov qiling.' };
+    ? { label: 'Bloklangan', cls: 'tint-bad text-bad', hint: 'Obuna muddati tugagan. Faqat moliya va admin bilan chat ochiq.' }
+    : days >= 7 ? { label: 'Faol', cls: 'tint-ok text-ok', hint: 'Obuna faol — barcha bo\'limlar ochiq.' }
+    : days >= 3 ? { label: 'Ogohlantirish', cls: 'tint-warn text-warn', hint: 'Muddat yaqinlashdi — bot eslatma yubordi.' }
+    : { label: 'Kritik', cls: 'tint-bad text-bad', hint: '1–3 kun qoldi! Tez to\'lov qiling.' };
 
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];

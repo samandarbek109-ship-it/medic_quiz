@@ -474,7 +474,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
             {people.length === 0 && <p className="text-[12px] text-tg-hint px-2 py-2">Foydalanuvchilar yo'q</p>}
             {people.map((u) => (
               <button key={u.id} onClick={() => openDm(u)} className="list-row w-full text-left !min-h-[46px]">
-                <span className="w-8 h-8 rounded-full bg-tg-accent/20 text-tg-accent grid place-items-center text-[13px] font-semibold">
+                <span className="w-8 h-8 rounded-full tint-accent text-tg-accent grid place-items-center text-[13px] font-semibold">
                   {(u.first_name ?? '?')[0]}
                 </span>
                 <span className="flex-1 min-w-0">
@@ -493,7 +493,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         <div className="list">
           {(rooms.data ?? []).map((r: any) => (
             <button key={r.id} onClick={() => { setRoomId(r.id); haptic(); }} className="list-row w-full text-left">
-              <span className="w-11 h-11 rounded-full bg-tg-accent/15 text-tg-accent grid place-items-center text-[17px] font-semibold flex-none">
+              <span className="w-11 h-11 rounded-full tint-accent text-tg-accent grid place-items-center text-[17px] font-semibold flex-none">
                 {r.kind === 'dm' ? '👤' : '👥'}
               </span>
               <span className="flex-1 min-w-0">
@@ -529,7 +529,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   });
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex flex-col flex-1 min-h-0 chat-bg -mx-3 px-3">
       {callOverlay}
 
       {/* chat sarlavhasi */}

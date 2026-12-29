@@ -53,7 +53,7 @@ export default function StudentResults() {
         {board.top.length === 0 && <p className="text-xs text-tg-hint py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
         <div className="space-y-1">
           {board.top.map((r: any, i: number) => (
-            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'bg-tg-btn/10' : ''}`}>
+            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'tint-btn' : ''}`}>
               <span className="w-5 text-xs text-tg-hint">{i + 1}</span>
               <img src={r.profiles?.photo_url || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(r.profiles?.first_name ?? 'U')} alt="" className="w-7 h-7 rounded-full" />
               <span className="flex-1 text-sm truncate">{r.profiles?.first_name} {r.profiles?.last_name}</span>

@@ -101,7 +101,7 @@ function UsersTab() {
                 </p>
               </div>
               <div className="text-right text-[10px]">
-                <span className={`chip ${u.role === 'admin' ? 'bg-tg-btn/20 text-tg-accent' : u.role === 'teacher' ? 'bg-ok/15 text-ok' : 'bg-tg-surface'}`}>{u.role}</span>
+                <span className={`chip ${u.role === 'admin' ? 'tint-btn text-tg-accent' : u.role === 'teacher' ? 'tint-ok text-ok' : 'bg-tg-surface'}`}>{u.role}</span>
                 {u.is_blocked && <p className="text-bad mt-1">blok</p>}
               </div>
             </div>
@@ -113,11 +113,11 @@ function UsersTab() {
                     className="bg-tg-surface rounded-lg px-2 py-1">
                     <option value="student">student</option><option value="teacher">teacher</option><option value="admin">admin</option>
                   </select>
-                  <button onClick={() => block(u)} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'bg-ok/15 text-ok' : 'bg-bad/15 text-bad'}`}>
+                  <button onClick={() => block(u)} className={`px-2 py-1 rounded-lg ${u.is_blocked ? 'tint-ok text-ok' : 'tint-bad text-bad'}`}>
                     {u.is_blocked ? 'blokdan chiqarish' : 'bloklash'}
                   </button>
                   <button onClick={() => extend(u, 30)} className="px-2 py-1 rounded-lg bg-tg-surface">+30 kun</button>
-                  <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg bg-tg-btn/20 text-tg-accent">💬 yozish</button>
+                  <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent">💬 yozish</button>
                 </>
               )}
               {u.telegram_id && (
@@ -247,8 +247,8 @@ function FinanceTab() {
             {p.receipt_url && <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[11px] text-tg-accent px-2 py-1 rounded bg-tg-surface">🧾 Chek</a>}
             {p.status === 'pending' && (
               <>
-                <button onClick={() => review(p, 'approved')} className="flex-1 py-1.5 rounded-lg bg-ok/15 text-ok text-xs">Tasdiqlash</button>
-                <button onClick={() => review(p, 'rejected')} className="flex-1 py-1.5 rounded-lg bg-bad/15 text-bad text-xs">Rad etish</button>
+                <button onClick={() => review(p, 'approved')} className="flex-1 py-1.5 rounded-lg tint-ok text-ok text-xs">Tasdiqlash</button>
+                <button onClick={() => review(p, 'rejected')} className="flex-1 py-1.5 rounded-lg tint-bad text-bad text-xs">Rad etish</button>
               </>
             )}
           </div>
