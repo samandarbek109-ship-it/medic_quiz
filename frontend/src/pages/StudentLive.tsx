@@ -201,7 +201,8 @@ export default function StudentLive() {
         const start = new Date(s.starts_at).getTime();
         const end = start + (s.duration_min ?? 60) * 60000;
         const minutesLate = Math.floor((now - start) / 60000);
-        const open = now >= start - 15 * 60000 && now <= end;
+        // kirish oynasi: 60 daqiqa oldin ochiladi, dars tugagach yopiladi
+        const open = now >= start - 60 * 60000 && now <= end;
         const isActive = active?.id === s.id;
         const inRoom = isActive && active ? Math.floor((now - active.startedAt) / 60000) : 0;
         const p = providerOf(s);
