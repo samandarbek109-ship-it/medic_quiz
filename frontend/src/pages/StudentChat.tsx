@@ -256,10 +256,19 @@ function MediaTile({ peer, local, video }: { peer: CallPeer; local?: boolean; vi
     el.play?.().catch(() => { /* foydalanuvchi tegishi kerak bo'lishi mumkin */ });
   }, [peer.stream, hasVideo]);
 
+  // iOS/Telegram WebView'da avtoijro bloklansa — plitani bosib ovozni yoqish mumkin
+  const nudge = () => {
+    if (local) return;
+    const el: HTMLMediaElement | null = hasVideo ? vRef.current : aRef.current;
+    if (!el) return;
+    if (el.paused) el.play().catch(() => {});
+    el.volume = 1;
+  };
+
   return (
-    <div className={`vc-tile ${hasVideo ? 'vid' : ''} ${peer.speaking ? 'speaking' : ''}`}>
+    <div className={`vc-tile ${hasVideo ? 'vid' : ''} ${peer.speaking ? 'speaking' : ''}`} onClick={nudge}>
       {hasVideo ? (
-        <video ref={vRef} autoPlay playsInline muted={local} className="vc-video" onClick={() => vRef.current?.play().catch(() => {})} />
+        <video ref={vRef} autoPlay playsInline muted={local} className="vc-video" />
       ) : (
         <>
           <audio ref={aRef} autoPlay playsInline muted={local} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
