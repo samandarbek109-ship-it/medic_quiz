@@ -804,3 +804,82 @@ select option {
 }
 .icon-btn:active{transform:scale(.94)}
 .seg-lg{padding:6px 12px;border-radius:14px;font-size:12.5px;line-height:1.1}
+
+/* ============ Reaksiyalar / a'zolar / so'rovnoma ============ */
+.react-chip{
+  display:inline-flex;align-items:center;gap:3px;
+  padding:2px 7px;border-radius:999px;font-size:12px;line-height:1.3;
+  background:rgba(127,127,127,.16);
+}
+.react-chip.on{background:color-mix(in srgb, var(--tg-accent) 26%, transparent)}
+.react-n{font-size:11px;opacity:.85}
+.react-bar{
+  display:flex;gap:2px;padding:6px 8px;border-radius:999px;
+  background:var(--tg-sec);box-shadow:0 10px 30px rgba(0,0,0,.35);
+  animation:reactIn .14s ease-out;
+}
+@keyframes reactIn{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+.react-pick{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:22px}
+.react-pick:active{transform:scale(1.22);background:rgba(127,127,127,.18)}
+.online-dot{width:8px;height:8px;border-radius:50%;background:#31c48d;display:inline-block;box-shadow:0 0 0 2px rgba(49,196,141,.25)}
+.online-pin{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;
+  background:#31c48d;border:2px solid var(--tg-sec)}
+.sheet-grip{width:38px;height:4px;border-radius:999px;background:var(--tg-line);margin:0 auto 8px}
+.sheet-in{animation:sheetUp .18s ease-out}
+@keyframes sheetUp{from{transform:translateY(16px);opacity:.6}to{transform:translateY(0);opacity:1}}
+.poll-card{
+  border-radius:16px;padding:11px 12px;
+  background:var(--tg-surface);box-shadow:inset 0 0 0 1px var(--tg-line);
+}
+.poll-opt{
+  position:relative;display:flex;align-items:center;gap:8px;width:100%;
+  padding:8px 10px;border-radius:12px;overflow:hidden;
+  background:rgba(127,127,127,.10);
+}
+.poll-opt.on{box-shadow:inset 0 0 0 1.5px var(--tg-accent)}
+.poll-bar{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb, var(--tg-accent) 20%, transparent);transition:width .25s ease}
+
+/* qo'ng'iroq diagnostikasi */
+.vc-diag{
+  position:absolute;left:0;right:0;bottom:96px;
+  display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;
+  font-size:11.5px;color:#fff;opacity:.92;
+}
+.vc-ok{color:#4ee27a}
+.vc-warn{color:#ffc857}
+.vc-bad{color:#ff7b7b}
+.vc-rejoin{
+  padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
+  background:rgba(255,255,255,.9);color:#10171f;
+}
+
+/* ============ AI yordamchi ============ */
+.agent-hero{
+  display:flex;align-items:center;gap:11px;padding:13px 14px;border-radius:18px;
+  background:linear-gradient(135deg,#6d5df6,#3b82f6 60%,#0ea5a4);
+  box-shadow:0 6px 20px rgba(59,130,246,.32);
+}
+.agent-ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;
+  background:rgba(255,255,255,.2);color:#fff;flex:none}
+.agent-bubble{
+  max-width:86%;padding:9px 12px;border-radius:16px;font-size:14px;line-height:1.45;
+  white-space:pre-wrap;word-break:break-word;
+  background:var(--tg-surface);box-shadow:inset 0 0 0 1px var(--tg-line);
+  border-bottom-left-radius:6px;
+}
+.agent-bubble.mine{
+  background:var(--tg-btn);color:var(--tg-btn-text);border-bottom-left-radius:16px;
+  border-bottom-right-radius:6px;box-shadow:none;
+}
+.idea-chip{
+  text-align:left;padding:11px 13px;border-radius:14px;font-size:13px;
+  background:var(--tg-surface);box-shadow:inset 0 0 0 1px var(--tg-line);
+  color:var(--tg-text);
+}
+.idea-chip:active{transform:scale(.985)}
+.typing-dots{display:inline-flex;gap:3px;align-items:center}
+.typing-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.45;
+  animation:td 1s infinite}
+.typing-dots i:nth-child(2){animation-delay:.15s}
+.typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes td{0%,100%{transform:translateY(0);opacity:.35}50%{transform:translateY(-3px);opacity:1}}

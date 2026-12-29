@@ -6,6 +6,7 @@ import { call, hasBackend } from './lib/api';
 // Sahifalar lazy — birinchi ochilish tez bo'lishi uchun (code splitting)
 const StudentLessons = lazy(() => import('./pages/StudentLessons'));
 const StudentLive = lazy(() => import('./pages/StudentLive'));
+const Agent = lazy(() => import('./pages/Agent'));
 const ChatPage = lazy(() => import('./pages/StudentChat'));
 const StudentResults = lazy(() => import('./pages/StudentResults'));
 const StudentFinance = lazy(() => import('./pages/StudentFinance'));
@@ -30,6 +31,7 @@ const I = {
   video: 'M15 10.5 21 7v10l-6-3.5M3 7.5A1.5 1.5 0 0 1 4.5 6h9A1.5 1.5 0 0 1 15 7.5v9A1.5 1.5 0 0 1 13.5 18h-9A1.5 1.5 0 0 1 3 16.5z',
   chat: 'M21 11.5a8.4 8.4 0 0 1-9 8.4 9.9 9.9 0 0 1-2.9-.4L4 21l1.6-3.7A8.4 8.4 0 1 1 21 11.5z',
   chart: 'M4 20V10m5 10V4m5 16v-7m5 7V8',
+  spark: 'M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9zM18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z',
   wallet: 'M3 8.5A2.5 2.5 0 0 1 5.5 6H18a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5.5A2.5 2.5 0 0 1 3 16.5zM16 12.5h2',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
@@ -154,6 +156,7 @@ function Shell() {
           { to: '/', icon: 'book', name: 'Darslar' },
           { to: '/live', icon: 'video', name: 'Jonli' },
           { to: '/chat', icon: 'chat', name: 'Chat' },
+          { to: '/agent', icon: 'spark', name: 'AI' },
           { to: '/results', icon: 'chart', name: 'Natija' },
           { to: '/finance', icon: 'wallet', name: 'Moliya' },
         ]
@@ -161,6 +164,7 @@ function Shell() {
         ? [
             { to: '/', icon: 'person', name: 'Panel' },
             { to: '/chat', icon: 'chat', name: 'Chat' },
+            { to: '/agent', icon: 'spark', name: 'AI' },
             { to: '/finance', icon: 'wallet', name: 'Moliya' },
           ]
         : [
@@ -200,6 +204,7 @@ function Shell() {
           <Routes>
             <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
             <Route path="/live" element={<StudentLive />} />
+            <Route path="/agent" element={<Agent />} />
             <Route path="/chat" element={<ChatPage role={role} />} />
             <Route path="/results" element={<StudentResults />} />
             <Route path="/finance" element={<StudentFinance />} />

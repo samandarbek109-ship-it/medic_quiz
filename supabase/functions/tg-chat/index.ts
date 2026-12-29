@@ -1,0 +1,210 @@
+// Supabase Edge Function: tg-chat
+// Guruh chati uchun qo'shimcha imkoniyatlar (initData bilan):
+//   touch        {}                        — "men onlaynman" (har 60 s)
+//   members      { roomId }                — a'zolar ro'yxati + onlayn holati
+//   react        { messageId, emoji }      — reaksiya qo'shish / olib tashlash
+//   reactions    { roomId }                — xabarlar bo'yicha reaksiyalar
+//   poll_create  { groupId, question, options }  — ustoz so'rovnoma yaratadi
+//   poll_list    { groupId }               — faol so'rovnomalar + natijalar
+//   poll_vote    { pollId, choice }        — ovoz berish
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-telegram-init-data',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const enc = new TextEncoder();
+const sb = createClient(
+  Deno.env.get('SUPABASE_URL')!,
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  { auth: { persistSession: false } },
+);
+const BOT = Deno.env.get('BOT_TOKEN') ?? '';
+const ONLINE_MS = 3 * 60 * 1000; // 3 daqiqa ichida ko'rilgan = onlayn
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+async function sign(key: Uint8Array, data: string) {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
+}
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+async function auth(req: Request, body: any) {
+  const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
+  if (!initData) throw new HttpError(401, 'initData yo`q');
+  const params = new URLSearchParams(initData);
+  const userRaw = params.get('user');
+  if (!userRaw) throw new HttpError(401, 'user yo`q');
+  const tg = JSON.parse(userRaw);
+  if (BOT) {
+    const hash = params.get('hash') ?? '';
+    const authDate = Number(params.get('auth_date') ?? 0);
+    if (!hash) throw new HttpError(401, 'hash yo`q');
+    if (Math.abs(Date.now() / 1000 - authDate) > 86400) throw new HttpError(401, 'initData eskirgan');
+    const secret = await sign(enc.encode('WebAppData'), BOT);
+    const build = (skip: boolean) =>
+      [...params.entries()]
+        .filter(([k]) => k !== 'hash' && !(skip && k === 'signature'))
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, v]) => `${k}=${v}`).join('\n');
+    let ok = false;
+    for (const skip of [false, true]) if (hex(await sign(secret, build(skip))) === hash) ok = true;
+    if (!ok) throw new HttpError(401, 'imzo noto`g`ri');
+  }
+  const { data: me } = await sb.from('profiles')
+    .select('id,first_name,last_name,username,photo_url,role,telegram_id')
+    .eq('telegram_id', tg.id).maybeSingle();
+  if (!me) throw new HttpError(404, 'Profil topilmadi — botga /start yuboring');
+  return me;
+}
+
+function publicUrl(path?: string | null): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = Deno.env.get('SUPABASE_URL');
+  return `${base}/storage/v1/object/public/receipts/${path.replace(/^\/+/, '')}`;
+}
+
+/* ---------------- onlayn holat ---------------- */
+async function touch(me: any) {
+  await sb.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', me.id);
+  return { ok: true, at: new Date().toISOString() };
+}
+
+async function members(me: any, body: any) {
+  const roomId = String(body.roomId ?? '');
+  if (!roomId) throw new HttpError(400, 'roomId kerak');
+  const { data: mem } = await sb.from('chat_room_members')
+    .select('profile_id, last_read_at, profiles(id,first_name,last_name,username,photo_url,role,last_seen_at)')
+    .eq('room_id', roomId).limit(300);
+  const now = Date.now();
+  const list = (mem ?? []).map((m: any) => {
+    const p = m.profiles ?? {};
+    const seen = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
+    return {
+      id: p.id ?? m.profile_id,
+      name: [p.first_name, p.last_name].filter(Boolean).join(' ') || p.username || 'A’zo',
+      username: p.username ?? null,
+      photo: publicUrl(p.photo_url),
+      role: p.role ?? 'student',
+      online: now - seen < ONLINE_MS,
+      lastSeen: p.last_seen_at ?? null,
+    };
+  });
+  list.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  return { members: list, online: list.filter((m) => m.online).length, total: list.length };
+}
+
+/* ---------------- reaksiyalar ---------------- */
+async function react(me: any, body: any) {
+  const messageId = String(body.messageId ?? '');
+  const emoji = String(body.emoji ?? '').slice(0, 8);
+  if (!messageId || !emoji) throw new HttpError(400, 'messageId va emoji kerak');
+  const { data: old } = await sb.from('message_reactions')
+    .select('id').eq('message_id', messageId).eq('profile_id', me.id).eq('emoji', emoji).maybeSingle();
+  if (old) {
+    await sb.from('message_reactions').delete().eq('id', old.id);
+    return { emoji, removed: true };
+  }
+  await sb.from('message_reactions').insert({ message_id: messageId, profile_id: me.id, emoji });
+  return { emoji, removed: false };
+}
+
+async function reactions(me: any, body: any) {
+  const roomId = String(body.roomId ?? '');
+  if (!roomId) throw new HttpError(400, 'roomId kerak');
+  const { data: msgs } = await sb.from('messages')
+    .select('id').eq('room_id', roomId).order('created_at', { ascending: false }).limit(80);
+  const ids = (msgs ?? []).map((m: any) => m.id);
+  if (!ids.length) return { reactions: {} };
+  const { data: rows } = await sb.from('message_reactions')
+    .select('message_id, emoji, profile_id').in('message_id', ids);
+  const map: Record<string, { emoji: string; count: number; mine: boolean }[]> = {};
+  for (const r of rows ?? []) {
+    const bucket = (map[r.message_id] ??= []);
+    const hit = bucket.find((b) => b.emoji === r.emoji);
+    if (hit) { hit.count += 1; hit.mine = hit.mine || r.profile_id === me.id; }
+    else bucket.push({ emoji: r.emoji, count: 1, mine: r.profile_id === me.id });
+  }
+  return { reactions: map };
+}
+
+/* ---------------- so'rovnomalar ---------------- */
+async function pollCreate(me: any, body: any) {
+  if (!['admin', 'teacher'].includes(me.role)) throw new HttpError(403, 'Faqat ustoz yaratadi');
+  const question = String(body.question ?? '').trim();
+  const options = (Array.isArray(body.options) ? body.options : [])
+    .map((o: any) => String(o ?? '').trim()).filter(Boolean).slice(0, 6);
+  if (!question) throw new HttpError(400, 'Savol kerak');
+  if (options.length < 2) throw new HttpError(400, 'Kamida 2 ta variant kerak');
+  const { data, error } = await sb.from('polls').insert({
+    group_id: body.groupId || null, room_id: body.roomId || null,
+    question, options, created_by: me.id,
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  return data;
+}
+
+async function pollList(me: any, body: any) {
+  const groupId = body.groupId ? String(body.groupId) : null;
+  let q = sb.from('polls').select('*').order('created_at', { ascending: false }).limit(20);
+  if (groupId) q = q.eq('group_id', groupId);
+  const { data: polls } = await q;
+  if (!polls?.length) return { polls: [] };
+  const ids = polls.map((p: any) => p.id);
+  const { data: votes } = await sb.from('poll_votes').select('poll_id, profile_id, choice').in('poll_id', ids);
+  const list = polls.map((p: any) => {
+    const mine = (votes ?? []).find((v: any) => v.poll_id === p.id && v.profile_id === me.id);
+    const counts = (p.options ?? []).map((_: any, i: number) =>
+      (votes ?? []).filter((v: any) => v.poll_id === p.id && v.choice === i).length);
+    return {
+      ...p,
+      counts,
+      total: (votes ?? []).filter((v: any) => v.poll_id === p.id).length,
+      myChoice: mine ? mine.choice : null,
+    };
+  });
+  return { polls: list };
+}
+
+async function pollVote(me: any, body: any) {
+  const pollId = String(body.pollId ?? '');
+  const choice = Number(body.choice);
+  if (!pollId || Number.isNaN(choice)) throw new HttpError(400, 'pollId va choice kerak');
+  const { data: poll } = await sb.from('polls').select('*').eq('id', pollId).maybeSingle();
+  if (!poll) throw new HttpError(404, 'So‘rovnoma topilmadi');
+  if (poll.is_closed) throw new HttpError(400, 'So‘rovnoma yopilgan');
+  if (choice < 0 || choice >= (poll.options ?? []).length) throw new HttpError(400, 'Variant xato');
+  const { error } = await sb.from('poll_votes')
+    .upsert({ poll_id: pollId, profile_id: me.id, choice }, { onConflict: 'poll_id,profile_id' });
+  if (error) throw new HttpError(500, error.message);
+  return { ok: true, choice };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    const body = await req.json().catch(() => ({}));
+    const me = await auth(req, body);
+    const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
+      chat_touch: touch, touch,
+      chat_members: members, members,
+      chat_react: react, react,
+      chat_reactions: reactions, reactions,
+      poll_create: pollCreate, poll_list: pollList, poll_vote: pollVote,
+    };
+    const fn = map[body.action as string];
+    if (!fn) throw new HttpError(400, `Noma'lum action: ${body.action}`);
+    return json({ ok: true, data: await fn(me, body) });
+  } catch (e) {
+    const err = e as HttpError;
+    return json({ ok: false, error: err.message ?? 'Server xatosi' }, err.status ?? 500);
+  }
+});

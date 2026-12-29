@@ -1,5 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+/** go'zal reaksiyalar */
+const REACTIONS = ['👍', '❤️', '🔥', '👏', '😍', '🤲', '✅', '😂'];
+
 import { call, fileToBase64, getSupabase } from '../lib/api';
 import { Spinner, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
@@ -160,16 +163,32 @@ type RowProps = {
   onPlay: (m: any) => void;
   onSeek: (m: any, pct: number) => void;
   onZoom: (url: string) => void;
+  reacts?: { emoji: string; count: number; mine: boolean }[];
+  onLong?: (m: any) => void;
+  onReact?: (m: any, emoji: string) => void;
 };
 
 const MessageRow = memo(function MessageRow({
-  m, mine, playing, progress, canDelete, onReply, onDelete, onPlay, onSeek, onZoom,
+  m, mine, playing, progress, canDelete, onReply, onDelete, onPlay, onSeek, onZoom, reacts, onLong, onReact,
 }: RowProps) {
   const kind = m.kind;
   const isNote = kind === 'video' && (m.body ?? '').toLowerCase().includes('video xabar');
+  const holdRef = useRef<any>(null);
+  const startHold = () => {
+    clearTimeout(holdRef.current);
+    holdRef.current = setTimeout(() => { onLong?.(m); }, 420);
+  };
+  const endHold = () => clearTimeout(holdRef.current);
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-      <div className={`bubble ${mine ? 'bubble-out' : 'bubble-in'}`} onDoubleClick={() => onReply(m)}>
+      <div
+        className={`bubble ${mine ? 'bubble-out' : 'bubble-in'}`}
+        onDoubleClick={() => onReply(m)}
+        onTouchStart={startHold}
+        onTouchEnd={endHold}
+        onTouchMove={endHold}
+        onContextMenu={(e) => { e.preventDefault(); onLong?.(m); }}
+      >
         {!mine && m.profiles?.role && m.profiles.role !== 'student' && (
           <p className="text-[12.5px] font-semibold text-tg-accent mb-0.5">
             {m.profiles?.first_name}{m.profiles.role === 'admin' ? ' · admin' : ' · ustoz'}
@@ -201,6 +220,17 @@ const MessageRow = memo(function MessageRow({
         {kind === 'file' && (m.file_url
           ? <a href={m.file_url} target="_blank" rel="noreferrer" className="underline">📎 {m.body}</a>
           : <span className="text-[12.5px] opacity-60">📎 {m.body}</span>)}
+
+        {!!reacts?.length && (
+          <div className={`flex flex-wrap gap-1 mt-1 ${mine ? 'justify-end' : ''}`}>
+            {reacts.map((r) => (
+              <button key={r.emoji} onClick={() => onReact?.(m, r.emoji)}
+                className={`react-chip ${r.mine ? 'on' : ''}`}>
+                {r.emoji}<span className="react-n">{r.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <span className="bubble-time">
           {timeOf(m.created_at)}{mine && <span className="ml-1 text-tg-accent">✓✓</span>}
@@ -309,6 +339,8 @@ function CallScreen(props: {
   audioOk: boolean;
   needTap: boolean;
   onSpeaker: () => void;
+  conn?: { live: number; pending: number; failed: number };
+  onRejoin?: () => void;
 }) {
   const { title, me, local, video, muted, screen, peers, seconds, recording, recSecs, audioOk, needTap } = props;
   const self: CallPeer = { id: 'me', name: me?.first_name ?? 'Siz', stream: local ?? undefined, muted };
@@ -358,6 +390,15 @@ function CallScreen(props: {
         <button onClick={props.onSpeaker} className="vc-sound">🔊 Ovozni yoqish (sinov "tut")</button>
       )}
 
+      {peers.length > 0 && (
+        <div className="vc-diag">
+          <span className={props.conn?.live ? 'vc-ok' : 'vc-warn'}>● {props.conn?.live ?? 0} ulangan</span>
+          {!!props.conn?.pending && <span className="vc-warn">· {props.conn.pending} kutilmoqda</span>}
+          {!!props.conn?.failed && <span className="vc-bad">· {props.conn.failed} uzildi</span>}
+          {!props.conn?.live && <button onClick={props.onRejoin} className="vc-rejoin">Qayta ulanish</button>}
+        </div>
+      )}
+
       <div className="vc-bar">
         <button onClick={props.onMute} className={`vc-btn ${muted ? 'off' : ''}`} aria-label="mikrofon">{muted ? '🔇' : '🎙'}</button>
         <button onClick={props.onCam} className={`vc-btn ${video ? '' : 'off'}`} aria-label="kamera">🎥</button>
@@ -375,6 +416,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   const [video, setVideo] = useState(false);
   const [muted, setMuted] = useState(false);
   const [screen, setScreen] = useState(false);
+  const [conn, setConn] = useState({ live: 0, pending: 0, failed: 0 });
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [peers, setPeers] = useState<CallPeer[]>([]);
   const [seconds, setSeconds] = useState(0);
@@ -619,7 +661,16 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         startWatch();
         publish();
       };
-      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') closePeer(id); };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') { closePeer(id); return; }
+        let live = 0, pending = 0, failed = 0;
+        pcs.current.forEach((p) => {
+          if (p.connectionState === 'connected') live += 1;
+          else if (p.connectionState === 'failed' || p.connectionState === 'disconnected') failed += 1;
+          else pending += 1;
+        });
+        setConn({ live, pending, failed });
+      };
       // kamera/ekran keyin qo'shilsa — qayta kelishuv (renegotiation)
       pc.onnegotiationneeded = async () => {
         if (!pc.currentRemoteDescription || pc.signalingState !== 'stable') return;
@@ -824,7 +875,10 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
 
       share: () => {
         const md: any = navigator.mediaDevices;
-        if (!md?.getDisplayMedia) { popup('Bu qurilma ekran ulashishni qo`llamaydi'); return; }
+        if (!md?.getDisplayMedia) {
+          popup('Ekran ulashish Telegram ichida ishlamaydi. Ilovani brauzerda oching.');
+          return;
+        }
         if (screenStream.current) { stopScreen(); haptic('light'); return; }
         md.getDisplayMedia({ video: { frameRate: 15 }, audio: false })
           .then(async (ds: MediaStream) => {
@@ -838,7 +892,12 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
             post({ type: 'state', video: true });
             haptic('medium');
           })
-          .catch(() => popup('Ekran ulashish bekor qilindi'));
+          .catch((err: any) => {
+            const name = String(err?.name ?? '');
+            if (name === 'NotAllowedError') popup('Ekran ulashishga ruxsat berilmadi — qayta urinib ko‘ring');
+            else if (name === 'NotSupportedError') popup('Bu qurilma ekran ulashishni qo‘llamaydi');
+            else popup('Ekran ulashish bekor qilindi');
+          });
       },
 
       recStart: () => {
@@ -977,7 +1036,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   }, [roomId]);
 
   return {
-    status, video, muted, screen, local, peers, seconds, others, recording, recSecs, audioOk, needTap,
+    status, video, muted, screen, local, peers, seconds, others, recording, recSecs, audioOk, needTap, conn,
     resumeAudio,
     join: (v = false) => api.current.join(v),
     leave: () => api.current.leave(),
@@ -1024,6 +1083,64 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
 
   const onJoinSeen = useCallback((p: any) => { setIncoming(p); }, []);
   const roomCall = useGroupCall(roomId, me, onJoinSeen);
+
+  /* ---- a'zolar, onlayn holat, reaksiyalar, so'rovnomalar ---- */
+  const [memberSheet, setMemberSheet] = useState(false);
+  const [roomInfo, setRoomInfo] = useState<{ members: any[]; online: number; total: number }>({ members: [], online: 0, total: 0 });
+  const [reacts, setReacts] = useState<Record<string, { emoji: string; count: number; mine: boolean }[]>>({});
+  const [reactFor, setReactFor] = useState<any | null>(null);
+  const [polls, setPolls] = useState<any[]>([]);
+
+  const applyReaction = useCallback(async (m: any, emoji: string) => {
+    haptic('light');
+    setReacts((prev) => {
+      const list = [...(prev[m.id] ?? [])];
+      const hit = list.find((r) => r.emoji === emoji);
+      if (hit) {
+        hit.count += hit.mine ? -1 : 1;
+        hit.mine = !hit.mine;
+        return { ...prev, [m.id]: list.filter((r) => r.count > 0) };
+      }
+      list.push({ emoji, count: 1, mine: true });
+      return { ...prev, [m.id]: list };
+    });
+    try { await call('chat_react', { messageId: m.id, emoji }); }
+    catch (e: any) { notifyHaptic('error'); popup(e.message); }
+  }, []);
+
+  const vote = useCallback(async (poll: any, choice: number) => {
+    haptic('medium');
+    try {
+      await call('poll_vote', { pollId: poll.id, choice });
+      const r = await call<any>('poll_list', { groupId: poll.group_id });
+      setPolls(r.polls ?? []);
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+  }, []);
+
+  useEffect(() => {
+    if (!roomId) return;
+    let dead = false;
+    const gid = () => ((rooms.data as any[]) ?? []).find((r: any) => r.id === roomId)?.group_id;
+    const loadMembers = async () => {
+      try { const r = await call<any>('chat_members', { roomId }); if (!dead) setRoomInfo(r); } catch { /* ignore */ }
+    };
+    const loadReacts = async () => {
+      try { const r = await call<any>('chat_reactions', { roomId }); if (!dead) setReacts(r.reactions ?? {}); } catch { /* ignore */ }
+    };
+    const loadPolls = async () => {
+      const g = gid();
+      if (!g) return;
+      try { const r = await call<any>('poll_list', { groupId: g }); if (!dead) setPolls(r.polls ?? []); } catch { /* ignore */ }
+    };
+    const beat = () => { call('chat_touch', {}).catch(() => { /* jim */ }); };
+    beat(); loadMembers(); loadReacts(); loadPolls();
+    const t1 = setInterval(loadMembers, 45000);
+    const t2 = setInterval(loadReacts, 12000);
+    const t3 = setInterval(loadPolls, 60000);
+    const t4 = setInterval(beat, 60000);
+    return () => { dead = true; clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(t4); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
 
   /* ---------- ovoz pleeri (bitta umumiy element) ---------- */
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -1450,6 +1567,8 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
           onLeave={roomCall.leave}
           audioOk={roomCall.audioOk}
           needTap={roomCall.needTap}
+          conn={roomCall.conn}
+          onRejoin={() => { roomCall.leave(); setTimeout(() => roomCall.join(false), 500); }}
           onSpeaker={roomCall.resumeAudio}
         />
       )}
@@ -1458,12 +1577,29 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       <div className="flex items-center gap-2 pb-1">
         <button onClick={() => { setRoomId(null); setMsgs([]); rooms.reload(); haptic('light'); }}
           className="hdr-btn" aria-label="orqaga"><Svg d={ICONS.back} size={20} /></button>
-        <div className="min-w-0 flex-1">
+        <button onClick={() => { setMemberSheet(true); haptic('light'); }} className="min-w-0 flex-1 text-left">
           <p className="text-[16px] font-semibold truncate leading-tight">{activeRoom?.title ?? 'Chat'}</p>
-          <p className="text-[12px] text-tg-hint leading-tight">
-            {inCall ? `qo'ng'iroqda · ${roomCall.peers.length + 1}` : `${msgs.length} xabar`}
+          <p className="text-[12px] text-tg-hint leading-tight flex items-center gap-1.5">
+            {inCall ? (
+              <span>qo'ng'iroqda · {roomCall.peers.length + 1}</span>
+            ) : (
+              <>
+                {roomInfo.total > 0 && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="online-dot" />{roomInfo.online} onlayn
+                    <span className="opacity-50">·</span>{roomInfo.total} a'zo
+                  </span>
+                )}
+                {roomInfo.total === 0 && <span>{msgs.length} xabar</span>}
+              </>
+            )}
           </p>
-        </div>
+        </button>
+        <button onClick={() => { setMemberSheet(true); haptic('light'); }} className="icon-btn" aria-label="a'zolar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 2.7-5 6-5s6 2 6 5M14.5 20c0-2.2 2-3.8 4.3-3.8 2 0 3.7 1.2 3.7 3.2" />
+          </svg>
+        </button>
       </div>
 
       {/* --- kimdir qo'ng'iroqqa kirdi --- */}
@@ -1518,12 +1654,82 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
                 onPlay={toggleVoice}
                 onSeek={seekVoice}
                 onZoom={zoom}
+                reacts={reacts[m.id]}
+                onLong={(msg: any) => { setReactFor(msg); haptic('light'); }}
+                onReact={applyReaction}
               />
             ))}
           </div>
         ))}
         <div ref={endRef} />
       </div>
+
+      {/* --- faol so'rovnoma --- */}
+      {polls.filter((p: any) => !p.is_closed).slice(0, 1).map((poll: any) => (
+        <div key={poll.id} className="poll-card mb-1">
+          <p className="text-[11.5px] font-semibold text-tg-accent">📊 SO‘ROVNOMA</p>
+          <p className="text-[14px] font-semibold mt-0.5">{poll.question}</p>
+          <div className="mt-2 space-y-1.5">
+            {(poll.options ?? []).map((opt: string, i: number) => {
+              const pct = poll.total ? Math.round(((poll.counts?.[i] ?? 0) / poll.total) * 100) : 0;
+              const mine = poll.myChoice === i;
+              return (
+                <button key={i} onClick={() => vote(poll, i)} className={`poll-opt ${mine ? 'on' : ''}`}>
+                  <span className="poll-bar" style={{ width: `${pct}%` }} />
+                  <span className="relative flex-1 text-left text-[13px]">{mine ? '✓ ' : ''}{opt}</span>
+                  <span className="relative text-[12px] text-tg-hint">{poll.counts?.[i] ?? 0} · {pct}%</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-tg-hint mt-1.5">Jami {poll.total} ovoz</p>
+        </div>
+      ))}
+
+      {/* --- reaksiya tanlash --- */}
+      {reactFor && (
+        <div className="fixed inset-0 z-40" onClick={() => setReactFor(null)}>
+          <div className="absolute left-1/2 -translate-x-1/2 bottom-24 react-bar" onClick={(e) => e.stopPropagation()}>
+            {REACTIONS.map((e) => (
+              <button key={e} onClick={() => { applyReaction(reactFor, e); setReactFor(null); }} className="react-pick">
+                {e}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* --- a'zolar paneli --- */}
+      {memberSheet && (
+        <div className="fixed inset-0 z-50 flex items-end" onClick={() => setMemberSheet(false)}>
+          <div className="w-full max-h-[75vh] overflow-y-auto no-scrollbar bg-tg-sec rounded-t-3xl p-3 sheet-in"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-grip" />
+            <p className="text-[15px] font-semibold">A’zolar</p>
+            <p className="text-[12px] text-tg-hint mb-2">
+              <span className="online-dot" /> {roomInfo.online} onlayn · {roomInfo.total} a’zo
+            </p>
+            {roomInfo.members.map((p: any) => (
+              <div key={p.id} className="flex items-center gap-2.5 py-1.5">
+                <span className="relative">
+                  <img src={p.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}`}
+                    className="w-10 h-10 rounded-full object-cover" alt="" />
+                  {p.online && <span className="online-pin" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13.5px] font-medium truncate">{p.name}</span>
+                  <span className="block text-[11.5px] text-tg-hint truncate">
+                    {p.username ? `@${p.username} · ` : ''}
+                    {p.role === 'admin' ? 'admin' : p.role === 'teacher' ? 'ustoz' : 'o‘quvchi'}
+                    {p.online ? ' · onlayn' : ''}
+                  </span>
+                </span>
+              </div>
+            ))}
+            {roomInfo.members.length === 0 && <p className="text-[12.5px] text-tg-hint py-4 text-center">A’zolar yuklanmoqda…</p>}
+          </div>
+        </div>
+      )}
 
       {/* --- javob --- */}
       {reply && (

@@ -13,6 +13,7 @@ const TABS = [
   { id: 'live', label: '🎥 Jonli dars' },
   { id: 'lessons', label: '📚 Darslar' },
   { id: 'tests', label: '📝 Testlar' },
+  { id: 'polls', label: '📊 So‘rovnoma' },
   { id: 'rating', label: '🏆 Reyting' },
   { id: 'students', label: '👥 O\'quvchilar' },
   { id: 'proctor', label: '🚨 Proktoring' },
@@ -38,6 +39,7 @@ export default function TeacherPanel() {
       {tab === 'tests' && <TestsManager />}
       {tab === 'rating' && <Leaderboard />}
       {tab === 'live' && <LiveTab s={sessions} />}
+      {tab === 'polls' && <PollTab />}
       {tab === 'students' && <StudentsTab />}
       {tab === 'proctor' && <ProctorTab q={queue} />}
     </div>
@@ -99,6 +101,91 @@ function QueueTab({ q }: any) {
       </div>
     </div>
   );
+}
+
+/* ---------------- so'rovnomalar (ustoz yaratadi, o'quvchi chatda ovoz beradi) ---------------- */
+function PollTab() {
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
+  const [groupId, setGroupId] = useState('');
+  const [question, setQuestion] = useState('');
+  const [opts, setOpts] = useState<string[]>(['', '']);
+  const [busy, setBusy] = useState(false);
+  const list = useApi<any>(groupId ? 'poll_list' : null, groupId ? { groupId } : {});
+
+  async function create() {
+    if (!question.trim()) return popup('Savolni yozing');
+    const options = opts.map((o) => o.trim()).filter(Boolean);
+    if (options.length < 2) return popup('Kamida 2 ta variant kiriting');
+    if (!groupId) return popup('Guruhni tanlang');
+    setBusy(true);
+    try {
+      await call('poll_create', { groupId, question, options });
+      notifyHaptic('success');
+      popup('So‘rovnoma yaratildi ✅ O‘quvchilar chatda ovoz beradi');
+      setQuestion(''); setOpts(['', '']);
+      list.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-3 space-y-2">
+        <p className="text-[15px] font-semibold">Yangi so‘rovnoma</p>
+        <select value={groupId} onChange={(e) => setGroupId(e.target.value)}
+          className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]">
+          <option value="">Guruhni tanlang</option>
+          {(groups.data ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+        <input value={question} onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Savol (masalan: Bugungi dars sizga foydalimi?)"
+          className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[14px]" />
+        {opts.map((o, i) => (
+          <div key={i} className="flex gap-2">
+            <input value={o} onChange={(e) => setOpts(opts.map((x, j) => (j === i ? e.target.value : x)))}
+              placeholder={`Variant ${i + 1}`} className="flex-1 bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]" />
+            {opts.length > 2 && (
+              <button onClick={() => setOpts(opts.filter((_, j) => j !== i))} className="icon-btn"
+                style={{ width: 38, height: 38, color: 'var(--tg-bad)' }} aria-label="olib tashlash">✕</button>
+            )}
+          </div>
+        ))}
+        {opts.length < 6 && (
+          <button onClick={() => setOpts([...opts, ''])} className="text-[12.5px] text-tg-accent">
+            + variant qo‘shish
+          </button>
+        )}
+        <button onClick={create} disabled={busy}
+          className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
+          {busy ? 'Yuborilmoqda…' : 'So‘rovnoma yuborish'}
+        </button>
+      </div>
+
+      {(list.data?.polls ?? []).map((p: any) => (
+        <div key={p.id} className="card p-3">
+          <p className="text-[14px] font-semibold">{p.question}</p>
+          <p className="text-[11.5px] text-tg-hint mb-1.5">Jami {p.total} ovoz · {fmtDateTime(p.created_at)}</p>
+          {(p.options ?? []).map((o: string, i: number) => {
+            const pct = p.total ? Math.round(((p.counts?.[i] ?? 0) / p.total) * 100) : 0;
+            return (
+              <div key={i} className="relative flex items-center gap-2 py-1.5 text-[13px]">
+                <div className="absolute left-0 top-1 bottom-1 rounded-lg bg-tg-surface" style={{ width: `${pct}%` }} />
+                <span className="relative flex-1">{o}</span>
+                <span className="relative text-tg-hint text-[12px]">{p.counts?.[i] ?? 0} · {pct}%</span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      {groupId && (list.data?.polls ?? []).length === 0 && <Empty text="Bu guruhda so‘rovnoma yo‘q" />}
+    </div>
+  );
+}
+
+/** datetime-local uchun hozirgi vaqt */
+function localNow(): string {
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
 }
 
 /** dars havolasini aniqlash (eski zoom ID ham ishlaydi) */
@@ -205,9 +292,14 @@ function LiveTab({ s }: any) {
               placeholder="Parol" className="w-20 bg-tg-surface rounded-xl px-2 py-2.5 text-[13px]" />
           )}
         </div>
-        <button onClick={create} disabled={busy} className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
-          {busy ? 'Yaratilmoqda…' : 'Kalendarga qo‘shish'}
-        </button>
+        <div className="flex gap-2">
+          <button onClick={create} disabled={busy}
+            className="btn-primary flex-1 py-3 text-[13.5px] font-semibold disabled:opacity-50">
+            {busy ? 'Yaratilmoqda…' : 'Kalendarga qo‘shish'}
+          </button>
+          <button onClick={() => { setForm({ ...form, startsAt: localNow() }); haptic('light'); }}
+            className="btn-ghost px-3 py-3 text-[13px]">🕒 Hozir</button>
+        </div>
       </div>
 
       {sessions.length === 0 && <Empty text="Jonli darslar yo'q" />}
