@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call, fileToBase64, getSupabase } from '../lib/api';
 import { Spinner, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
@@ -959,6 +960,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   const [reply, setReply] = useState<any>(null);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [me, setMe] = useState<any>(null);
+  const nav = useNavigate();
   const [showPicker, setShowPicker] = useState(false);
   const [people, setPeople] = useState<any[]>([]);
   const [sending, setSending] = useState(false);
@@ -1144,6 +1146,14 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
 
   const doReply = useCallback((m: any) => { setReply(m); haptic('light'); }, []);
   const zoom = useCallback((url: string) => setLightbox(url), []);
+
+  const openFile = useCallback((accept: string) => {
+    const el = fileRef.current;
+    if (!el) return;
+    el.setAttribute('accept', accept);
+    el.value = '';
+    el.click();
+  }, []);
 
   const pickFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -1404,15 +1414,6 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
             {inCall ? `qo'ng'iroqda · ${roomCall.peers.length + 1}` : `${msgs.length} xabar`}
           </p>
         </div>
-        <button onClick={() => (inCall ? roomCall.toggleMute() : roomCall.join(false))}
-          className={`w-9 h-9 rounded-full grid place-items-center ${inCall ? (roomCall.muted ? 'bg-bad text-tg-btnText' : 'bg-ok text-tg-btnText') : 'bg-tg-surface'}`}
-          aria-label="ovozli chat">
-          <Svg d={ICONS.mic} size={18} />
-        </button>
-        <button onClick={() => (inCall ? roomCall.toggleCam() : roomCall.join(true))}
-          className={`w-9 h-9 rounded-full grid place-items-center ${inCall && roomCall.video ? 'bg-ok text-tg-btnText' : 'bg-tg-surface'}`} aria-label="video qo'ng'iroq">
-          <Svg d={ICONS.camera} size={18} />
-        </button>
       </div>
 
       {/* --- kimdir qo'ng'iroqqa kirdi --- */}
@@ -1500,12 +1501,12 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
           </button>
         </div>
       ) : (
-        <div className="flex items-end gap-1.5 py-1.5">
-          <button onClick={() => { setSheet(true); haptic('light'); }}
-            className="w-9 h-9 rounded-full grid place-items-center bg-tg-surface" aria-label="biriktirish">
-            <Svg d={ICONS.attach} size={19} />
+        <div className="composer">
+          <button onClick={() => { setSheet((v) => !v); haptic('light'); }}
+            className={`composer-fab ${sheet ? 'on' : ''}`} aria-label="funksiyalar">
+            <span className="composer-fab-ic">{sheet ? '✕' : '＋'}</span>
           </button>
-          <div className="flex-1 flex items-end bg-tg-surface rounded-[18px] px-1 py-0.5">
+          <div className="composer-field">
             <textarea
               rows={1}
               value={text}
@@ -1513,47 +1514,81 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder={sending ? 'Yuborilmoqda…' : 'Xabar yozing…'}
               disabled={sending}
-              className="flex-1 bg-transparent resize-none max-h-24 px-2 py-2 text-[15px] leading-tight"
+              className="composer-input"
               style={{ height: Math.min(96, 24 + text.split('\n').length * 20) }}
             />
           </div>
           {text.trim() || sending ? (
             <button onClick={() => send()} disabled={sending}
-              className="w-10 h-10 rounded-full grid place-items-center bg-tg-btn text-tg-btnText disabled:opacity-50" aria-label="yuborish">
+              className="composer-send" aria-label="yuborish">
               {sending
                 ? <span className="w-4 h-4 rounded-full border-2 border-white/60 border-t-transparent animate-spin" />
                 : <Svg d={ICONS.send} size={19} />}
             </button>
           ) : (
-            <button onClick={() => startRec('voice')} className="w-10 h-10 rounded-full grid place-items-center bg-tg-surface" aria-label="ovoz yozish">
+            <button onClick={() => startRec('voice')} className="composer-mic" aria-label="ovoz yozish">
               <Svg d={ICONS.mic} size={20} />
             </button>
           )}
         </div>
       )}
 
-      {/* --- biriktirish paneli (Telegram uslubi) --- */}
+      {/* --- bitta tugmadan ochiladigan funksiyalar paneli --- */}
       {sheet && (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setSheet(false)} />
-          <div className="sheet z-40">
-            <div className="grid grid-cols-4 gap-2">
-              <button className="sheet-item" onClick={() => fileRef.current?.click()}>
-                <Svg d={ICONS.image} /><span>Rasm</span>
+          <div className="fixed inset-0 z-30 bg-black/35" onClick={() => setSheet(false)} />
+          <div className="act-sheet z-40">
+            <div className="act-handle" />
+            <p className="act-group">Xabar yuborish</p>
+            <div className="act-grid">
+              <button className="act" onClick={() => { setSheet(false); openFile('image/*'); }}>
+                <span className="act-ic i-img"><Svg d={ICONS.image} size={21} /></span><span className="act-lb">Rasm</span>
               </button>
-              <button className="sheet-item" onClick={() => { setSheet(false); startRec('round'); }}>
-                <Svg d={ICONS.camera} /><span>Video xabar</span>
+              <button className="act" onClick={() => { setSheet(false); startRec('round'); }}>
+                <span className="act-ic i-cam"><Svg d={ICONS.camera} size={21} /></span><span className="act-lb">Video xabar</span>
               </button>
-              <button className="sheet-item" onClick={() => { setSheet(false); startRec('voice'); }}>
-                <Svg d={ICONS.mic} /><span>Ovozli</span>
+              <button className="act" onClick={() => { setSheet(false); startRec('voice'); }}>
+                <span className="act-ic i-mic"><Svg d={ICONS.mic} size={21} /></span><span className="act-lb">Ovozli xabar</span>
               </button>
-              <button className="sheet-item" onClick={() => fileRef.current?.click()}>
-                <Svg d={ICONS.doc} /><span>Fayl</span>
+              <button className="act" onClick={() => { setSheet(false); openFile('*/*'); }}>
+                <span className="act-ic i-doc"><Svg d={ICONS.doc} size={21} /></span><span className="act-lb">Fayl</span>
               </button>
             </div>
-            <p className="text-center text-[11px] text-tg-hint mt-2">
-              Ovoz/video xabar yozib yuboriladi — Telegram'dagi kabi
-            </p>
+
+            <p className="act-group">Qo‘ng‘iroq va dars</p>
+            <div className="act-grid">
+              <button className="act" onClick={() => { setSheet(false); (inCall ? roomCall.toggleMute() : roomCall.join(false)); }}>
+                <span className="act-ic i-call">{inCall ? (roomCall.muted ? '🔇' : '🎙') : '📞'}</span>
+                <span className="act-lb">{inCall ? (roomCall.muted ? 'Mikrofon' : 'Mikrofon') : 'Ovozli chat'}</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); (inCall ? roomCall.toggleCam() : roomCall.join(true)); }}>
+                <span className="act-ic i-vid">🎥</span><span className="act-lb">{inCall ? 'Kamera' : 'Video chat'}</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); if (inCall) roomCall.toggleScreen(); else popup('Avval qo‘ng‘iroqqa qo‘shiling'); }}>
+                <span className="act-ic i-scr">🖥</span><span className="act-lb">Ekran</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); toggleLessonRec(); }}>
+                <span className="act-ic i-rec">{roomCall.recording ? '⏹' : '⏺'}</span>
+                <span className="act-lb">{roomCall.recording ? 'Yozuvni to‘xtatish' : 'Darsni yozish'}</span>
+              </button>
+            </div>
+
+            <p className="act-group">Bo‘limlar</p>
+            <div className="act-grid">
+              <button className="act" onClick={() => { setSheet(false); nav('/tests'); }}>
+                <span className="act-ic i-test">📝</span><span className="act-lb">Testlar</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); nav('/lessons'); }}>
+                <span className="act-ic i-lesson">📚</span><span className="act-lb">Darslar</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); nav('/live'); }}>
+                <span className="act-ic i-live">🎬</span><span className="act-lb">Jonli dars</span>
+              </button>
+              <button className="act" onClick={() => { setSheet(false); nav('/finance'); }}>
+                <span className="act-ic i-pay">💳</span><span className="act-lb">To‘lov</span>
+              </button>
+            </div>
+            <button className="act-close" onClick={() => setSheet(false)}>Yopish</button>
           </div>
         </>
       )}

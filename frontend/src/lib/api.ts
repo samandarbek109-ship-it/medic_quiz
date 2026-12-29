@@ -33,6 +33,8 @@ const FN_ADMIN = `${URL}/functions/v1/tg-admin`;
 const FN_MANAGE = `${URL}/functions/v1/tg-manage`;
 const FN_STUDY = `${URL}/functions/v1/tg-study`;
 const FN_YOUTUBE = `${URL}/functions/v1/tg-youtube`;
+const FN_FEED = `${URL}/functions/v1/tg-youtube-feed`;
+const FN_PAY = `${URL}/functions/v1/tg-pay`;
 
 // qaysi action qaysi edge function'da
 // tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
@@ -43,7 +45,9 @@ const MANAGE_ACTIONS = new Set([
 // o'qish amallari: tg-manage yiqilsa tg-api'dan olinadi (chat hech qachon bo'sh qolmaydi)
 const READ_FALLBACK = new Set(['chat_rooms', 'chat_messages']);
 // tg-study: dars/test yuklash va reyting (kichik, tez funksiya)
-const STUDY_ACTIONS = new Set(['asset_upload', 'tests_list', 'test_save', 'test_delete', 'rating']);
+const STUDY_ACTIONS = new Set(['asset_upload', 'tests_list', 'test_save', 'test_delete', 'rating', 'test_html', 'html_test_submit']);
+// to'lov cheki: rasm Telegramga yuboriladi (alohida kichik funksiya)
+const PAY_ACTIONS = new Set(['payment_receipt']);
 // ustozning YouTube kanali darslari
 const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 
@@ -88,7 +92,8 @@ export async function call<T = any>(
   const initData = getInitData();
   if (!initData) throw new Error('Ilovani Telegram ichida oching');
   if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)');
-  const url = YT_ACTIONS.has(action) ? FN_YOUTUBE
+  const url = PAY_ACTIONS.has(action) ? FN_PAY
+    : YT_ACTIONS.has(action) ? FN_YOUTUBE
     : STUDY_ACTIONS.has(action) ? FN_STUDY
     : MANAGE_ACTIONS.has(action) ? FN_MANAGE
       : ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
@@ -155,3 +160,16 @@ export const fmtDate = (d?: string | null) =>
   d ? new Date(d).toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 export const fmtDateTime = (d?: string | null) =>
   d ? new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+
+/** Ustozning YouTube darslari (ochiq endpoint — initData kerak emas, keshlanadi) */
+export type YtVideo = {
+  id: string; title: string; published: string; views: number; thumb: string; url: string;
+  book: number | null; lesson: number | null; page: number | null;
+};
+export async function youtubeFeed(force = false): Promise<{ videos: YtVideo[]; channel: any; error?: string }> {
+  if (!URL) return { videos: [], channel: null, error: 'Backend sozlanmagan' };
+  const res = await fetch(`${FN_FEED}${force ? '?refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
+  const json: any = await res.json().catch(() => null);
+  if (!json) throw new Error('YouTube ro\'yxatini olib bo\'lmadi');
+  return { videos: json.videos ?? [], channel: json.channel ?? null, error: json.ok ? undefined : json.error };
+}
