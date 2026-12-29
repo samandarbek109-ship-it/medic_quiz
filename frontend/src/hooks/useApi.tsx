@@ -36,24 +36,41 @@ export function useApi<T = any>(
   return { data, loading, error, reload: load, setData };
 }
 
-export function Spinner({ label = 'Yuklanmoqda…' }: { label?: string }) {
+export function Spinner({ label = '' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 text-sm text-slate-400 py-6 justify-center">
-      <span className="w-4 h-4 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+    <div className="flex items-center gap-2 text-[13px] text-tg-hint py-5 justify-center">
+      <span className="w-4 h-4 rounded-full border-2 border-tg-accent border-t-transparent animate-spin" />
       {label}
     </div>
   );
 }
 
 export function Empty({ text }: { text: string }) {
-  return <div className="card p-6 text-center text-sm text-slate-400">{text}</div>;
+  return <div className="card p-6 text-center text-[13px] text-tg-hint">{text}</div>;
 }
 
 export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
-    <div className="card p-4 text-sm">
-      <p className="text-rose-400 mb-2">⚠️ {text}</p>
-      {onRetry && <button onClick={onRetry} className="btn-primary px-3 py-1.5 text-xs">Qayta urinish</button>}
+    <div className="card p-4 text-[13px]">
+      <p className="text-bad mb-2">⚠️ {text}</p>
+      {onRetry && <button onClick={onRetry} className="btn-primary px-3 py-1.5 text-[13px]">Qayta urinish</button>}
+    </div>
+  );
+}
+
+/** ro'yxat skeleti — tez yuklanish hissi (Telegram uslubi) */
+export function SkeletonList({ rows = 3, h = 56 }: { rows?: number; h?: number }) {
+  return (
+    <div className="card overflow-hidden">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="flex items-center gap-3 px-3" style={{ height: h }}>
+          <div className="skeleton w-9 h-9 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <div className="skeleton h-3 w-2/5" />
+            <div className="skeleton h-2.5 w-3/5" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { call, supabase } from '../lib/api';
+import { call, getSupabase } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 
@@ -33,10 +33,12 @@ export default function Tests() {
   const finishedRef = useRef(false);
 
   useEffect(() => {
-    if (guest || !supabase) return;
+    if (guest) return;
     setLoadingTests(true);
-    supabase.from('tests').select('id,title,kind,duration_sec,max_plays,lesson_id').eq('is_active', true)
+    getSupabase()
+      .then((sb) => sb.from('tests').select('id,title,kind,duration_sec,max_plays,lesson_id').eq('is_active', true))
       .then(({ data }: any) => setTests(data ?? []))
+      .catch(() => setTests([]))
       .finally(() => setLoadingTests(false));
   }, [guest]);
 
@@ -122,13 +124,13 @@ export default function Tests() {
         <div className="card p-3 flex justify-between items-center sticky top-14 z-10">
           <div>
             <p className="text-sm font-semibold">{test.title}</p>
-            <p className="text-[11px] text-slate-400">{Object.keys(answers).length}/{questions.length} javob berildi</p>
+            <p className="text-[11px] text-tg-hint">{Object.keys(answers).length}/{questions.length} javob berildi</p>
           </div>
-          <div className={`chip ${left < 60 ? 'bg-rose-500/20 text-rose-300' : 'bg-white/10'}`}>
+          <div className={`chip ${left < 60 ? 'bg-bad/15 text-bad' : 'bg-tg-surface'}`}>
             ⏱ {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}
           </div>
         </div>
-        {warnings > 0 && <div className="text-[11px] text-amber-300">⚠️ Ogohlantirishlar: {warnings}/3</div>}
+        {warnings > 0 && <div className="text-[11px] text-warn">⚠️ Ogohlantirishlar: {warnings}/3</div>}
 
         {test.kind === 'listening' && (
           <div className="card p-3">
@@ -136,7 +138,7 @@ export default function Tests() {
               onPlay={() => setPlays((p) => p + 1)}
               onSeeking={(e) => { const a = e.currentTarget; if (a.currentTime > (test.seek_limit_sec ?? 10)) a.currentTime = 0; }}
               onEnded={() => {}} className="w-full" />
-            <p className="text-[11px] text-slate-400 mt-2">Tinglash: {plays}/{test.max_plays} urinish · orqaga surish cheklangan</p>
+            <p className="text-[11px] text-tg-hint mt-2">Tinglash: {plays}/{test.max_plays} urinish · orqaga surish cheklangan</p>
           </div>
         )}
 
@@ -146,7 +148,7 @@ export default function Tests() {
             <div className="space-y-1.5">
               {q.opts.map(({ o, i }: any) => (
                 <button key={i} onClick={() => { setAnswers((a) => ({ ...a, [q.id]: i })); haptic(); }}
-                  className={`w-full text-left text-sm px-3 py-2 rounded-xl ${answers[q.id] === i ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+                  className={`w-full text-left text-sm px-3 py-2 rounded-xl ${answers[q.id] === i ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
                   {o}
                 </button>
               ))}
@@ -165,10 +167,10 @@ export default function Tests() {
     <div className="space-y-3">
       {result && (
         <div className="card p-4 text-center">
-          <p className="text-sm text-slate-400">{result.auto ? 'Avtomatik yakunlandi' : 'Natija'}</p>
+          <p className="text-sm text-tg-hint">{result.auto ? 'Avtomatik yakunlandi' : 'Natija'}</p>
           <p className="text-3xl font-bold my-1">{result.score}/{result.max_score}</p>
-          <p className="text-amber-400">{'★'.repeat(result.stars)}{'☆'.repeat(3 - result.stars)}</p>
-          {!result.onTime && <p className="text-[11px] text-rose-400 mt-1">Kech topshirildi — jarima yozildi</p>}
+          <p className="text-warn">{'★'.repeat(result.stars)}{'☆'.repeat(3 - result.stars)}</p>
+          {!result.onTime && <p className="text-[11px] text-bad mt-1">Kech topshirildi — jarima yozildi</p>}
         </div>
       )}
 
@@ -181,19 +183,19 @@ export default function Tests() {
           <div key={t.id} className="card p-4 flex justify-between items-center">
             <div>
               <p className="text-sm font-semibold">{t.title}</p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-tg-hint">
                 {t.kind === 'listening' ? '🎧 Tinglash' : '📝 Test'} · ⏱ {Math.round((t.duration_sec ?? 600) / 60)} daq · 1 urinish
               </p>
             </div>
             <button disabled={locked || busy} onClick={() => start(t)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold ${locked ? 'bg-white/5 text-slate-500' : 'btn-primary'}`}>
+              className={`px-3 py-2 rounded-xl text-xs font-semibold ${locked ? 'bg-tg-surface text-tg-hint' : 'btn-primary'}`}>
               {locked ? '🔒' : 'Boshlash'}
             </button>
           </div>
         );
       })}
       <video ref={videoRef} className="hidden" muted playsInline />
-      <p className="text-[11px] text-slate-500 text-center">Test davomida kamera tekshiriladi; copy/paste va oyna almashtirish qayd etiladi.</p>
+      <p className="text-[11px] text-tg-hint text-center">Test davomida kamera tekshiriladi; copy/paste va oyna almashtirish qayd etiladi.</p>
     </div>
   );
 }

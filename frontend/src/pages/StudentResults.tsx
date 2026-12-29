@@ -28,14 +28,14 @@ export default function StudentResults() {
       <div className="card p-4">
         <div className="flex justify-between text-sm mb-2">
           <span className="font-semibold">Bajarilgan darslar</span>
-          <span className="text-sky-400">{data.completed}/{data.total}</span>
+          <span className="text-tg-accent">{data.completed}/{data.total}</span>
         </div>
-        <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-          <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+        <div className="h-2 bg-tg-surface rounded-full overflow-hidden">
+          <div className="h-full bg-ok" style={{ width: `${pct}%` }} />
         </div>
-        <div className="flex justify-between text-[11px] text-slate-400 mt-2">
+        <div className="flex justify-between text-[11px] text-tg-hint mt-2">
           <span>{pct}% bajarildi</span>
-          <span className="text-rose-400">Jarima: −{data.penalty_points} ball</span>
+          <span className="text-bad">Jarima: −{data.penalty_points} ball</span>
         </div>
       </div>
 
@@ -43,53 +43,53 @@ export default function StudentResults() {
         <div className="flex gap-1 mb-3">
           {CATS.map((c) => (
             <button key={c.key} onClick={() => { setCat(c.key); haptic(); }}
-              className={`flex-1 py-1.5 rounded-lg text-[11px] ${cat === c.key ? 'bg-sky-500 text-white' : 'bg-white/10'}`}>
+              className={`flex-1 py-1.5 rounded-lg text-[11px] ${cat === c.key ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
               {c.label}
             </button>
           ))}
         </div>
 
-        <p className="text-xs text-slate-400 mb-2">Top-10 reyting</p>
-        {board.top.length === 0 && <p className="text-xs text-slate-500 py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
+        <p className="text-xs text-tg-hint mb-2">Top-10 reyting</p>
+        {board.top.length === 0 && <p className="text-xs text-tg-hint py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
         <div className="space-y-1">
           {board.top.map((r: any, i: number) => (
-            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'bg-sky-500/10' : ''}`}>
-              <span className="w-5 text-xs text-slate-400">{i + 1}</span>
+            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'bg-tg-btn/10' : ''}`}>
+              <span className="w-5 text-xs text-tg-hint">{i + 1}</span>
               <img src={r.profiles?.photo_url || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(r.profiles?.first_name ?? 'U')} alt="" className="w-7 h-7 rounded-full" />
               <span className="flex-1 text-sm truncate">{r.profiles?.first_name} {r.profiles?.last_name}</span>
-              <span className="text-xs text-sky-400 font-semibold">{Math.round(r.score)}</span>
+              <span className="text-xs text-tg-accent font-semibold">{Math.round(r.score)}</span>
             </div>
           ))}
         </div>
 
-        <div className="mt-3 pt-3 border-t border-white/10 flex justify-between text-sm">
-          <span className="text-slate-400">Sizning o'rningiz</span>
+        <div className="mt-3 pt-3 border-t border-tg-line flex justify-between text-sm">
+          <span className="text-tg-hint">Sizning o'rningiz</span>
           <span>{board.my_rank ? `#${board.my_rank} · ${Math.round(board.my_score)} ball` : 'hali natija yo\'q'}</span>
         </div>
       </div>
 
       <div className="card p-4">
-        <p className="text-xs text-slate-400 mb-2">Jarimalar tarixi</p>
-        {(data.penalties ?? []).length === 0 && <p className="text-xs text-slate-500">Jarimalar yo'q 👍</p>}
+        <p className="text-xs text-tg-hint mb-2">Jarimalar tarixi</p>
+        {(data.penalties ?? []).length === 0 && <p className="text-xs text-tg-hint">Jarimalar yo'q 👍</p>}
         {(data.penalties ?? []).map((p: any) => (
-          <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-white/5 last:border-0">
+          <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
             <div>
-              <p className={p.waived ? 'line-through text-slate-500' : ''}>{p.reason}</p>
-              <p className="text-[10px] text-slate-500">{fmtDate(p.created_at)} · {p.kind}</p>
+              <p className={p.waived ? 'line-through text-tg-hint' : ''}>{p.reason}</p>
+              <p className="text-[10px] text-tg-hint">{fmtDate(p.created_at)} · {p.kind}</p>
             </div>
-            <span className={p.waived ? 'text-slate-500' : 'text-rose-400'}>−{p.points}</span>
+            <span className={p.waived ? 'text-tg-hint' : 'text-bad'}>−{p.points}</span>
           </div>
         ))}
       </div>
 
       <div className="card p-4">
-        <p className="text-xs text-slate-400 mb-2">Yodlash topshiriqlari</p>
-        {(data.recitations ?? []).length === 0 && <p className="text-xs text-slate-500">Hali video yuborilmagan</p>}
+        <p className="text-xs text-tg-hint mb-2">Yodlash topshiriqlari</p>
+        {(data.recitations ?? []).length === 0 && <p className="text-xs text-tg-hint">Hali video yuborilmagan</p>}
         {(data.recitations ?? []).map((r: any) => (
           <div key={r.id} className="flex justify-between text-xs py-1.5">
             <span>{fmtDate(r.created_at)} · {r.duration_sec}s</span>
             <span className={
-              r.status === 'approved' ? 'text-emerald-400' : r.status === 'rejected' ? 'text-rose-400' : 'text-amber-400'
+              r.status === 'approved' ? 'text-ok' : r.status === 'rejected' ? 'text-bad' : 'text-warn'
             }>
               {r.status === 'approved' ? `${r.score ?? 0} ball ${'★'.repeat(r.stars ?? 0)}` : r.status === 'rejected' ? 'rad etildi' : 'tekshirilmoqda'}
             </span>

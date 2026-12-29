@@ -1,14 +1,21 @@
 // Supabase klienti + tg-api chaqiruvi. Hech qanday mock/demo ma'lumot yo'q.
-import { createClient } from '@supabase/supabase-js';
 import { getInitData } from './telegram';
 
 const URL = (import.meta.env.VITE_SUPABASE_URL ?? '') as string;
 const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '') as string;
 
 export const hasBackend = !!URL && !!KEY;
-export const supabase = hasBackend
-  ? createClient(URL, KEY, { auth: { persistSession: false } })
-  : (null as any);
+
+// Supabase klienti faqat kerak bo'lganda yuklanadi (230KB chunk birinchi
+// ochilishda yuklanmaydi — sahifa tezroq ochiladi).
+let _sb: any = null;
+export async function getSupabase() {
+  if (_sb) return _sb;
+  if (!hasBackend) throw new Error('Supabase sozlamalari topilmadi');
+  const { createClient } = await import('@supabase/supabase-js');
+  _sb = createClient(URL, KEY, { auth: { persistSession: false } });
+  return _sb;
+}
 
 const FN_URL = `${URL}/functions/v1/tg-api`;
 const FN_ADMIN = `${URL}/functions/v1/tg-admin`;
@@ -42,6 +49,7 @@ export async function call<T = any>(action: string, payload: Record<string, unkn
 
 /** Mehmon rejimi: ochiq katalog (RLS public read) — real bazadan o'qish */
 export async function guestCatalog() {
+  const supabase = await getSupabase();
   const { data: courses } = await supabase.from('courses').select('id,title,description,price_uzs').eq('is_active', true);
   const courseIds = (courses ?? []).map((c: any) => c.id);
   const { data: mods } = await supabase.from('modules').select('id,title,order_index,course_id').in('course_id', courseIds).order('order_index');

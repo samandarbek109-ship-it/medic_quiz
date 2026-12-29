@@ -4,9 +4,9 @@ import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  present: { label: 'Keldi ✅', cls: 'bg-emerald-500/20 text-emerald-300' },
-  late: { label: 'Kechikdi ⚠️', cls: 'bg-amber-500/20 text-amber-300' },
-  absent: { label: 'Kelmadi ❌', cls: 'bg-rose-500/20 text-rose-300' },
+  present: { label: 'Keldi ✅', cls: 'bg-ok/15 text-ok' },
+  late: { label: 'Kechikdi ⚠️', cls: 'bg-warn/15 text-warn' },
+  absent: { label: 'Kelmadi ❌', cls: 'bg-bad/15 text-bad' },
 };
 
 export default function StudentLive() {
@@ -54,9 +54,9 @@ export default function StudentLive() {
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-slate-400">
-        Davomat: 0–10 daq kirdi = <b className="text-emerald-300">keldi</b>, 10–20 daq = <b className="text-amber-300">kechikdi</b> (jarima),
-        20 daqdan keyin kirish yopiladi; 30 daqdan kam qatnashish = <b className="text-rose-300">kelmadi</b>.
+      <p className="text-[11px] text-tg-hint">
+        Davomat: 0–10 daq kirdi = <b className="text-ok">keldi</b>, 10–20 daq = <b className="text-warn">kechikdi</b> (jarima),
+        20 daqdan keyin kirish yopiladi; 30 daqdan kam qatnashish = <b className="text-bad">kelmadi</b>.
       </p>
       {sessions.map((s) => {
         const start = new Date(s.starts_at).getTime();
@@ -68,9 +68,9 @@ export default function StudentLive() {
           <div key={s.id} className="card p-4 space-y-2">
             <div className="flex justify-between">
               <p className="font-semibold text-sm">{s.title}</p>
-              <span className="text-[11px] text-slate-400">{fmtDateTime(s.starts_at)}</span>
+              <span className="text-[11px] text-tg-hint">{fmtDateTime(s.starts_at)}</span>
             </div>
-            <div className="flex gap-3 text-[11px] text-slate-400">
+            <div className="flex gap-3 text-[11px] text-tg-hint">
               <span>⏱ {s.duration_min} daq</span>
               {s.my_attendance?.status && (
                 <span className={`chip ${STATUS[s.my_attendance.status]?.cls}`}>{STATUS[s.my_attendance.status]?.label}</span>
@@ -78,15 +78,15 @@ export default function StudentLive() {
             </div>
             {isActive ? (
               <div className="space-y-2">
-                <div className="text-emerald-300 text-xs">🔴 Darsda: {inRoom} daqiqa</div>
-                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl bg-rose-500/20 text-rose-300 text-sm">Darsdan chiqish</button>
+                <div className="text-ok text-xs">🔴 Darsda: {inRoom} daqiqa</div>
+                <button disabled={busy} onClick={() => leave(s)} className="w-full py-2 rounded-xl bg-bad/15 text-bad text-sm">Darsdan chiqish</button>
               </div>
             ) : s.my_attendance?.status && s.my_attendance.status !== 'absent' ? (
-              <div className="text-xs text-slate-400">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</div>
+              <div className="text-xs text-tg-hint">Qatnashdingiz: {s.my_attendance.duration_minutes} daq</div>
             ) : (
               <button
                 disabled={!open || busy} onClick={() => join(s)}
-                className={`w-full py-2 rounded-xl text-sm font-semibold ${open ? 'btn-primary' : 'bg-white/5 text-slate-500'}`}
+                className={`w-full py-2 rounded-xl text-sm font-semibold ${open ? 'btn-primary' : 'bg-tg-surface text-tg-hint'}`}
               >
                 {open ? (minutesLate > s.present_window ? 'Kechikib qo\'shilish' : 'Darsga qo\'shilish') : 'Kirish oynasi yopiq'}
               </button>

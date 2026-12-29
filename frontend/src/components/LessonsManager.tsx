@@ -99,24 +99,24 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
     <div className="space-y-3">
       <div className="card p-3 space-y-2">
         <div className="flex justify-between items-center">
-          <p className="text-xs text-slate-400">Bo'limlar (modullar)</p>
-          <button onClick={() => setModOpen(!modOpen)} className="text-[11px] px-2 py-1 rounded bg-white/10">
+          <p className="text-xs text-tg-hint">Bo'limlar (modullar)</p>
+          <button onClick={() => setModOpen(!modOpen)} className="text-[11px] px-2 py-1 rounded bg-tg-surface">
             {modOpen ? 'yopish' : '＋ bo\'lim'}
           </button>
         </div>
         {modOpen && (
           <div className="flex gap-2">
             <input value={modTitle} onChange={(e) => setModTitle(e.target.value)} placeholder="Bo'lim nomi"
-              className="flex-1 bg-white/10 rounded-lg px-2 py-1.5 text-xs" />
+              className="flex-1 bg-tg-surface rounded-lg px-2 py-1.5 text-xs" />
             <button onClick={saveModule} className="btn-primary px-3 py-1.5 text-xs">Qo'shish</button>
           </div>
         )}
         <div className="flex flex-wrap gap-1.5">
-          {modules.length === 0 && <span className="text-[11px] text-slate-500">Bo'lim yo'q — avval bo'lim yarating</span>}
+          {modules.length === 0 && <span className="text-[11px] text-tg-hint">Bo'lim yo'q — avval bo'lim yarating</span>}
           {modules.map((m) => (
-            <span key={m.id} className="text-[11px] px-2 py-1 rounded-lg bg-white/5 flex items-center gap-1">
+            <span key={m.id} className="text-[11px] px-2 py-1 rounded-lg bg-tg-surface flex items-center gap-1">
               {m.title}
-              <button onClick={() => removeModule(m)} className="text-rose-300">✕</button>
+              <button onClick={() => removeModule(m)} className="text-bad">✕</button>
             </span>
           ))}
         </div>
@@ -128,41 +128,41 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
       {open && (
         <div className="card p-3 space-y-2">
           <select value={form.moduleId} onChange={(e) => setForm({ ...form, moduleId: e.target.value })}
-            className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm">
+            className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm">
             <option value="">Modul tanlang…</option>
             {modules.map((m) => <option key={m.id} value={m.id}>{m.courses?.title} → {m.title}</option>)}
           </select>
           <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="Dars nomi *" className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+            placeholder="Dars nomi *" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
           <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
-            placeholder="Qisqa tavsif" rows={2} className="w-full bg-white/10 rounded-lg px-3 py-2 text-sm" />
+            placeholder="Qisqa tavsif" rows={2} className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
           <input value={form.videoUrl} onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
-            placeholder="Video havolasi (mp4 / youtube embed)" className="w-full bg-white/10 rounded-lg px-3 py-2 text-xs" />
+            placeholder="Video havolasi (mp4 / youtube embed)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-xs" />
           <input value={form.pdfUrl} onChange={(e) => setForm({ ...form, pdfUrl: e.target.value })}
-            placeholder="PDF / material havolasi" className="w-full bg-white/10 rounded-lg px-3 py-2 text-xs" />
+            placeholder="PDF / material havolasi" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-xs" />
           <div className="flex gap-2">
-            <label className="flex-1 text-[11px] text-slate-400">Davomiylik (daq)
+            <label className="flex-1 text-[11px] text-tg-hint">Davomiylik (daq)
               <input type="number" value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}
-                className="w-full bg-white/10 rounded-lg px-2 py-1.5 text-sm mt-1" />
+                className="w-full bg-tg-surface rounded-lg px-2 py-1.5 text-sm mt-1" />
             </label>
-            <label className="flex-1 text-[11px] text-slate-400">Muddat
+            <label className="flex-1 text-[11px] text-tg-hint">Muddat
               <input type="datetime-local" value={form.deadlineAt} onChange={(e) => setForm({ ...form, deadlineAt: e.target.value })}
-                className="w-full bg-white/10 rounded-lg px-2 py-1.5 text-xs mt-1" />
+                className="w-full bg-tg-surface rounded-lg px-2 py-1.5 text-xs mt-1" />
             </label>
           </div>
-          <div className="border-t border-white/10 pt-2 space-y-2">
-            <p className="text-[11px] text-slate-400">Vazifa (ixtiyoriy)</p>
+          <div className="border-t border-tg-line pt-2 space-y-2">
+            <p className="text-[11px] text-tg-hint">Vazifa (ixtiyoriy)</p>
             <div className="flex gap-2">
               <select value={form.taskKind} onChange={(e) => setForm({ ...form, taskKind: e.target.value })}
-                className="bg-white/10 rounded-lg px-2 py-1.5 text-xs">
+                className="bg-tg-surface rounded-lg px-2 py-1.5 text-xs">
                 <option value="">tur</option><option value="task">vazifa</option>
                 <option value="test">test</option><option value="recitation">yodlash</option>
               </select>
               <input value={form.taskTitle} onChange={(e) => setForm({ ...form, taskTitle: e.target.value })}
-                placeholder="Vazifa nomi" className="flex-1 bg-white/10 rounded-lg px-2 py-1.5 text-xs" />
+                placeholder="Vazifa nomi" className="flex-1 bg-tg-surface rounded-lg px-2 py-1.5 text-xs" />
             </div>
             <input type="datetime-local" value={form.taskDeadline} onChange={(e) => setForm({ ...form, taskDeadline: e.target.value })}
-              className="w-full bg-white/10 rounded-lg px-2 py-1.5 text-xs" />
+              className="w-full bg-tg-surface rounded-lg px-2 py-1.5 text-xs" />
           </div>
           <button disabled={busy} onClick={save} className="btn-primary w-full py-2.5 text-sm disabled:opacity-50">
             {busy ? 'Saqlanmoqda…' : form.id ? 'Yangilash' : 'Saqlash'}
@@ -175,16 +175,16 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
         <div key={l.id} className="card p-3">
           <div className="flex justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[10px] text-slate-400">{l.modules?.title} · #{l.order_index}</p>
+              <p className="text-[10px] text-tg-hint">{l.modules?.title} · #{l.order_index}</p>
               <p className="text-sm font-semibold truncate">{l.title}</p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-tg-hint">
                 ⏱ {l.duration_min} daq · 📅 {fmtDate(l.deadline_at)} · {(l.tasks ?? []).length} vazifa
                 {l.video_url ? ' · 🎬' : ''}{l.is_published ? '' : ' · yashirin'}
               </p>
             </div>
             <div className="flex flex-col gap-1">
-              <button onClick={() => edit(l)} className="px-2 py-1 rounded bg-white/10 text-[11px]">✏️</button>
-              <button onClick={() => remove(l)} className="px-2 py-1 rounded bg-rose-500/20 text-rose-300 text-[11px]">🗑</button>
+              <button onClick={() => edit(l)} className="px-2 py-1 rounded bg-tg-surface text-[11px]">✏️</button>
+              <button onClick={() => remove(l)} className="px-2 py-1 rounded bg-bad/15 text-bad text-[11px]">🗑</button>
             </div>
           </div>
         </div>

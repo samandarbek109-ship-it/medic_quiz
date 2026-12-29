@@ -1,30 +1,67 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
 import { call, hasBackend } from './lib/api';
-import { Spinner } from './hooks/useApi';
-import StudentLessons from './pages/StudentLessons';
-import StudentLive from './pages/StudentLive';
-import ChatPage from './pages/StudentChat';
-import StudentResults from './pages/StudentResults';
-import StudentFinance from './pages/StudentFinance';
-import Tests from './pages/Tests';
-import Recitation from './pages/Recitation';
-import TeacherPanel from './pages/TeacherPanel';
-import AdminPanel from './pages/AdminPanel';
 
-type Profile = { id: string; role: 'student' | 'teacher' | 'admin'; first_name: string; last_name?: string; username?: string; photo_url?: string; is_blocked?: boolean };
+// Sahifalar lazy — birinchi ochilish tez bo'lishi uchun (code splitting)
+const StudentLessons = lazy(() => import('./pages/StudentLessons'));
+const StudentLive = lazy(() => import('./pages/StudentLive'));
+const ChatPage = lazy(() => import('./pages/StudentChat'));
+const StudentResults = lazy(() => import('./pages/StudentResults'));
+const StudentFinance = lazy(() => import('./pages/StudentFinance'));
+const Tests = lazy(() => import('./pages/Tests'));
+const Recitation = lazy(() => import('./pages/Recitation'));
+const TeacherPanel = lazy(() => import('./pages/TeacherPanel'));
+const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+
+type Profile = {
+  id: string;
+  role: 'student' | 'teacher' | 'admin';
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+  is_blocked?: boolean;
+};
+
+/* ---------------- Telegram uslubidagi ikonkalar ---------------- */
+const I = {
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H19v16.5H6.5A2.5 2.5 0 0 0 4 22z',
+  video: 'M15 10.5 21 7v10l-6-3.5M3 7.5A1.5 1.5 0 0 1 4.5 6h9A1.5 1.5 0 0 1 15 7.5v9A1.5 1.5 0 0 1 13.5 18h-9A1.5 1.5 0 0 1 3 16.5z',
+  chat: 'M21 11.5a8.4 8.4 0 0 1-9 8.4 9.9 9.9 0 0 1-2.9-.4L4 21l1.6-3.7A8.4 8.4 0 1 1 21 11.5z',
+  chart: 'M4 20V10m5 10V4m5 16v-7m5 7V8',
+  wallet: 'M3 8.5A2.5 2.5 0 0 1 5.5 6H18a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5.5A2.5 2.5 0 0 1 3 16.5zM16 12.5h2',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
+};
+
+function Icon({ d, active }: { d: string; active?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.8}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="space-y-2 pt-1">
+      {[0, 1, 2].map((i) => <div key={i} className="skeleton h-16 w-full" />)}
+    </div>
+  );
+}
 
 function GuestScreen() {
   return (
     <div className="min-h-full flex flex-col items-center justify-center gap-4 px-6 text-center">
       <div className="text-5xl">🩺</div>
-      <h1 className="text-xl font-bold">Medic Quiz — Ta'lim platformasi</h1>
-      <p className="text-sm text-slate-400">
-        Platforma Telegram Mini App sifatida ishlaydi. Iltimos, uni Telegram botingiz orqali oching — barcha ma'lumotlar
-        haqiqiy bazadan (Supabase) yuklanadi.
+      <h1 className="text-xl font-semibold">Medic Quiz — Ta'lim platformasi</h1>
+      <p className="text-sm text-tg-hint">
+        Platforma Telegram Mini App sifatida ishlaydi. Iltimos, uni Telegram botingiz orqali oching — barcha
+        ma'lumotlar haqiqiy bazadan (Supabase) yuklanadi.
       </p>
-      <div className="card p-4 text-left text-xs text-slate-400 space-y-1">
+      <div className="card p-4 text-left text-xs text-tg-hint space-y-1">
         <p>1. @BotFather → bot yarating</p>
         <p>2. /setmenubutton → shu sayt manzilini kiriting</p>
         <p>3. Botni oching — profil avtomatik yaratiladi</p>
@@ -32,6 +69,8 @@ function GuestScreen() {
     </div>
   );
 }
+
+type Tab = { to: string; icon: keyof typeof I; name: string };
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -52,80 +91,114 @@ function Shell() {
     showBackButton(loc.pathname !== '/', () => window.history.back());
   }, [loc.pathname]);
 
-  if (loading) return <Spinner label="Profil yuklanmoqda…" />;
-  if (!hasBackend) return <div className="p-6 text-center text-sm text-rose-300">Supabase sozlanmagan (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)</div>;
+  if (loading) {
+    return (
+      <div className="min-h-full px-4 pt-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="skeleton w-10 h-10 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <div className="skeleton h-3.5 w-32" />
+            <div className="skeleton h-2.5 w-20" />
+          </div>
+        </div>
+        <PageSkeleton />
+      </div>
+    );
+  }
+  if (!hasBackend) return <div className="p-6 text-center text-sm text-rose-500">Supabase sozlanmagan (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)</div>;
   if (!isInTelegram()) return <GuestScreen />;
-  if (error) return <div className="p-6 text-center text-sm text-rose-300">{error}</div>;
+  if (error) return <div className="p-6 text-center text-sm text-rose-500">{error}</div>;
 
   const st = getTgUser();
   const role = profile?.role ?? 'student';
   const blocked = !!profile?.is_blocked;
+  const isChat = loc.pathname === '/chat';
 
-  const tabs = blocked
-    ? [{ to: '/finance', label: '💳', name: 'Moliya' }, { to: '/chat', label: '💬', name: 'Chat' }]
+  const tabs: Tab[] = blocked
+    ? [{ to: '/finance', icon: 'wallet', name: 'Moliya' }, { to: '/chat', icon: 'chat', name: 'Chat' }]
     : role === 'student'
       ? [
-          { to: '/', label: '📚', name: 'Darslar' }, { to: '/live', label: '🎥', name: 'Jonli' },
-          { to: '/chat', label: '💬', name: 'Chat' }, { to: '/results', label: '📊', name: 'Natija' },
-          { to: '/finance', label: '💳', name: 'Moliya' },
+          { to: '/', icon: 'book', name: 'Darslar' },
+          { to: '/live', icon: 'video', name: 'Jonli' },
+          { to: '/chat', icon: 'chat', name: 'Chat' },
+          { to: '/results', icon: 'chart', name: 'Natija' },
+          { to: '/finance', icon: 'wallet', name: 'Moliya' },
         ]
       : role === 'teacher'
         ? [
-            { to: '/', label: '🧑‍🏫', name: 'Panel' },
-            { to: '/chat', label: '💬', name: 'Chat' },
-            { to: '/finance', label: '💳', name: 'Moliya' },
+            { to: '/', icon: 'person', name: 'Panel' },
+            { to: '/chat', icon: 'chat', name: 'Chat' },
+            { to: '/finance', icon: 'wallet', name: 'Moliya' },
           ]
         : [
-            { to: '/', label: '🛠', name: 'Admin' },
-            { to: '/teacher', label: '🧑‍🏫', name: 'Ustoz' },
-            { to: '/chat', label: '💬', name: 'Chat' },
-            { to: '/finance', label: '💳', name: 'Moliya' },
+            { to: '/', icon: 'grid', name: 'Admin' },
+            { to: '/teacher', icon: 'person', name: 'Ustoz' },
+            { to: '/chat', icon: 'chat', name: 'Chat' },
+            { to: '/finance', icon: 'wallet', name: 'Moliya' },
           ];
 
   return (
-    <div className="min-h-full flex flex-col">
-      <header className="sticky top-0 z-20 backdrop-blur bg-[var(--tg-theme-bg-color)]/95 border-b border-white/10 px-4 py-3 flex items-center gap-3">
-        <img src={profile?.photo_url || st?.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile?.first_name ?? 'U')}`}
-          className="w-10 h-10 rounded-full" alt="" />
+    <div className={`flex flex-col bg-tg-bg ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
+      {/* Telegram uslubidagi sarlavha */}
+      <header className="tg-header sticky top-0 z-30 flex items-center gap-3 px-4 h-[52px]">
+        <img
+          src={profile?.photo_url || st?.photo_url || `https://ui-avatars.com/api/?background=2481cc&color=fff&name=${encodeURIComponent(profile?.first_name ?? 'U')}`}
+          className="avatar w-9 h-9" alt="" loading="lazy" decoding="async"
+        />
         <div className="flex-1 min-w-0">
-          <p className="font-bold text-sm truncate">{profile?.first_name} {profile?.last_name}</p>
-          <p className="text-xs text-slate-400 truncate">
-            @{profile?.username ?? '—'} · {role}{blocked ? ' · bloklangan' : ''}
+          <p className="text-[15px] font-semibold leading-tight truncate">
+            {profile?.first_name} {profile?.last_name}
+          </p>
+          <p className="text-[12.5px] text-tg-hint leading-tight truncate">
+            {blocked ? 'obuna tugagan' : role === 'admin' ? 'admin · ustoz' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+            {profile?.username ? ` · @${profile.username}` : ''}
           </p>
         </div>
+        <span className={`w-2 h-2 rounded-full ${blocked ? 'bg-bad' : 'bg-ok'}`} />
       </header>
 
-      <main className="flex-1 px-4 py-4 max-w-lg w-full mx-auto pb-24">
-        <Routes>
-          <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
-          <Route path="/live" element={<StudentLive />} />
-          <Route path="/chat" element={<ChatPage role={role} />} />
-          <Route path="/results" element={<StudentResults />} />
-          <Route path="/finance" element={<StudentFinance />} />
-          <Route path="/tests" element={<Tests />} />
-          <Route path="/recitation" element={<Recitation />} />
-          <Route path="/teacher" element={<TeacherPanel />} />
-          <Route path="/admin" element={<AdminPanel />} />
-          <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
-        {role === 'student' && !blocked && (
+      <main
+        className={`w-full max-w-lg mx-auto px-3 ${
+          isChat ? 'flex-1 min-h-0 pt-1 pb-[54px] flex flex-col overflow-hidden' : 'flex-1 pt-3 pb-[72px]'
+        }`}
+      >
+        <Suspense fallback={<PageSkeleton />}>
+          <Routes>
+            <Route path="/" element={role === 'student' ? <StudentLessons /> : role === 'teacher' ? <TeacherPanel /> : <AdminPanel />} />
+            <Route path="/live" element={<StudentLive />} />
+            <Route path="/chat" element={<ChatPage role={role} />} />
+            <Route path="/results" element={<StudentResults />} />
+            <Route path="/finance" element={<StudentFinance />} />
+            <Route path="/tests" element={<Tests />} />
+            <Route path="/recitation" element={<Recitation />} />
+            <Route path="/teacher" element={<TeacherPanel />} />
+            <Route path="/admin" element={<AdminPanel />} />
+            <Route path="*" element={<Navigate to="/" />} />
+          </Routes>
+        </Suspense>
+        {role === 'student' && !blocked && loc.pathname === '/' && (
           <div className="flex gap-2 mt-4">
-            <NavLink to="/tests" onClick={() => haptic()} className="flex-1 card p-3 text-center text-xs">
+            <NavLink to="/tests" onClick={() => haptic()} className="flex-1 card p-3 text-center text-[13px] font-medium">
               📝 Testlar
             </NavLink>
-            <NavLink to="/recitation" onClick={() => haptic()} className="flex-1 card p-3 text-center text-xs">
+            <NavLink to="/recitation" onClick={() => haptic()} className="flex-1 card p-3 text-center text-[13px] font-medium">
               🎬 Yodlash
             </NavLink>
           </div>
         )}
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-[var(--tg-theme-secondary-bg-color)] border-t border-white/10">
-        <div className="max-w-lg mx-auto flex justify-around py-2">
+      {/* Telegram pastki tabbar */}
+      <nav className="tg-tabbar fixed bottom-0 left-0 right-0 z-30">
+        <div className="max-w-lg mx-auto flex">
           {tabs.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')}
-              className={({ isActive }) => `flex flex-col items-center text-[11px] px-3 py-1 rounded-lg ${isActive ? 'text-sky-400' : 'text-slate-400'}`}>
-              <span className="text-xl">{t.label}</span>{t.name}
+            <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')} className="tg-tab">
+              {({ isActive }) => (
+                <>
+                  <Icon d={I[t.icon]} active={isActive} />
+                  <span data-active={isActive} className={isActive ? 'text-tg-accent' : ''}>{t.name}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </div>
@@ -136,5 +209,9 @@ function Shell() {
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 export default function App() {
-  return <BrowserRouter basename={basename}><Shell /></BrowserRouter>;
+  return (
+    <BrowserRouter basename={basename}>
+      <Shell />
+    </BrowserRouter>
+  );
 }
