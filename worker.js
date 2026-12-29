@@ -389,7 +389,7 @@ const HTML = `<!DOCTYPE html>
       var res = await sb.from("profiles").update({ full_name: nm }).eq("id", user.id);
       if(res.error){ setMsg("cabMsg", res.error.message, "error"); return; }
       setMsg("cabMsg", "Ismingiz saqlandi.", "success");
-      setNav(user, Object.assign({}, profile || {}, { full_name: nm }));
+      setNav(user, { full_name: nm });
     }
     async function loadCourses(user){
       var box = $("listCourses"); if(!box) return;
