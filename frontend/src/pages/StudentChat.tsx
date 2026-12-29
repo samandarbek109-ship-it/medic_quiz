@@ -486,14 +486,14 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
           publish();
           post({ type: 'here', to: p.from, video: videoOn.current });
           // takroriy offer (glare) bo'lmasin: faqat id'si katta tomon offer yuboradi
-          if ((meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
+          if (!pcs.current.has(p.from) && (meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
           return;
         }
         if (p.type === 'here') {
           if (!live.current) { joinSeen.current(p); return; }
           if (!info.current.has(p.from)) info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: new MediaStream() });
           publish();
-          if ((meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
+          if (!pcs.current.has(p.from) && (meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
           return;
         }
         if (p.type === 'offer') {
@@ -610,6 +610,8 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
           });
         });
         post({ type: 'state', video: false }); // men ham onlineman
+        // kanal kech ulangan bo'lsa, join yuborilmagan bo'lishi mumkin — takrorlaymiz
+        if (live.current) post({ type: 'join', video: videoOn.current });
       } catch { /* realtime bo'lmasa — polling zaxira, qo'ng'iroq ishlamaydi */ }
     })();
 
