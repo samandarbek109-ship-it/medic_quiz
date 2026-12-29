@@ -147,7 +147,7 @@ function LiveTab({ s }: any) {
           {(groups.data ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select>
         <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
-          placeholder="Dars nomi (masalan: Anatomiya — 3-mavzu)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
+          placeholder="Dars nomi (masalan: Arab tili — 3-mavzu)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
         <div className="flex gap-2">
           <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
             className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
@@ -156,7 +156,7 @@ function LiveTab({ s }: any) {
         </div>
         <div className="flex gap-2">
           <input value={form.zoomMeetingId} onChange={(e) => setForm({ ...form, zoomMeetingId: e.target.value })}
-            placeholder="Zoom ID (ixtiyoriy)" className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+            placeholder="Zoom / Meet / YouTube Live havolasi yoki Zoom ID" className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
           <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
             placeholder="Parol" className="w-24 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
         </div>
