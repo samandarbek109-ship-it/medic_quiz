@@ -228,7 +228,7 @@ video {
   gap: 2px;
   flex: 1;
   padding: 6px 0 4px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--tg-hint);
   position: relative;
 }
@@ -655,14 +655,14 @@ select option {
   position:sticky;bottom:0;
 }
 .composer-fab{
-  width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;
+  width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;
   background:var(--tg-surface);color:var(--tg-accent);
   border:1px solid var(--tg-line);
   transition:transform .16s ease, background .16s ease;
 }
 .composer-fab:active{transform:scale(.94)}
 .composer-fab.on{background:var(--tg-btn);color:var(--tg-btn-text);border-color:transparent;transform:rotate(45deg)}
-.composer-fab-ic{font-size:19px;line-height:1;font-weight:600}
+.composer-fab-ic{font-size:21px;line-height:1;font-weight:600}
 .composer-field{
   flex:1;display:flex;align-items:flex-end;
   background:var(--tg-surface);border:1px solid var(--tg-line);
@@ -773,3 +773,34 @@ select option {
   box-shadow:0 6px 18px rgba(37,99,235,.3);
 }
 .ai-card:active{transform:scale(.985)}
+
+/* ============ Provayder tanlash / nishonlar ============ */
+.prov-card{
+  position:relative;display:flex;align-items:center;gap:10px;
+  padding:10px;border-radius:18px;
+  background:var(--tg-surface);
+  box-shadow:inset 0 0 0 1px var(--tg-line);
+  transition:transform .12s ease, box-shadow .12s ease;
+}
+.prov-card:active{transform:scale(.975)}
+.prov-card.on{
+  box-shadow:inset 0 0 0 2px var(--tg-accent);
+  background:color-mix(in srgb, var(--tg-accent) 9%, var(--tg-surface));
+}
+.prov-check{
+  position:absolute;top:-6px;right:-6px;
+  width:22px;height:22px;border-radius:50%;
+  background:var(--tg-accent);color:#fff;
+  display:grid;place-items:center;font-size:12px;font-weight:700;
+  box-shadow:0 2px 6px rgba(0,0,0,.25);
+}
+.pv-badge{display:grid;place-items:center;color:#fff;flex:none}
+.pv-badge svg{display:block}
+.icon-btn{
+  width:42px;height:42px;border-radius:14px;flex:none;
+  display:grid;place-items:center;
+  background:var(--tg-surface);color:var(--tg-accent);
+  box-shadow:inset 0 0 0 1px var(--tg-line);
+}
+.icon-btn:active{transform:scale(.94)}
+.seg-lg{padding:6px 12px;border-radius:14px;font-size:12.5px;line-height:1.1}

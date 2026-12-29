@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { call, fmtDate, fmtDateTime } from '../lib/api';
+import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
@@ -9,10 +10,10 @@ import Leaderboard from '../components/Leaderboard';
 
 const TABS = [
   { id: 'queue', label: '✅ Tekshiruv' },
+  { id: 'live', label: '🎥 Jonli dars' },
   { id: 'lessons', label: '📚 Darslar' },
   { id: 'tests', label: '📝 Testlar' },
   { id: 'rating', label: '🏆 Reyting' },
-  { id: 'live', label: '🎥 Davomat' },
   { id: 'students', label: '👥 O\'quvchilar' },
   { id: 'proctor', label: '🚨 Proktoring' },
 ];
@@ -27,7 +28,7 @@ export default function TeacherPanel() {
       <div className="flex gap-1 overflow-x-auto no-scrollbar">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`whitespace-nowrap flex-1 px-2 py-1.5 rounded-lg text-[11px] ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
+            className={`whitespace-nowrap flex-1 px-3 py-2.5 rounded-xl text-[12.5px] font-medium ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'}`}>
             {t.label}
           </button>
         ))}
@@ -100,6 +101,22 @@ function QueueTab({ q }: any) {
   );
 }
 
+/** dars havolasini aniqlash (eski zoom ID ham ishlaydi) */
+function roomUrlOf(x: any): string {
+  const raw = String(x?.room_url ?? x?.zoom_meeting_id ?? '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (String(x?.provider ?? '').toLowerCase() === 'zoom' || /^\d{8,}$/.test(raw)) {
+    return `https://zoom.us/j/${raw}${x?.zoom_passcode ? `?pwd=${encodeURIComponent(x.zoom_passcode)}` : ''}`;
+  }
+  return raw;
+}
+/** havolani Telegram brauzerida ochish */
+function openRoom(url: string) {
+  const wa: any = (window as any).Telegram?.WebApp;
+  if (wa?.openLink) wa.openLink(url); else window.open(url, '_blank');
+}
+
 function LiveTab({ s }: any) {
   const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
   const [form, setForm] = useState<any>({
@@ -111,6 +128,11 @@ function LiveTab({ s }: any) {
   async function create() {
     if (!form.title.trim()) return popup('Dars nomini kiriting');
     if (!form.groupId) return popup('Guruhni tanlang');
+    if (form.provider !== 'jitsi' && !form.roomUrl.trim()) {
+      return popup(form.provider === 'zoom'
+        ? 'Zoom havolasini yoki ID ni kiriting'
+        : form.provider === 'meet' ? 'Google Meet havolasini kiriting' : 'Efir havolasini kiriting');
+    }
     setBusy(true);
     try {
       await call('live_save', {
@@ -149,35 +171,22 @@ function LiveTab({ s }: any) {
   return (
     <div className="space-y-3">
       <div className="card p-3 space-y-2">
-        <p className="text-xs text-tg-hint">Yangi jonli dars</p>
+        <p className="text-[15px] font-semibold">Yangi jonli dars</p>
         <select value={form.groupId} onChange={(e) => setForm({ ...form, groupId: e.target.value })}
-          className="w-full bg-tg-surface rounded-lg px-2 py-2 text-xs">
+          className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]">
           <option value="">Guruhni tanlang</option>
           {(groups.data ?? []).map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </select>
         <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
-          placeholder="Dars nomi (masalan: Arab tili — 3-mavzu)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
+          placeholder="Dars nomi (masalan: Arab tili — 3-mavzu)" className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[14px]" />
         <div className="flex gap-2">
           <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
-            className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+            className="flex-1 bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]" />
           <input type="number" min={5} value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}
-            placeholder="daqiqa" className="w-20 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+            placeholder="daqiqa" className="w-20 bg-tg-surface rounded-xl px-2 py-2.5 text-[13px] text-center" />
         </div>
-        <div className="grid grid-cols-4 gap-1.5">
-          {[
-            { k: 'jitsi', t: 'Ilova ichida', i: '🎥' },
-            { k: 'meet', t: 'Meet', i: '📹' },
-            { k: 'zoom', t: 'Zoom', i: '🟦' },
-            { k: 'youtube', t: 'YouTube', i: '▶️' },
-          ].map((pr) => (
-            <button key={pr.k} onClick={() => setForm({ ...form, provider: pr.k })}
-              className={`rounded-xl py-2 text-[11px] font-medium flex flex-col items-center gap-1 ${
-                form.provider === pr.k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'
-              }`}>
-              <span className="text-[15px] leading-none">{pr.i}</span>{pr.t}
-            </button>
-          ))}
-        </div>
+        <p className="text-[12px] font-semibold text-tg-hint pt-1">Qayerda o‘tkazamiz?</p>
+        <ProviderPicker value={form.provider} onChange={(k) => setForm({ ...form, provider: k })} />
         {form.provider === 'jitsi' ? (
           <p className="text-[11px] text-tg-hint">
             Xona avtomatik yaratiladi (meet.jit.si) — o‘quvchi ilovadan chiqmasdan video darsga kiradi.
@@ -190,14 +199,14 @@ function LiveTab({ s }: any) {
               : form.provider === 'zoom' ? 'Zoom havolasi yoki ID'
                 : form.provider === 'meet' ? 'https://meet.google.com/…'
                   : 'https://youtube.com/live/…'}
-            className="flex-1 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+            className="flex-1 bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]" />
           {form.provider === 'zoom' && (
             <input value={form.zoomPasscode} onChange={(e) => setForm({ ...form, zoomPasscode: e.target.value })}
-              placeholder="Parol" className="w-20 bg-tg-surface rounded-lg px-2 py-2 text-xs" />
+              placeholder="Parol" className="w-20 bg-tg-surface rounded-xl px-2 py-2.5 text-[13px]" />
           )}
         </div>
-        <button onClick={create} disabled={busy} className="btn-primary w-full py-2 text-sm disabled:opacity-50">
-          {busy ? '⏳' : 'Rejalashtirish'}
+        <button onClick={create} disabled={busy} className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
+          {busy ? 'Yaratilmoqda…' : 'Kalendarga qo‘shish'}
         </button>
       </div>
 
@@ -205,19 +214,27 @@ function LiveTab({ s }: any) {
       {sessions.map((x: any) => (
         <div key={x.id} className="card p-3">
           <div className="flex justify-between items-start gap-2">
-            <div>
-              <p className="text-sm font-semibold">{x.title}</p>
+            <div className="flex items-start gap-2 min-w-0">
+              <ProviderIcon k={x.provider} size={38} />
+              <div className="min-w-0">
+              <p className="text-[14px] font-semibold leading-tight">{x.title}</p>
               <p className="text-[11px] text-tg-hint mb-1">
                 {fmtDateTime(x.starts_at)} · {(x.attendance ?? []).length} yozuv
                 {x.provider ? ` · ${x.provider === 'jitsi' ? 'ilova ichida' : x.provider}` : ''}
-                {x.is_live ? ' · 🔴 jonli' : ''}
+                {x.is_live ? ' · jonli' : ''}
               </p>
+              </div>
             </div>
             <div className="flex flex-col items-end gap-1">
-              <button onClick={() => remove(x.id)} className="text-[11px] px-2 py-1 rounded tint-bad text-bad">o'chirish</button>
+              <button onClick={() => remove(x.id)} aria-label="o‘chirish" title="O‘chirish"
+                className="icon-btn" style={{ width: 38, height: 38, color: 'var(--tg-bad)' }}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 12.1A2 2 0 0 0 9.3 21h5.4a2 2 0 0 0 2-1.9L17.5 7" />
+                </svg>
+              </button>
             </div>
           </div>
-          <div className="flex gap-2 mt-1.5">
+          <div className="flex items-center gap-2 mt-2">
             <button
               onClick={async () => {
                 try {
@@ -227,22 +244,27 @@ function LiveTab({ s }: any) {
                   s.reload();
                 } catch (e: any) { popup(e.message); }
               }}
-              className={`flex-1 py-1.5 rounded-lg text-[11.5px] font-medium ${
+              className={`flex-1 h-11 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 ${
                 x.is_live ? 'tint-bad text-bad' : 'tint-ok text-ok'
               }`}>
-              {x.is_live ? '⏹ Darsni tugatish' : '🔴 Jonli efirni boshlash'}
+              <span className={x.is_live ? '' : 'live-dot'} />
+              {x.is_live ? 'Darsni tugatish' : 'Efirni boshlash'}
             </button>
-            {(x.room_url || x.zoom_meeting_id) && (
-              <button
-                onClick={() => {
-                  const raw = String(x.room_url ?? x.zoom_meeting_id ?? '').trim();
-                  const url = /^https?:\/\//i.test(raw) ? raw : `https://zoom.us/j/${raw}`;
-                  const wa: any = (window as any).Telegram?.WebApp;
-                  if (wa?.openLink) wa.openLink(url); else window.open(url, '_blank');
-                }}
-                className="flex-1 py-1.5 rounded-lg text-[11.5px] font-medium bg-tg-surface text-tg-accent">
-                🎥 Xonani ochish
-              </button>
+            {roomUrlOf(x) ? (
+              <>
+                <button onClick={() => openRoom(roomUrlOf(x))} className="icon-btn" aria-label="xonani ochish" title="Xonani ochish">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M15 10.5V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3.5l5 3.5V7l-5 3.5z" />
+                  </svg>
+                </button>
+                <button onClick={() => copyLink(roomUrlOf(x))} className="icon-btn" aria-label="havolani nusxalash" title="Nusxalash">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1.5" />
+                  </svg>
+                </button>
+              </>
+            ) : (
+              <span className="chip tint-warn text-warn text-[11px]">havola yo‘q</span>
             )}
           </div>
           {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-tg-hint">Davomat yo'q</p>}
