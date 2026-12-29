@@ -32,7 +32,7 @@ async function sign(key: Uint8Array, data: string) {
 }
 const hex = (buf: Uint8Array) => [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-async function verifyInitData(initData: string): Promise<{ tg: any; verified: boolean }> {
+async function verifyInitData(initData: string): Promise<{ tg: any; verified: boolean; variant?: string }> {
   const params = new URLSearchParams(initData);
   const userRaw = params.get('user');
   if (!userRaw) throw new HttpError(401, 'initData ichida user yo`q');
@@ -45,15 +45,21 @@ async function verifyInitData(initData: string): Promise<{ tg: any; verified: bo
   if (!hash) throw new HttpError(401, 'hash yo`q');
   if (Math.abs(Date.now() / 1000 - authDate) > 86400) throw new HttpError(401, 'initData muddati o`tgan');
 
-  const dcs = [...params.entries()]
-    .filter(([k]) => k !== 'hash')
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n');
-  const secret = await sign(enc.encode(BOT_TOKEN), 'WebAppData');
-  const computed = hex(await sign(secret, dcs));
-  if (computed !== hash) throw new HttpError(401, 'initData imzosi noto`g`ri');
-  return { tg, verified: true };
+  // Telegram: secret_key = HMAC_SHA256(key = "WebAppData", msg = bot_token)
+  const secret = await sign(enc.encode('WebAppData'), BOT_TOKEN);
+
+  const build = (skipSignature: boolean) =>
+    [...params.entries()]
+      .filter(([k]) => k !== 'hash' && !(skipSignature && k === 'signature'))
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+
+  // ba'zi mijozlar `signature` maydonini qo'shadi — ikkala variantni ham qabul qilamiz
+  for (const [variant, skipSignature] of [['standard', false], ['no-signature', true]] as [string, boolean][]) {
+    if (hex(await sign(secret, build(skipSignature))) === hash) return { tg, verified: true, variant };
+  }
+  throw new HttpError(401, 'initData imzosi noto`g`ri');
 }
 
 /* ---------------- profil ---------------- */
@@ -646,12 +652,12 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
     if (!initData) throw new HttpError(401, 'initData yo`q — ilovani Telegram ichida oching');
-    const { tg, verified } = await verifyInitData(initData);
+    const { tg, verified, variant } = await verifyInitData(initData);
     const me = await upsertProfile(tg);
     const action = body.action as string;
 
     const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
-      me: async () => ({ profile: me, verified }),
+      me: async () => ({ profile: me, verified, variant }),
       catalog: actionCatalog,
       lesson_complete: lessonComplete,
       live_list: liveList,
