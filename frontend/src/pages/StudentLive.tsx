@@ -36,6 +36,7 @@ function roomUrlOf(s: any): string {
   const raw = String(s.room_url ?? s.zoom_meeting_id ?? '').trim();
   if (!raw) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(raw)) return `https://${raw}`;
   if (providerOf(s) === 'zoom') {
     return `https://zoom.us/j/${raw}${s.zoom_passcode ? `?pwd=${encodeURIComponent(s.zoom_passcode)}` : ''}`;
   }

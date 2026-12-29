@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 /** go'zal reaksiyalar */
 const REACTIONS = ['👍', '❤️', '🔥', '👏', '😍', '🤲', '✅', '😂'];
 
-import { call, fileToBase64, getSupabase } from '../lib/api';
+import { call, timeAgo, fileToBase64, getSupabase } from '../lib/api';
 import { Spinner, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
@@ -1721,7 +1721,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
                   <span className="block text-[11.5px] text-tg-hint truncate">
                     {p.username ? `@${p.username} · ` : ''}
                     {p.role === 'admin' ? 'admin' : p.role === 'teacher' ? 'ustoz' : 'o‘quvchi'}
-                    {p.online ? ' · onlayn' : ''}
+                    {p.online ? ' · onlayn' : ` · ${timeAgo(p.lastSeen)}`}
                   </span>
                 </span>
               </div>

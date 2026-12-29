@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { call, fmtDate, fmtDateTime } from '../lib/api';
+import { call, fmtDate, fmtDateTime, timeAgo, fixUrl } from '../lib/api';
 import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
@@ -193,6 +193,7 @@ function roomUrlOf(x: any): string {
   const raw = String(x?.room_url ?? x?.zoom_meeting_id ?? '').trim();
   if (!raw) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(raw)) return `https://${raw}`;
   if (String(x?.provider ?? '').toLowerCase() === 'zoom' || /^\d{8,}$/.test(raw)) {
     return `https://zoom.us/j/${raw}${x?.zoom_passcode ? `?pwd=${encodeURIComponent(x.zoom_passcode)}` : ''}`;
   }
@@ -227,8 +228,8 @@ function LiveTab({ s }: any) {
         startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : new Date().toISOString(),
         durationMin: Number(form.durationMin ?? 60),
         provider: form.provider,
-        roomUrl: form.roomUrl || null,
-        zoomMeetingId: form.roomUrl || null,
+        roomUrl: fixUrl(form.roomUrl) || null,
+        zoomMeetingId: fixUrl(form.roomUrl) || null,
         zoomPasscode: form.zoomPasscode || null,
       });
       notifyHaptic('success');
@@ -379,6 +380,23 @@ function LiveTab({ s }: any) {
 
 function StudentsTab() {
   const pupils = useApi<any[]>('teacher_students', {}, { pollMs: 30000 });
+  // oxirgi faollik: guruh xonalari a'zolaridan yig'amiz
+  const [seen, setSeen] = useState<Record<string, { online: boolean; lastSeen: string | null }>>({});
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const rooms = await call<any[]>('chat_rooms', {});
+        const acc: Record<string, { online: boolean; lastSeen: string | null }> = {};
+        for (const room of rooms ?? []) {
+          const r = await call<any>('chat_members', { roomId: room.id });
+          for (const m of r?.members ?? []) acc[m.id] = { online: !!m.online, lastSeen: m.lastSeen ?? null };
+        }
+        if (!dead) setSeen(acc);
+      } catch { /* jim */ }
+    })();
+    return () => { dead = true; };
+  }, []);
   const nav = useNavigate();
   if (pupils.loading) return <Spinner />;
   if (pupils.error) return <ErrorBox text={pupils.error} onRetry={pupils.reload} />;
