@@ -49,4 +49,5 @@ function Shell(){
     </nav>
   </div>
 }
-export default function App(){ return <BrowserRouter><Shell/></BrowserRouter> }
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+export default function App(){ return <BrowserRouter basename={basename}><Shell/></BrowserRouter> }

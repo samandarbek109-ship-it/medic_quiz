@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { chatMessages } from '../lib/mock';
 import { haptic } from '../lib/telegram';
-import { socketUrl } from '../lib/api';
+import { socketUrl, hasBackend } from '../lib/api';
 export default function StudentChat(){
   const [room,setRoom]=useState<'group'|'dm-teacher'|'dm-admin'>('group');
   const [msgs,setMsgs]=useState<any[]>(chatMessages); const [text,setText]=useState(''); const [reply,setReply]=useState<any>(null);
   const socketRef=useRef<any>(null); const endRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{ try{ const s=io(socketUrl,{transports:['websocket']}); socketRef.current=s; s.on('message',(m:any)=>setMsgs(p=>[...p,m])); return ()=>{s.disconnect();}; }catch{} },[]);
+  useEffect(()=>{ if(!hasBackend) return; try{ const s=io(socketUrl,{transports:['websocket']}); socketRef.current=s; s.on('message',(m:any)=>setMsgs(p=>[...p,m])); return ()=>{s.disconnect();}; }catch{} },[]);
   useEffect(()=>{ endRef.current?.scrollIntoView({behavior:'smooth'}); },[msgs]);
   const send=()=>{ if(!text.trim()) return; const m:any={id:Date.now(),from:'me',name:'Siz',text,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),read:false,reply:reply?.text}; setMsgs(p=>[...p,m]); try{socketRef.current?.emit('message',{room,text});}catch{} setText(''); setReply(null); haptic('light'); };
   const rooms=[{id:'group',label:'👥 Guruh chati'},{id:'dm-teacher',label:'👩‍🏫 O\'qituvchi'},{id:'dm-admin',label:'🛡 Admin'}] as const;
