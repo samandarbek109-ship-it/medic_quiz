@@ -37,7 +37,9 @@ test_attempts, recitations, penalties, payments, proctoring_logs, audit_logs` + 
 
 ## Xavfsizlik
 
-- `initData` **HMAC-SHA256** tekshiruvi (BOT_TOKEN bilan) + `auth_date` 24 soatlik muddat.
+- `initData` **HMAC-SHA256** tekshiruvi + `auth_date` 24 soatlik muddat.
+  Telegram algoritmi: `secret = HMAC_SHA256(key="WebAppData", msg=bot_token)` →
+  `hash = HMAC_SHA256(key=secret, msg=data_check_string)`; `signature` maydoni ikkala variantda ham qabul qilinadi.
 - RLS yoqilgan: shaxsiy jadvallar anon kalit uchun **yopiq**; faqat `tg-api` (service_role) kiradi.
 - Rol asosida ruxsat: `student` / `teacher` / `admin` (`requireStaff`, `requireAdmin`).
 - Savollar javoblari (`correct_index`) mijozga **hech qachon** yuborilmaydi — baholash serverda.
