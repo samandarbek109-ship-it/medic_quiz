@@ -1,5 +1,8 @@
 # Telegram Mini App (TWA) Ta'lim Platformasi — LMS
 
+> ### 🌐 Jonli demo: **https://samandarbek109-ship-it.github.io/medic_quiz/**
+> Telegram: @BotFather → `/setmenubutton` → shu URL ni kiriting (HTTPS tayyor).
+
 To'liq funksional: React + TypeScript + Tailwind (frontend), Node.js/Express + Socket.io (backend), PostgreSQL + Prisma + Redis.
 
 ## Ishga tushirish (demo, DB siz)
