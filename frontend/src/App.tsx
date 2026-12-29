@@ -97,6 +97,9 @@ function GuestScreen() {
 
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
+/** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
+const APP_V = 28;
+
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(hasBackend && isInTelegram());
@@ -126,6 +129,31 @@ function Shell() {
       if ('cancelIdleCallback' in window && typeof id === 'number') (window as any).cancelIdleCallback(id);
     };
   }, [profile]);
+
+  // eski keshni aniqlash: serverdagi versiya boshqacha bo'lsa — "yangilash" taklif qilinadi
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => { if (!dead && Number(j?.v) !== APP_V) setStale(true); })
+      .catch(() => { /* jim */ });
+    return () => { dead = true; };
+  }, []);
+
+  const hardReload = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if (navigator.serviceWorker) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch { /* ignore */ }
+    location.reload();
+  };
 
   // oxirgi faollik: ilova ochilganda va har 5 daqiqada "men onlaynman" signali
   useEffect(() => {
@@ -181,6 +209,7 @@ function Shell() {
             { to: '/', icon: 'grid', name: 'Admin' },
             { to: '/teacher', icon: 'person', name: 'Ustoz' },
             { to: '/chat', icon: 'chat', name: 'Chat' },
+            { to: '/agent', icon: 'spark', name: 'AI' },
             { to: '/finance', icon: 'wallet', name: 'Moliya' },
           ];
 
@@ -238,6 +267,14 @@ function Shell() {
           </div>
         )}
       </main>
+
+      {stale && (
+        <button onClick={hardReload}
+          className="fixed left-1/2 -translate-x-1/2 top-2 z-40 flex items-center gap-2 px-3 py-2 rounded-full text-[12px] font-semibold"
+          style={{ background: 'var(--tg-btn)', color: 'var(--tg-btn-text)', boxShadow: '0 6px 20px rgba(0,0,0,.28)' }}>
+          <span>⟳</span> Yangi versiya — yangilash
+        </button>
+      )}
 
       {/* Telegram pastki tabbar */}
       <nav className="tg-tabbar fixed bottom-0 left-0 right-0 z-30">

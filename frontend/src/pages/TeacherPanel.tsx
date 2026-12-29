@@ -380,24 +380,19 @@ function LiveTab({ s }: any) {
 
 function StudentsTab() {
   const pupils = useApi<any[]>('teacher_students', {}, { pollMs: 30000 });
-  // oxirgi faollik: guruh xonalari a'zolaridan yig'amiz
-  const [seen, setSeen] = useState<Record<string, { online: boolean; lastSeen: string | null }>>({});
-  useEffect(() => {
-    let dead = false;
-    (async () => {
-      try {
-        const rooms = await call<any[]>('chat_rooms', {});
-        const acc: Record<string, { online: boolean; lastSeen: string | null }> = {};
-        for (const room of rooms ?? []) {
-          const r = await call<any>('chat_members', { roomId: room.id });
-          for (const m of r?.members ?? []) acc[m.id] = { online: !!m.online, lastSeen: m.lastSeen ?? null };
-        }
-        if (!dead) setSeen(acc);
-      } catch { /* jim */ }
-    })();
-    return () => { dead = true; };
-  }, []);
   const nav = useNavigate();
+  // oxirgi faollik — bitta so'rovda (chat_seen)
+  const [seen, setSeen] = useState<Record<string, { online: boolean; lastSeen: string | null }>>({});
+  const ids = (pupils.data ?? []).map((u: any) => u.id).join(',');
+  useEffect(() => {
+    if (!ids) return;
+    let dead = false;
+    call<any>('chat_seen', { userIds: ids.split(',') })
+      .then((r) => { if (!dead) setSeen(r?.seen ?? {}); })
+      .catch(() => { /* jim */ });
+    return () => { dead = true; };
+  }, [ids]);
+
   if (pupils.loading) return <Spinner />;
   if (pupils.error) return <ErrorBox text={pupils.error} onRetry={pupils.reload} />;
   const list = (pupils.data ?? []).filter((u: any) => u.role === 'student');

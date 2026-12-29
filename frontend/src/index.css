@@ -999,3 +999,12 @@ select option {
   background:var(--tg-surface);color:var(--tg-accent);
   box-shadow:inset 0 0 0 1px var(--tg-line);white-space:nowrap;
 }
+
+/* AI sahifasidagi tez bo'limlar */
+.shortcut-chip{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:9px 4px;border-radius:14px;
+  background:var(--tg-surface);box-shadow:inset 0 0 0 1px var(--tg-line);
+  color:var(--tg-text);
+}
+.shortcut-chip:active{transform:scale(.96)}
