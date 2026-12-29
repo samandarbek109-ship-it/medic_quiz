@@ -4,10 +4,14 @@ import { call, fmtDate, fmtDateTime } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
+import TestsManager from '../components/TestsManager';
+import Leaderboard from '../components/Leaderboard';
 
 const TABS = [
   { id: 'queue', label: '✅ Tekshiruv' },
   { id: 'lessons', label: '📚 Darslar' },
+  { id: 'tests', label: '📝 Testlar' },
+  { id: 'rating', label: '🏆 Reyting' },
   { id: 'live', label: '🎥 Davomat' },
   { id: 'students', label: '👥 O\'quvchilar' },
   { id: 'proctor', label: '🚨 Proktoring' },
@@ -30,6 +34,8 @@ export default function TeacherPanel() {
       </div>
       {tab === 'queue' && <QueueTab q={queue} />}
       {tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
+      {tab === 'tests' && <TestsManager />}
+      {tab === 'rating' && <Leaderboard />}
       {tab === 'live' && <LiveTab s={sessions} />}
       {tab === 'students' && <StudentsTab />}
       {tab === 'proctor' && <ProctorTab q={queue} />}

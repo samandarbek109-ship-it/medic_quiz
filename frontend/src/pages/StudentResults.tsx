@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fmtDate } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic } from '../lib/telegram';
+import Leaderboard from '../components/Leaderboard';
 
 const CATS = [
   { key: 'total', label: 'Umumiy' },
@@ -25,6 +26,8 @@ export default function StudentResults() {
 
   return (
     <div className="space-y-3">
+      <Leaderboard compact />
+
       <div className="card p-4">
         <div className="flex justify-between text-sm mb-2">
           <span className="font-semibold">Bajarilgan darslar</span>

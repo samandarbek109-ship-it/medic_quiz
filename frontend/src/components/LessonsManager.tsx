@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { call, fmtDate } from '../lib/api';
+import { call, fmtDate, fileToBase64 } from '../lib/api';
 import { Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 
@@ -18,6 +18,23 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
   const [busy, setBusy] = useState(false);
   const [modOpen, setModOpen] = useState(false);
   const [modTitle, setModTitle] = useState('');
+  const [uploading, setUploading] = useState<'video' | 'pdf' | null>(null);
+
+  /* faylni to'g'ridan-to'g'ri yuklash (video / pdf) — 40MB gacha */
+  async function upload(kind: 'video' | 'pdf', f?: File | null) {
+    if (!f) return;
+    if (f.size > 40 * 1024 * 1024) { popup('Fayl 40MB dan oshmasligi kerak'); return; }
+    setUploading(kind);
+    try {
+      const b64 = await fileToBase64(f);
+      const res = await call<any>('asset_upload', { fileBase64: b64, mime: f.type || 'application/octet-stream' });
+      if (!res?.url) throw new Error('Yuklab bo`lmadi');
+      setForm((prev: any) => (kind === 'video' ? { ...prev, videoUrl: res.url } : { ...prev, pdfUrl: res.url }));
+      notifyHaptic('success');
+      popup(kind === 'video' ? 'Video yuklandi ✅' : 'Material yuklandi ✅');
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setUploading(null); }
+  }
 
   async function load() {
     setLoading(true); setError(null);
@@ -136,10 +153,22 @@ export default function LessonsManager({ onChanged }: { onChanged?: () => void }
             placeholder="Dars nomi *" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
           <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
             placeholder="Qisqa tavsif" rows={2} className="w-full bg-tg-surface rounded-lg px-3 py-2 text-sm" />
-          <input value={form.videoUrl} onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
-            placeholder="Video havolasi (mp4 / youtube embed)" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-xs" />
-          <input value={form.pdfUrl} onChange={(e) => setForm({ ...form, pdfUrl: e.target.value })}
-            placeholder="PDF / material havolasi" className="w-full bg-tg-surface rounded-lg px-3 py-2 text-xs" />
+          <div className="flex gap-2">
+            <input value={form.videoUrl} onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
+              placeholder="Video havolasi yoki ⬆️ yuklang" className="flex-1 bg-tg-surface rounded-lg px-3 py-2 text-xs" />
+            <label className="px-2 py-2 rounded-lg tint-btn text-tg-accent text-[12px] whitespace-nowrap">
+              {uploading === 'video' ? '⏳' : '⬆️ Video'}
+              <input type="file" accept="video/*" hidden onChange={(e) => upload('video', e.target.files?.[0])} />
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <input value={form.pdfUrl} onChange={(e) => setForm({ ...form, pdfUrl: e.target.value })}
+              placeholder="PDF / material havolasi" className="flex-1 bg-tg-surface rounded-lg px-3 py-2 text-xs" />
+            <label className="px-2 py-2 rounded-lg tint-btn text-tg-accent text-[12px] whitespace-nowrap">
+              {uploading === 'pdf' ? '⏳' : '⬆️ PDF'}
+              <input type="file" accept="application/pdf,image/*,audio/*,.doc,.docx" hidden onChange={(e) => upload('pdf', e.target.files?.[0])} />
+            </label>
+          </div>
           <div className="flex gap-2">
             <label className="flex-1 text-[11px] text-tg-hint">Davomiylik (daq)
               <input type="number" value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })}

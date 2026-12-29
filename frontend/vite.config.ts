@@ -21,6 +21,12 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
+        // MUHIM: fayl nomlari BARQAROR (hash'siz). Aks holda har deploy'da eski
+        // index.html o'chirilgan JS'ni so'rab "sahifa yuklanmadi" (oq ekran) beradi.
+        // Versiya nazorati service worker'da (stale-while-revalidate).
+        entryFileNames: 'assets/app.js',
+        chunkFileNames: 'assets/[name].js',
+        assetFileNames: 'assets/[name][extname]',
         // vendor alohida chunk: sahifa kodi yangilanganda brauzer keshini saqlaydi
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],

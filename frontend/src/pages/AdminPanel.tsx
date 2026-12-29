@@ -4,11 +4,15 @@ import { call, fmtDate, fmtDateTime, fmtSum } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
+import TestsManager from '../components/TestsManager';
+import Leaderboard from '../components/Leaderboard';
 
 const TABS = [
   { id: 'users', label: '👥 A\'zolar' },
   { id: 'groups', label: '🏫 Guruhlar' },
   { id: 'lessons', label: '📚 Darslar' },
+  { id: 'tests', label: '📝 Testlar' },
+  { id: 'rating', label: '🏆 Reyting' },
   { id: 'finance', label: '💳 Moliya' },
   { id: 'stats', label: '📊 Analitika' },
 ];
@@ -28,6 +32,8 @@ export default function AdminPanel() {
       {tab === 'users' && <UsersTab />}
       {tab === 'groups' && <GroupsTab />}
       {tab === 'lessons' && <LessonsManager />}
+      {tab === 'tests' && <TestsManager />}
+      {tab === 'rating' && <Leaderboard />}
       {tab === 'finance' && <FinanceTab />}
       {tab === 'stats' && <StatsTab />}
     </div>
