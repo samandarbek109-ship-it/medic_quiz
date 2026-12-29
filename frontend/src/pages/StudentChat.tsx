@@ -158,18 +158,23 @@ type RowProps = {
   playing: boolean;
   progress: number;
   canDelete: boolean;
+  seen?: boolean;
+  transcript?: string;
+  trBusy?: boolean;
   onReply: (m: any) => void;
   onDelete: (m: any) => void;
   onPlay: (m: any) => void;
   onSeek: (m: any, pct: number) => void;
   onZoom: (url: string) => void;
+  onTranscribe?: (m: any) => void;
   reacts?: { emoji: string; count: number; mine: boolean }[];
   onLong?: (m: any) => void;
   onReact?: (m: any, emoji: string) => void;
 };
 
 const MessageRow = memo(function MessageRow({
-  m, mine, playing, progress, canDelete, onReply, onDelete, onPlay, onSeek, onZoom, reacts, onLong, onReact,
+  m, mine, playing, progress, seen, transcript, trBusy,
+  onReply, onDelete, onPlay, onSeek, onZoom, onTranscribe, reacts, onLong, onReact,
 }: RowProps) {
   const kind = m.kind;
   const isNote = kind === 'video' && (m.body ?? '').toLowerCase().includes('video xabar');
@@ -232,14 +237,22 @@ const MessageRow = memo(function MessageRow({
           </div>
         )}
 
+        {kind === 'voice' && m.file_url && (
+          transcript ? (
+            <p className="voice-text">{transcript}</p>
+          ) : (
+            <button onClick={() => onTranscribe?.(m)} disabled={trBusy} className="voice-tr">
+              {trBusy ? 'Matnga o‘girilmoqda…' : '📝 Matnga o‘girish'}
+            </button>
+          )
+        )}
+
         <span className="bubble-time">
-          {timeOf(m.created_at)}{mine && <span className="ml-1 text-tg-accent">✓✓</span>}
+          {m.edited_at ? <span className="edited">tahrirlangan · </span> : null}
+          {timeOf(m.created_at)}
+          {mine && <span className={`tick ${seen ? 'on' : ''}`}>{seen ? '✓✓' : '✓'}</span>}
         </span>
         <span className="clear-both" />
-        <span className="inline-flex gap-2 mt-0.5 text-[11px] opacity-55">
-          <button onClick={() => onReply(m)} className="underline decoration-dotted">javob</button>
-          {canDelete && <button onClick={() => onDelete(m)} className="underline decoration-dotted">o‘chirish</button>}
-        </span>
       </div>
     </div>
   );
@@ -1089,6 +1102,11 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   const [roomInfo, setRoomInfo] = useState<{ members: any[]; online: number; total: number }>({ members: [], online: 0, total: 0 });
   const [reacts, setReacts] = useState<Record<string, { emoji: string; count: number; mine: boolean }[]>>({});
   const [reactFor, setReactFor] = useState<any | null>(null);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [transcripts, setTranscripts] = useState<Record<string, string>>({});
+  const [trBusy, setTrBusy] = useState<string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [seenInfo, setSeenInfo] = useState<{ readers: any[]; total: number } | null>(null);
   const [polls, setPolls] = useState<any[]>([]);
 
   const applyReaction = useCallback(async (m: any, emoji: string) => {
@@ -1242,7 +1260,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
 
     const poll = setInterval(() => {
       if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true, since: true });
-    }, 3500);
+    }, 5000);
     // o'chirilgan xabarlar ham ko'rinishi uchun kamdan-kam to'liq yangilash
     const full = setInterval(() => {
       if (document.visibilityState === 'visible') loadMessages(roomId, { quiet: true, force: true });
@@ -1277,6 +1295,15 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     if (!body.trim() && !payload.fileBase64) return;
     setSending(true);
     try {
+      // tahrirlash rejimi — yangi xabar yubormaymiz
+      if (editing && !payload.fileBase64) {
+        const upd: any = await call('chat_edit', { messageId: editing.id, body: body.trim() });
+        setMsgs((prev) => prev.map((x) => (x.id === editing.id
+          ? { ...x, body: upd?.body ?? body.trim(), edited_at: upd?.edited_at ?? new Date().toISOString() }
+          : x)));
+        setEditing(null); setText(''); haptic();
+        return;
+      }
       const saved: any = await call('chat_send', { roomId, body, replyTo: reply?.id ?? null, ...payload });
       if (saved?.id) {
         setMsgs((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
@@ -1289,7 +1316,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       rooms.reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
     finally { setSending(false); }
-  }, [roomId, sending, text, reply, loadMessages]);
+  }, [roomId, sending, text, reply, editing, loadMessages]);
 
   const removeMsg = useCallback(async (m: any) => {
     try {
@@ -1300,6 +1327,67 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   }, []);
 
   const doReply = useCallback((m: any) => { setReply(m); haptic('light'); }, []);
+
+  /** xabarni tahrirlash rejimi */
+  const startEdit = useCallback((m: any) => {
+    setEditing(m);
+    setText(m.body ?? '');
+    setReply(null);
+    haptic('light');
+  }, []);
+
+  /** ovozli xabarni matnga o'girish (STT) */
+  const transcribe = useCallback(async (m: any) => {
+    if (!m?.file_url) return;
+    if (transcripts[m.id]) return;
+    setTrBusy(m.id);
+    try {
+      const audio = await fetch(m.file_url).then((r) => r.blob());
+      const b64 = await new Promise<string>((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result ?? '').replace(/^data:[^,]+,/, ''));
+        fr.onerror = () => rej(new Error('Ovozni o‘qib bo‘lmadi'));
+        fr.readAsDataURL(audio);
+      });
+      const r: any = await call('stt', { audioBase64: b64, mime: audio.type || 'audio/webm' }, { timeoutMs: 45000 });
+      const text = String(r?.text ?? '').trim();
+      setTranscripts((prev) => ({ ...prev, [m.id]: text || 'Ovoz tushunarsiz chiqdi' }));
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setTrBusy(null); }
+  }, [transcripts]);
+
+  /** matnni ovozda o'qib berish (TTS) */
+  const speak = useCallback((m: any) => {
+    const synth = window.speechSynthesis;
+    if (!synth) { popup('Bu qurilmada ovoz yo‘q'); return; }
+    if (speakingId === m.id) { synth.cancel(); setSpeakingId(null); return; }
+    const text = String(m.body ?? '').trim();
+    if (!text) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const voices = synth.getVoices?.() ?? [];
+    const uz = voices.find((v) => /uz|uzbek/i.test(v.lang)) ?? voices.find((v) => /ru/i.test(v.lang));
+    if (uz) u.lang = uz.lang;
+    u.rate = 0.98;
+    u.onend = () => setSpeakingId(null);
+    u.onerror = () => setSpeakingId(null);
+    setSpeakingId(m.id);
+    synth.speak(u);
+    haptic('light');
+  }, [speakingId]);
+
+  const copyMsg = useCallback(async (m: any) => {
+    const text = String(m.body ?? '').trim();
+    if (!text) { setReactFor(null); return; }
+    try { await navigator.clipboard.writeText(text); notifyHaptic('success'); }
+    catch { popup('Nusxalab bo‘lmadi'); }
+    setReactFor(null);
+  }, []);
+
+  const loadSeenBy = useCallback(async (m: any) => {
+    try { const r: any = await call('chat_seen_by', { messageId: m.id }); setSeenInfo({ readers: r?.readers ?? [], total: r?.total ?? 0 }); }
+    catch (e: any) { popup(e.message); }
+  }, []);
   const zoom = useCallback((url: string) => setLightbox(url), []);
 
   const openFile = useCallback((accept: string) => {
@@ -1506,7 +1594,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         )}
         <div className="list">
           {(rooms.data ?? []).map((r: any) => (
-            <button key={r.id} onClick={() => { setRoomId(r.id); haptic(); }} className="list-row w-full text-left">
+            <button key={r.id} onClick={() => { setRoomId(r.id); haptic(); }} className="chat-list-row">
               <span className="w-11 h-11 rounded-full tint-accent text-tg-accent grid place-items-center text-[17px] font-semibold flex-none">
                 {r.kind === 'dm' ? '👤' : '👥'}
               </span>
@@ -1545,6 +1633,11 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
   const inCall = roomCall.status === 'live';
   const liveOthers = Object.keys(roomCall.others).length;
 
+  // o'qilganlik: a'zolarning eng oxirgi "o'qildi" vaqti
+  const maxOtherRead = (roomInfo.members ?? [])
+    .filter((mm: any) => mm.id !== me?.id && mm.lastReadAt)
+    .reduce((acc: number, mm: any) => Math.max(acc, new Date(mm.lastReadAt).getTime()), 0);
+
   return (
     <div className="flex flex-col flex-1 min-h-0 chat-bg -mx-3 px-3">
       {/* --- guruh ovozli/video chati (Telegram uslubi) --- */}
@@ -1574,7 +1667,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       )}
 
       {/* --- sarlavha --- */}
-      <div className="flex items-center gap-2 pb-1">
+      <div className="chat-head flex items-center gap-2 pb-1">
         <button onClick={() => { setRoomId(null); setMsgs([]); rooms.reload(); haptic('light'); }}
           className="hdr-btn" aria-label="orqaga"><Svg d={ICONS.back} size={20} /></button>
         <button onClick={() => { setMemberSheet(true); haptic('light'); }} className="min-w-0 flex-1 text-left">
@@ -1655,6 +1748,10 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
                 onSeek={seekVoice}
                 onZoom={zoom}
                 reacts={reacts[m.id]}
+                seen={!!maxOtherRead && new Date(m.created_at).getTime() <= maxOtherRead}
+                transcript={transcripts[m.id]}
+                trBusy={trBusy === m.id}
+                onTranscribe={transcribe}
                 onLong={(msg: any) => { setReactFor(msg); haptic('light'); }}
                 onReact={applyReaction}
               />
@@ -1686,15 +1783,81 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         </div>
       ))}
 
-      {/* --- reaksiya tanlash --- */}
+      {/* --- xabar amallari (reaksiya, javob, tahrir, matn, o'chirish) --- */}
       {reactFor && (
-        <div className="fixed inset-0 z-40" onClick={() => setReactFor(null)}>
-          <div className="absolute left-1/2 -translate-x-1/2 bottom-24 react-bar" onClick={(e) => e.stopPropagation()}>
-            {REACTIONS.map((e) => (
-              <button key={e} onClick={() => { applyReaction(reactFor, e); setReactFor(null); }} className="react-pick">
-                {e}
+        <div className="fixed inset-0 z-40 bg-black/35" onClick={() => setReactFor(null)}>
+          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <div className="react-row">
+              {REACTIONS.map((e) => (
+                <button key={e} onClick={() => { applyReaction(reactFor, e); setReactFor(null); }} className="react-pick">
+                  {e}
+                </button>
+              ))}
+            </div>
+
+            <p className="msg-sheet-preview">{preview(reactFor)}</p>
+
+            <div className="msg-acts">
+              <button className="msg-act" onClick={() => { setReactFor(null); doReply(reactFor); }}>
+                <span className="msg-act-ic">↩️</span><span>Javob berish</span>
               </button>
-            ))}
+              {reactFor.sender_id === me?.id && reactFor.kind === 'text' && (
+                <button className="msg-act" onClick={() => { setReactFor(null); startEdit(reactFor); }}>
+                  <span className="msg-act-ic">✏️</span><span>Tahrirlash</span>
+                </button>
+              )}
+              {reactFor.kind === 'text' && (
+                <button className="msg-act" onClick={() => speak(reactFor)}>
+                  <span className="msg-act-ic">{speakingId === reactFor.id ? '⏹' : '🔊'}</span>
+                  <span>{speakingId === reactFor.id ? 'To‘xtatish' : 'Ovozda eshitish'}</span>
+                </button>
+              )}
+              {reactFor.kind === 'voice' && (
+                <button className="msg-act" onClick={() => { const m = reactFor; setReactFor(null); transcribe(m); }}>
+                  <span className="msg-act-ic">📝</span><span>Matnga o‘girish</span>
+                </button>
+              )}
+              <button className="msg-act" onClick={() => copyMsg(reactFor)}>
+                <span className="msg-act-ic">📋</span><span>Nusxalash</span>
+              </button>
+              {reactFor.sender_id === me?.id && (
+                <button className="msg-act" onClick={() => { const m = reactFor; setReactFor(null); loadSeenBy(m); }}>
+                  <span className="msg-act-ic">👁</span><span>Kimlar ko‘rgan</span>
+                </button>
+              )}
+              {(reactFor.sender_id === me?.id || role !== 'student') && (
+                <button className="msg-act danger" onClick={() => { const m = reactFor; setReactFor(null); removeMsg(m); }}>
+                  <span className="msg-act-ic">🗑</span><span>O‘chirish</span>
+                </button>
+              )}
+            </div>
+            <button className="act-close" onClick={() => setReactFor(null)}>Yopish</button>
+          </div>
+        </div>
+      )}
+
+      {/* --- kimlar ko'rgan --- */}
+      {seenInfo && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setSeenInfo(null)}>
+          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <p className="seen-title">👁 Kimlar ko‘rgan</p>
+            <p className="seen-sub">{(seenInfo.readers ?? []).length} / {seenInfo.total} a’zo ko‘rgan</p>
+            <div className="seen-list">
+              {(seenInfo.readers ?? []).map((r: any) => (
+                <div key={r.id} className="seen-row">
+                  {r.photo ? <img src={r.photo} alt="" className="seen-avatar" loading="lazy" />
+                    : <span className="seen-avatar ph">{(r.name ?? 'A')[0]}</span>}
+                  <span className="flex-1 truncate text-[13.5px]">{r.name}</span>
+                  <span className="text-[11.5px] text-tg-hint">{timeOf(r.at)}</span>
+                </div>
+              ))}
+              {(seenInfo.readers ?? []).length === 0 && (
+                <p className="text-center text-[12.5px] text-tg-hint py-4">Hali hech kim ko‘rmagan</p>
+              )}
+            </div>
+            <button className="act-close" onClick={() => setSeenInfo(null)}>Yopish</button>
           </div>
         </div>
       )}
@@ -1732,6 +1895,14 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
       )}
 
       {/* --- javob --- */}
+      {editing && (
+        <div className="edit-bar">
+          <span className="edit-ic">✏️</span>
+          <span className="flex-1 truncate text-[12.5px]">Tahrirlanmoqda: {editing.body}</span>
+          <button onClick={() => { setEditing(null); setText(''); }} className="edit-x">✕</button>
+        </div>
+      )}
+
       {reply && (
         <div className="flex items-center gap-2 text-[12.5px] text-tg-hint px-1 py-1">
           <span className="flex-1 truncate">↩ {preview(reply) || 'xabar'}</span>
