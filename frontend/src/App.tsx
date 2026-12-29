@@ -76,17 +76,17 @@ function PageSkeleton() {
 
 function GuestScreen() {
   return (
-    <div className="min-h-full flex flex-col items-center justify-center gap-4 px-6 text-center">
-      <div className="text-5xl">🩺</div>
-      <h1 className="text-xl font-semibold">Medic Quiz — Ta'lim platformasi</h1>
+    <div className="arabesque min-h-full flex flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="text-5xl">📖</div>
+      <h1 className="text-xl font-semibold">Arab tili — o'quv platformasi</h1>
       <p className="text-sm text-tg-hint">
-        Platforma Telegram Mini App sifatida ishlaydi. Iltimos, uni Telegram botingiz orqali oching — barcha
-        ma'lumotlar haqiqiy bazadan (Supabase) yuklanadi.
+        Darslar, testlar, jonli darslar, yozib olingan darslar va guruh chati — hammasi bitta joyda.
+        Ilova Telegram Mini App sifatida ishlaydi: uni botimiz orqali oching.
       </p>
       <div className="card p-4 text-left text-xs text-tg-hint space-y-1">
-        <p>1. @BotFather → bot yarating</p>
-        <p>2. /setmenubutton → shu sayt manzilini kiriting</p>
-        <p>3. Botni oching — profil avtomatik yaratiladi</p>
+        <p>1. Botni oching va <b>/start</b> bosing</p>
+        <p>2. Pastdagi «Ochish» tugmasi orqali ilovaga kiring</p>
+        <p>3. Profil avtomatik yaratiladi — darslar darhol ochiladi</p>
       </div>
     </div>
   );

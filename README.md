@@ -1,4 +1,4 @@
-# Medic Quiz — Telegram Mini App LMS
+# Arab tili — Telegram Mini App o'quv platformasi
 
 > ### 🌐 Jonli: **https://samandarbek109-ship-it.github.io/medic_quiz/**
 > Ma'lumotlar bazasi: **Supabase (PostgreSQL)** — `medic-quiz-lms` loyihasi.
@@ -143,21 +143,15 @@ yuborilgan matn/rasm/ovoz ko'rinmasdi. Endi javoblar alohida so'rovda olinadi va
 Ovoz yozishda qurilma qo'llaydigan format tanlanadi (`audio/webm` → `audio/mp4`, iOS/Telegram WebView uchun).
 
 
-### Guruh qo'ng'irog'i, ovozli va video xabarlar
+### Guruh ovozli/video chati (Telegram uslubi)
 
-- **Guruh (mesh) qo'ng'iroq**: chatdagi 📞/🎥 tugma bosilganda foydalanuvchi qo'ng'iroqqa **qo'shiladi**
-  (Telegram'dagi guruh suhbatidek, jiringlashsiz). Har bir ishtirokchi bilan alohida `RTCPeerConnection`
-  quriladi (`call:<roomId>` kanalida signaling: `join`/`here`/`offer`/`answer`/`ice`/`leave`).
-  Offer'ni id'si katta tomon yuboradi — "glare" (ikki tomon ham offer) bo'lmaydi.
-  Boshqalar chatda "X qo'ng'iroqqa kirdi — qo'shilasizmi?" ko'rsatmasini oladi.
-  Mikrofon/kamera tugmalari, ishtirokchilar plitalari (grid), chiqish tugmasi.
-- **Ovozli xabar**: mikrofon tugmasi → jonli to'lqin (Web Audio AnalyserNode) + taymer + ✕/➤;
-  Telegram uslubidagi pleer (yakka `<audio>`, waveform bo'yicha seek, davomiylik keshi).
-- **Dumaloq video xabar (video note)**: biriktirish paneli → *Video xabar*; yozuv dumaloq
-  ko'rinishda, chatda ham dumaloq pleyer sifatida chiqadi (Telegram'dagidek).
-- **Biriktirish paneli**: Rasm / Video xabar / Ovozli / Fayl (bottom sheet).
-- **Service worker**: hashed asset'lar cache-first (takroriy ochilishda deyarli bir zumda),
-  HTML network-first (yangi versiya darhol), preconnect Supabase'ga, chat chunk bo'sh vaqtda oldindan yuklanadi.
+- Guruh chatida `📞` — ovozli chatga qo'shilish, `🎥` — kamera bilan. Jiringlash yo'q: kim qo'shilsa, shu kiradi.
+- Ekranda: o'rtada katta avatar / video plitalar, **o'ng chetda ustun bo'ylab barcha a'zolar** (gapirgan a'zoda yashil halqa, mikrofon o'chiq bo'lsa 🔇).
+- Pastda: 🎙 mikrofon, 🎥 kamera (qo'ng'iroq davomida yoqish/o'chirish mumkin), 🖥 ekran ulashish, ⏺ **darsni yozib olish**, 📴 chiqish.
+- Yozib olingan dars (ekran/kamera + aralashgan ovoz) chatga video xabar bo'lib yuboriladi (5 daqiqagacha).
+- WebRTC: STUN (Google, Cloudflare) + TURN (openrelay) — mobil operator NAT'ida ham ulanadi; echo cancellation, noise suppression, 32 kbps audio.
+- Mesh (P2P) — 2–10 ishtirokchi uchun barqaror. Kattaroq guruh uchun media server (SFU) kerak.
+
 
 ## API actionlar
 

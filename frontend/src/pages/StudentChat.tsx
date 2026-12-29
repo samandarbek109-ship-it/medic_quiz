@@ -213,7 +213,7 @@ const MessageRow = memo(function MessageRow({
 /* ==================== guruh ovozli/video chati (Telegram uslubi) ==================== */
 /* Mesh WebRTC: har bir ishtirokchi qolganlariga to'g'ridan-to'g'ri ulanadi.
    Audio uchun ~10 kishigacha qulay. TURN serverlari mobil operator NAT'ini
-   (CGNAT) chetlab o'tish uchun qo'shilgan — ulagichsiz ovoz ulanmasdi. */
+   (CGNAT) chetlab o'tish uchun qo'shilgan. */
 type CallPeer = { id: string; name: string; stream?: MediaStream; speaking?: boolean; muted?: boolean };
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -230,42 +230,59 @@ const ICE_SERVERS: RTCIceServer[] = [
   },
 ];
 const MAX_PEERS = 10;
+const REC_MAX_SECS = 300; // 5 daqiqa — 20MB limitga sig'adi
 
 const hueOf = (s: string) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) & 0xffff;
   return h % 360;
 };
+const initials = (n?: string) => (n || '?').trim()[0]?.toUpperCase() ?? '?';
 
-/** stream'ni <video> ga ulash — srcObject (iOS uchun playsInline + muted) */
+/**
+ * Ishtirokchi plitasi. MUHIM: ovozli rejimda ham <audio> elementi bo'lishi shart —
+ * aks holda masofadagi ovoz umuman eshitilmaydi (avvalgi xato shu edi).
+ */
 function MediaTile({ peer, local, video }: { peer: CallPeer; local?: boolean; video?: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const vRef = useRef<HTMLVideoElement>(null);
+  const aRef = useRef<HTMLAudioElement>(null);
   const vt = peer.stream?.getVideoTracks?.() ?? [];
   const hasVideo = !!video && vt.length > 0 && vt[0].enabled !== false;
+
   useEffect(() => {
-    const v = ref.current;
-    if (v && peer.stream) {
-      if (v.srcObject !== peer.stream) v.srcObject = peer.stream;
-      v.play().catch(() => {});
-    }
+    const el: HTMLMediaElement | null = (hasVideo ? vRef.current : aRef.current);
+    if (!el || !peer.stream) return;
+    if (el.srcObject !== peer.stream) el.srcObject = peer.stream;
+    el.play?.().catch(() => { /* foydalanuvchi tegishi kerak bo'lishi mumkin */ });
   }, [peer.stream, hasVideo]);
 
-  if (hasVideo) {
-    return (
-      <div className={`vc-vtile ${peer.speaking ? 'speaking' : ''}`}>
-        <video ref={ref} autoPlay playsInline muted={local} />
-        <span className="nm">{peer.name}{local ? ' (siz)' : ''}</span>
-        {!local && <span className="vc-on" />}
-      </div>
-    );
-  }
   return (
-    <div className={`vc-p ${peer.speaking ? 'speaking' : ''}`}>
-      <span className="vc-av" style={{ background: `hsl(${hueOf(peer.name)} 45% 42%)` }}>
-        {(peer.name || '?').trim()[0]?.toUpperCase()}
-        {peer.muted && <span className="vc-mute">🔇</span>}
+    <div className={`vc-tile ${hasVideo ? 'vid' : ''} ${peer.speaking ? 'speaking' : ''}`}>
+      {hasVideo ? (
+        <video ref={vRef} autoPlay playsInline muted={local} className="vc-video" onClick={() => vRef.current?.play().catch(() => {})} />
+      ) : (
+        <>
+          <audio ref={aRef} autoPlay playsInline muted={local} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
+          <span className="vc-av-lg" style={{ background: `hsl(${hueOf(peer.name)} 42% 38%)` }}>
+            {initials(peer.name)}
+            {peer.muted && <span className="vc-mute">🔇</span>}
+          </span>
+        </>
+      )}
+      <span className="vc-name">{peer.name}{local ? ' (siz)' : ''}</span>
+    </div>
+  );
+}
+
+/** o'ng chetdagi ustun — barcha a'zolar avatar bilan (Telegram'dagidek) */
+function MiniAvatar({ peer, local }: { peer: CallPeer; local?: boolean }) {
+  return (
+    <div className={`vc-mini ${peer.speaking ? 'speaking' : ''}`}>
+      <span className="vc-mini-av" style={{ background: `hsl(${hueOf(peer.name)} 42% 38%)` }}>
+        {initials(peer.name)}
+        {peer.muted && <span className="vc-mini-mute">🔇</span>}
       </span>
-      <span className="nm">{peer.name}{local ? ' (siz)' : ''}</span>
+      <span className="vc-mini-nm">{local ? 'Siz' : peer.name.split(' ')[0]}</span>
     </div>
   );
 }
@@ -276,59 +293,67 @@ function CallScreen(props: {
   local: MediaStream | null;
   video: boolean;
   muted: boolean;
+  screen: boolean;
   peers: CallPeer[];
   seconds: number;
+  recording: boolean;
+  recSecs: number;
   onMute: () => void;
   onCam: () => void;
+  onScreen: () => void;
+  onRec: () => void;
   onLeave: () => void;
 }) {
-  const { title, me, local, video, muted, peers, seconds, onMute, onCam, onLeave } = props;
-  const [showList, setShowList] = useState(false);
-  const total = peers.length + 1;
+  const { title, me, local, video, muted, screen, peers, seconds, recording, recSecs } = props;
   const self: CallPeer = { id: 'me', name: me?.first_name ?? 'Siz', stream: local ?? undefined, muted };
+  const all = [self, ...peers];
+  const videoPeers = peers.filter((p) => (p.stream?.getVideoTracks?.() ?? []).length > 0 && p.stream!.getVideoTracks()[0].enabled !== false);
+  const speaker = peers.find((p) => p.speaking) ?? peers[0] ?? null;
+  const hero = speaker ?? self;
+
   return (
     <div className="vc-screen">
       <div className="vc-top">
         <p className="vc-title">{title}</p>
         <p className="vc-sub">
-          {total} ishtirokchi · {video ? 'video' : 'ovozli'} chat · {fmtSecs(seconds)}
+          {all.length} ishtirokchi · {fmtSecs(seconds)} · {screen ? 'ekran' : video ? 'video' : 'ovozli'}
         </p>
+        {recording && <p className="vc-rec"><span className="vc-rec-dot" /> Yozib olinmoqda · {fmtSecs(recSecs)}</p>}
       </div>
 
-      <div className="vc-grid">
-        <MediaTile peer={self} local video={video} />
-        {peers.map((p) => <MediaTile key={p.id} peer={p} video={!!p.stream?.getVideoTracks().length} />)}
+      <div className="vc-body">
+        <div className="vc-main">
+          {videoPeers.length === 0 && !video ? (
+            <div className="vc-hero">
+              <span className="vc-av-hero" style={{ background: `hsl(${hueOf(hero.name)} 42% 38%)` }}>
+                {initials(hero.name)}
+              </span>
+              <span className="vc-hero-nm">{hero.id === 'me' ? 'Siz' : hero.name}</span>
+              <span className="vc-hero-sub">{recording ? 'yozib olinmoqda' : 'ovozli chat'}</span>
+            </div>
+          ) : (
+            <div className="vc-tiles">
+              {video && <MediaTile peer={self} local video />}
+              {videoPeers.map((p) => <MediaTile key={p.id} peer={p} video />)}
+            </div>
+          )}
+        </div>
+
+        <div className="vc-rail">
+          {all.map((p) => <MiniAvatar key={p.id} peer={p} local={p.id === 'me'} />)}
+        </div>
       </div>
 
       {peers.length === 0 && (
-        <p className="vc-hint">Guruhdoshlar 📞 tugma orqali qo'shiladi — sizni kutmoqda</p>
-      )}
-
-      {showList && (
-        <div className="vc-list">
-          <p className="text-[12px] opacity-60 px-1 pb-1">Ishtirokchilar ({total})</p>
-          {[{ id: 'me', name: `${me?.first_name ?? 'Siz'} (siz)`, muted }, ...peers].map((p) => (
-            <p key={p.id} className="flex items-center gap-2 text-[13.5px] py-1">
-              <span className="w-6 h-6 rounded-full grid place-items-center text-[11px]"
-                style={{ background: `hsl(${hueOf(p.name)} 45% 42%)` }}>
-                {(p.name || '?')[0]}
-              </span>
-              <span className="flex-1 truncate">{p.name}</span>
-              <span className="opacity-60">{p.muted ? '🔇' : '🎙'}</span>
-            </p>
-          ))}
-        </div>
+        <p className="vc-hint">Guruhdoshlar chatdagi 📞 tugma orqali qo'shiladi</p>
       )}
 
       <div className="vc-bar">
-        <button onClick={() => setShowList((v) => !v)} className={`vc-btn sm ${showList ? 'off' : ''}`} aria-label="ishtirokchilar">
-          👥
-        </button>
-        <button onClick={onMute} className={`vc-btn ${muted ? 'off' : ''}`} aria-label="mikrofon">
-          {muted ? '🔇' : '🎙'}
-        </button>
-        <button onClick={onCam} className={`vc-btn ${video ? '' : 'off'}`} aria-label="kamera">🎥</button>
-        <button onClick={onLeave} className="vc-btn end" aria-label="chiqish">📴</button>
+        <button onClick={props.onMute} className={`vc-btn ${muted ? 'off' : ''}`} aria-label="mikrofon">{muted ? '🔇' : '🎙'}</button>
+        <button onClick={props.onCam} className={`vc-btn ${video ? '' : 'off'}`} aria-label="kamera">🎥</button>
+        <button onClick={props.onScreen} className={`vc-btn ${screen ? 'on' : ''}`} aria-label="ekran">🖥</button>
+        <button onClick={props.onRec} className={`vc-btn ${recording ? 'rec' : ''}`} aria-label="yozish">⏺</button>
+        <button onClick={props.onLeave} className="vc-btn end" aria-label="chiqish">📴</button>
       </div>
     </div>
   );
@@ -339,14 +364,18 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   const [status, setStatus] = useState<'idle' | 'live'>('idle');
   const [video, setVideo] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [screen, setScreen] = useState(false);
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [peers, setPeers] = useState<CallPeer[]>([]);
   const [seconds, setSeconds] = useState(0);
   const [others, setOthers] = useState<Record<string, { name: string; video: boolean; at: number }>>({});
+  const [recording, setRecording] = useState(false);
+  const [recSecs, setRecSecs] = useState(0);
 
   const pcs = useRef(new Map<string, RTCPeerConnection>());
   const info = useRef(new Map<string, CallPeer>());
   const localStream = useRef<MediaStream | null>(null);
+  const screenStream = useRef<MediaStream | null>(null);
   const live = useRef(false);
   const videoOn = useRef(false);
   const meRef = useRef<any>(null);
@@ -354,28 +383,42 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
   const joinSeen = useRef(onJoinSeen);
   joinSeen.current = onJoinSeen;
 
-  const api = useRef<{ join: (v: boolean) => void; leave: () => void; mute: () => void; cam: () => void }>({
-    join: () => {}, leave: () => {}, mute: () => {}, cam: () => {},
-  });
+  /* yozib olish uchun */
+  const recRef = useRef<MediaRecorder | null>(null);
+  const recChunks = useRef<Blob[]>([]);
+  const recMix = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const recTimer = useRef<any>(null);
 
-  const publish = () => {
-    const speaking = speakingRef.current;
-    setPeers([...info.current.values()].map((p) => ({ ...p, speaking: speaking.has(p.id) })));
-  };
+  const api = useRef<{
+    join: (v: boolean) => void; leave: () => void; mute: () => void; cam: () => void;
+    share: () => void; recStart: () => void; recStop: () => Promise<Blob | null>;
+  }>({ join: () => {}, leave: () => {}, mute: () => {}, cam: () => {}, share: () => {}, recStart: () => {}, recStop: async () => null });
 
-  /* ---- ovoz faolligi (kim gapiryapti) — yengil tahlilchi ---- */
+  /* ---- ovoz faolligi (kim gapiryapti) ---- */
   const speakingRef = useRef<Set<string>>(new Set());
   const analysers = useRef(new Map<string, AnalyserNode>());
   const audioCtx = useRef<AudioContext | null>(null);
   const watchRef = useRef<any>(null);
 
-  const attachLevel = (id: string, stream: MediaStream) => {
+  const publish = () => {
+    const sp = speakingRef.current;
+    setPeers([...info.current.values()].map((p) => ({ ...p, speaking: sp.has(p.id) })));
+  };
+
+  const getCtx = (): AudioContext | null => {
     try {
       const Ctx: any = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!Ctx) return;
+      if (!Ctx) return null;
       if (!audioCtx.current) audioCtx.current = new Ctx();
-      const ctx = audioCtx.current!;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (audioCtx.current!.state === 'suspended') audioCtx.current!.resume().catch(() => {});
+      return audioCtx.current;
+    } catch { return null; }
+  };
+
+  const attachLevel = (id: string, stream: MediaStream) => {
+    try {
+      const ctx = getCtx();
+      if (!ctx || !stream.getAudioTracks().length) return;
       const an = ctx.createAnalyser();
       an.fftSize = 256;
       ctx.createMediaStreamSource(stream).connect(an);
@@ -392,11 +435,13 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         an.getByteTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
-        if (Math.sqrt(sum / buf.length) > 0.02) now.add(id);
+        if (Math.sqrt(sum / buf.length) > 0.018) now.add(id);
       });
       const prev = speakingRef.current;
-      const changed = now.size !== prev.size || [...now].some((x) => !prev.has(x));
-      if (changed) { speakingRef.current = now; publish(); }
+      if (now.size !== prev.size || [...now].some((x) => !prev.has(x))) {
+        speakingRef.current = now;
+        publish();
+      }
     }, 400);
   };
 
@@ -406,7 +451,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
     let channel: any = null;
     let tick: any = null;
     let stateTimer: any = null;
-    let pruned = 0;
+    let pruned: any = null;
     let sbRef: any = null;
 
     const post = (payload: any) => {
@@ -424,11 +469,16 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         try {
           const p = s.getParameters();
           if (!p.encodings?.length) p.encodings = [{}];
-          p.encodings[0].maxBitrate = s.track.kind === 'audio' ? 32000 : 180000;
+          p.encodings[0].maxBitrate = s.track.kind === 'audio' ? 32000 : 200000;
           await s.setParameters(p);
         } catch { /* ba'zi brauzerlarda yo'q */ }
       });
     };
+
+    const videoSenderOf = (pc: RTCPeerConnection) =>
+      pc.getSenders().find((s) => s.track?.kind === 'video') ??
+      pc.getTransceivers().find((t) => (t as any).receiver?.track?.kind === 'video' || (t.sender?.track?.kind === 'video'))?.sender ??
+      null;
 
     const closePeer = (id: string) => {
       const pc = pcs.current.get(id);
@@ -442,18 +492,33 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       const old = pcs.current.get(id);
       if (old) return old;
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 2 });
-      localStream.current?.getTracks().forEach((t) => pc.addTrack(t, localStream.current!));
+      const ls = localStream.current;
+      if (ls) {
+        ls.getAudioTracks().forEach((t) => pc.addTrack(t, ls));
+        const vt = ls.getVideoTracks()[0];
+        if (vt) pc.addTrack(vt, ls);
+        else pc.addTransceiver('video', { direction: 'sendrecv' }); // kamera keyin yoqiladi
+      }
       pc.onicecandidate = (e) => { if (e.candidate) post({ type: 'ice', to: id, candidate: e.candidate }); };
       pc.ontrack = (e) => {
-        const stream = e.streams[0] ?? new MediaStream([e.track]);
         const known = info.current.get(id);
+        const stream = known?.stream ?? e.streams[0] ?? new MediaStream();
+        if (!stream.getTracks().includes(e.track)) stream.addTrack(e.track);
         info.current.set(id, { id, name: known?.name ?? name ?? 'Ishtirokchi', stream });
         attachLevel(id, stream);
         startWatch();
         publish();
       };
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') closePeer(id);
+      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') closePeer(id); };
+      // kamera/ekran keyin qo'shilsa — qayta kelishuv (renegotiation)
+      pc.onnegotiationneeded = async () => {
+        if (!pc.currentRemoteDescription || pc.signalingState !== 'stable') return;
+        try {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          tune(pc);
+          post({ type: 'offer', to: id, sdp: offer, video: videoOn.current });
+        } catch { /* ignore */ }
       };
       pcs.current.set(id, pc);
       if (!info.current.has(id)) {
@@ -466,7 +531,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
     const offerTo = async (id: string) => {
       const pc = pcFor(id);
       if (pc.signalingState !== 'stable') return;
-      const offer = await pc.createOffer({ offerToReceiveAudio: true });
+      const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       tune(pc);
       post({ type: 'offer', to: id, sdp: offer, video: videoOn.current });
@@ -480,25 +545,20 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
           setOthers((prev) => ({ ...prev, [p.from]: { name: p.name ?? 'Ishtirokchi', video: !!p.video, at: Date.now() } }));
           return;
         }
-        if (p.type === 'join') {
+        if (p.type === 'join' || p.type === 'here') {
           if (!live.current) { joinSeen.current(p); return; }
-          info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: info.current.get(p.from)?.stream ?? new MediaStream() });
-          publish();
-          post({ type: 'here', to: p.from, video: videoOn.current });
-          // takroriy offer (glare) bo'lmasin: faqat id'si katta tomon offer yuboradi
-          if (!pcs.current.has(p.from) && (meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
-          return;
-        }
-        if (p.type === 'here') {
-          if (!live.current) { joinSeen.current(p); return; }
-          if (!info.current.has(p.from)) info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: new MediaStream() });
-          publish();
+          if (!info.current.has(p.from)) {
+            info.current.set(p.from, { id: p.from, name: p.name ?? 'Ishtirokchi', stream: new MediaStream() });
+            publish();
+          }
+          if (p.type === 'join') post({ type: 'here', to: p.from, video: videoOn.current });
           if (!pcs.current.has(p.from) && (meRef.current?.id ?? '') > p.from && pcs.current.size < MAX_PEERS) await offerTo(p.from);
           return;
         }
         if (p.type === 'offer') {
           if (!live.current || pcs.current.size >= MAX_PEERS) return;
           const pc = pcFor(p.from, p.name);
+          if (pc.signalingState !== 'stable') return; // band — keyingi urinish
           await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -518,6 +578,32 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         }
         if (p.type === 'leave' || p.type === 'end') closePeer(p.from);
       } catch { /* signalizatsiya xatosi boshqalarga ta'sir qilmaydi */ }
+    };
+
+    const refreshLocal = () => {
+      const ls = localStream.current;
+      if (ls) setLocal(new MediaStream(ls.getTracks()));
+    };
+
+    /* videoni almashtirish (kamera <-> ekran) */
+    const setVideoTrack = async (track: MediaStreamTrack | null) => {
+      for (const [, pc] of pcs.current) {
+        const sender = videoSenderOf(pc);
+        try {
+          if (sender) await sender.replaceTrack(track);
+          else if (track && localStream.current) pc.addTrack(track, localStream.current);
+        } catch { /* ignore */ }
+      }
+    };
+
+    const stopScreen = async (revertCam = true) => {
+      const ss = screenStream.current;
+      screenStream.current = null;
+      setScreen(false);
+      ss?.getTracks().forEach((t) => t.stop());
+      const cam = localStream.current?.getVideoTracks()[0];
+      await setVideoTrack(revertCam && cam && cam.enabled ? cam : null);
+      refreshLocal();
     };
 
     api.current = {
@@ -561,6 +647,7 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
             popup('Mikrofon/kamera ruxsati kerak — Telegram sozlamalaridan ruxsat bering');
           });
       },
+
       leave: () => {
         post({ type: 'leave' });
         pcs.current.forEach((pc) => { try { pc.close(); } catch { /* ignore */ } });
@@ -570,32 +657,134 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
         speakingRef.current.clear();
         localStream.current?.getTracks().forEach((t) => t.stop());
         localStream.current = null;
+        screenStream.current?.getTracks().forEach((t) => t.stop());
+        screenStream.current = null;
         live.current = false;
         videoOn.current = false;
         clearInterval(tick); clearInterval(stateTimer); clearInterval(pruned);
-        setLocal(null); setStatus('idle'); setPeers([]); setVideo(false); setMuted(false); setSeconds(0);
+        setLocal(null); setStatus('idle'); setPeers([]); setVideo(false); setMuted(false); setScreen(false); setSeconds(0);
       },
+
       mute: () => {
         const tracks = localStream.current?.getAudioTracks() ?? [];
         if (!tracks.length) return;
         const nextOn = !tracks[0].enabled;
         tracks.forEach((t) => { t.enabled = nextOn; });
         setMuted(!nextOn);
-        publish();
+        post({ type: 'state', video: videoOn.current, muted: !nextOn });
+        refreshLocal();
         haptic('light');
       },
+
       cam: () => {
-        const tracks = localStream.current?.getVideoTracks() ?? [];
-        if (!tracks.length) { popup("Kamera o'chiq — 🎥 tugma bilan video rejimda qo'shiling"); return; }
-        const nextOn = !tracks[0].enabled;
-        tracks.forEach((t) => { t.enabled = nextOn; });
-        setVideo(nextOn);
-        publish();
-        haptic('light');
+        const ls = localStream.current;
+        if (!ls) return;
+        const existing = ls.getVideoTracks()[0];
+        if (existing) {
+          // yoqish/o'chirish
+          existing.enabled = !existing.enabled;
+          videoOn.current = existing.enabled;
+          setVideo(existing.enabled);
+          post({ type: 'state', video: existing.enabled });
+          refreshLocal();
+          haptic('light');
+          return;
+        }
+        // kamera hali olinmagan — hoziroq yoqamiz (qo'ng'iroq davomida)
+        navigator.mediaDevices
+          .getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } })
+          .then(async (cam) => {
+            const track = cam.getVideoTracks()[0];
+            if (!track || !localStream.current) return;
+            localStream.current.addTrack(track);
+            videoOn.current = true;
+            setVideo(true);
+            await setVideoTrack(track);
+            post({ type: 'state', video: true });
+            refreshLocal();
+            haptic('medium');
+          })
+          .catch(() => { notifyHaptic('error'); popup('Kameraga ruxsat bering (Telegram → sozlamalar)'); });
+      },
+
+      share: () => {
+        const md: any = navigator.mediaDevices;
+        if (!md?.getDisplayMedia) { popup('Bu qurilma ekran ulashishni qo`llamaydi'); return; }
+        if (screenStream.current) { stopScreen(); haptic('light'); return; }
+        md.getDisplayMedia({ video: { frameRate: 15 }, audio: false })
+          .then(async (ds: MediaStream) => {
+            const track = ds.getVideoTracks()[0];
+            if (!track) return;
+            screenStream.current = ds;
+            setScreen(true);
+            track.onended = () => { stopScreen(); };
+            await setVideoTrack(track);
+            setLocal(new MediaStream([...(localStream.current?.getAudioTracks() ?? []), track]));
+            post({ type: 'state', video: true });
+            haptic('medium');
+          })
+          .catch(() => popup('Ekran ulashish bekor qilindi'));
+      },
+
+      recStart: () => {
+        if (recRef.current) return;
+        const ctx = getCtx();
+        if (!ctx) { popup('Yozib olish bu qurilmada ishlamaydi'); return; }
+        try {
+          const dest = ctx.createMediaStreamDestination();
+          recMix.current = dest;
+          const streams: MediaStream[] = [];
+          if (localStream.current) streams.push(localStream.current);
+          info.current.forEach((p) => { if (p.stream) streams.push(p.stream); });
+          streams.forEach((s) => {
+            if (!s.getAudioTracks().length) return;
+            try { ctx.createMediaStreamSource(s).connect(dest); } catch { /* ignore */ }
+          });
+          const tracks: MediaStreamTrack[] = [];
+          const vid = screenStream.current?.getVideoTracks()[0] ?? localStream.current?.getVideoTracks()[0];
+          if (vid && vid.enabled) tracks.push(vid);
+          tracks.push(dest.stream.getAudioTracks()[0]);
+          const out = new MediaStream(tracks);
+          const mime = ['video/webm;codecs=vp8,opus', 'video/webm', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+            .find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } });
+          const rec = mime ? new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 400000, audioBitsPerSecond: 32000 })
+            : new MediaRecorder(out);
+          recChunks.current = [];
+          rec.ondataavailable = (e) => { if (e.data.size) recChunks.current.push(e.data); };
+          rec.onstop = () => { recRef.current = null; };
+          rec.start(1000);
+          recRef.current = rec;
+          setRecording(true);
+          setRecSecs(0);
+          recTimer.current = setInterval(() => {
+            setRecSecs((s) => {
+              if (s + 1 >= REC_MAX_SECS) { try { recRef.current?.stop(); } catch { /* ignore */ } }
+              return s + 1;
+            });
+          }, 1000);
+          haptic('medium');
+        } catch {
+          notifyHaptic('error');
+          popup('Yozib olishni boshlab bo`lmadi');
+        }
+      },
+
+      recStop: async () => {
+        clearInterval(recTimer.current);
+        setRecording(false);
+        setRecSecs(0);
+        const rec = recRef.current;
+        if (!rec) return null;
+        const blob = await new Promise<Blob | null>((res) => {
+          rec.addEventListener('stop', () => res(new Blob(recChunks.current, { type: rec.mimeType || 'audio/webm' })), { once: true });
+          try { rec.stop(); } catch { res(null); }
+        });
+        recRef.current = null;
+        return blob;
       },
     };
 
-    // kanalga obuna — chatda "kim qo'ng'iroqda" ko'rinishi uchun ham kerak
+    /* kanalga obuna */
     (async () => {
       try {
         const sb = await getSupabase();
@@ -609,17 +798,18 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
             if (['SUBSCRIBED', 'CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(st)) { clearTimeout(t); res(); }
           });
         });
-        post({ type: 'state', video: false }); // men ham onlineman
-        // kanal kech ulangan bo'lsa, join yuborilmagan bo'lishi mumkin — takrorlaymiz
+        post({ type: 'state', video: false });
         if (live.current) post({ type: 'join', video: videoOn.current });
-      } catch { /* realtime bo'lmasa — polling zaxira, qo'ng'iroq ishlamaydi */ }
+      } catch { /* realtime yo'q — polling chatni olib yuradi */ }
     })();
 
     return () => {
       disposed = true;
       post({ type: 'leave' });
-      clearInterval(tick); clearInterval(stateTimer); clearInterval(pruned); clearInterval(watchRef.current);
-      watchRef.current = null;
+      clearInterval(tick); clearInterval(stateTimer); clearInterval(pruned);
+      clearInterval(watchRef.current); watchRef.current = null;
+      clearInterval(recTimer.current);
+      try { recRef.current?.stop(); } catch { /* ignore */ }
       pcs.current.forEach((pc) => { try { pc.close(); } catch { /* ignore */ } });
       pcs.current.clear();
       info.current.clear();
@@ -627,6 +817,8 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       speakingRef.current.clear();
       localStream.current?.getTracks().forEach((t) => t.stop());
       localStream.current = null;
+      screenStream.current?.getTracks().forEach((t) => t.stop());
+      screenStream.current = null;
       live.current = false;
       try { audioCtx.current?.close(); } catch { /* ignore */ }
       audioCtx.current = null;
@@ -635,21 +827,19 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       setLocal(null);
       setPeers([]);
       setStatus('idle');
+      setRecording(false);
     };
   }, [roomId]);
 
   return {
-    status,
-    video,
-    muted,
-    local,
-    peers,
-    seconds,
-    others,
+    status, video, muted, screen, local, peers, seconds, others, recording, recSecs,
     join: (v = false) => api.current.join(v),
     leave: () => api.current.leave(),
     toggleMute: () => api.current.mute(),
     toggleCam: () => api.current.cam(),
+    toggleScreen: () => api.current.share(),
+    startRec: () => api.current.recStart(),
+    stopRec: () => api.current.recStop(),
   };
 }
 
@@ -1051,6 +1241,24 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     else groups.push({ day: d, label: dayLabel(m.created_at), items: [m] });
   });
 
+  /* ---------- darsni yozib olish (ekran/kamera + aralashgan ovoz) ---------- */
+  const toggleLessonRec = useCallback(async () => {
+    if (!roomCall.recording) { roomCall.startRec(); return; }
+    haptic('light');
+    const blob = await roomCall.stopRec();
+    if (!blob || blob.size < 2000) { popup('Yozuv bo`sh — qayta urinib ko`ring'); return; }
+    if (blob.size > 24 * 1024 * 1024) { popup('Yozuv juda katta (24MB). Qisqaroq yozib oling.'); return; }
+    try {
+      const b64 = await fileToBase64(blob);
+      const isVideo = blob.type.startsWith('video');
+      await send(
+        { body: isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)', kind: isVideo ? 'video' : 'voice', fileBase64: b64, mime: blob.type },
+        isVideo ? 'Dars yozuvi (video)' : 'Dars yozuvi (ovoz)',
+      );
+      popup('Dars yozuvi chatga yuborildi');
+    } catch (e: any) { notifyHaptic('error'); popup(e.message ?? 'Yozuvni yuborib bo`lmadi'); }
+  }, [roomCall.recording, send]);
+
   const inCall = roomCall.status === 'live';
   const liveOthers = Object.keys(roomCall.others).length;
 
@@ -1064,10 +1272,15 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
           local={roomCall.local}
           video={roomCall.video}
           muted={roomCall.muted}
+          screen={roomCall.screen}
           peers={roomCall.peers}
           seconds={roomCall.seconds}
+          recording={roomCall.recording}
+          recSecs={roomCall.recSecs}
           onMute={roomCall.toggleMute}
           onCam={roomCall.toggleCam}
+          onScreen={roomCall.toggleScreen}
+          onRec={toggleLessonRec}
           onLeave={roomCall.leave}
         />
       )}
