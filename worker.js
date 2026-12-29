@@ -108,6 +108,14 @@ const HTML = `<!DOCTYPE html>
     }
     var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    // Sayt qaysi manzilda ochilgan bo'lsa, xatlar ham o'sha manzilga qaytadi
+    function baseUrl(){
+      if(location.origin && location.origin.indexOf("http") === 0){
+        return location.origin + location.pathname;
+      }
+      return "https://still-mouse-0dad.samandarbek109.workers.dev/";
+    }
+
     var view = document.getElementById("view");
     var navAuth = document.getElementById("navAuth");
 
@@ -336,7 +344,7 @@ const HTML = `<!DOCTYPE html>
       var email = ($("loginEmail") ? $("loginEmail").value.trim() : "");
       if(!email){ setMsg("loginMsg", "Avval email kiriting.", "error"); return; }
       setMsg("loginMsg", "Yuborilmoqda...", "info");
-      var res = await sb.auth.resetPasswordForEmail(email, { redirectTo: SUPABASE_URL + "/#/login" });
+      var res = await sb.auth.resetPasswordForEmail(email, { redirectTo: baseUrl() + "#/login" });
       if(res.error){ setMsg("loginMsg", res.error.message, "error"); return; }
       setMsg("loginMsg", "Parol tiklash havolasi emailingizga yuborildi.", "success");
     }
@@ -353,7 +361,7 @@ const HTML = `<!DOCTYPE html>
       var res = await sb.auth.signUp({
         email: email,
         password: password,
-        options: { data: { full_name: full_name } }
+        options: { data: { full_name: full_name }, emailRedirectTo: baseUrl() + "#/login" }
       });
       if(res.error){ setMsg("regMsg", res.error.message, "error"); return; }
       if(res.data && res.data.session){
