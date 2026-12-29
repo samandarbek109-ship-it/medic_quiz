@@ -3,34 +3,57 @@ declare global { interface Window { Telegram?: any } }
 export interface TgUser { id:number; first_name:string; last_name?:string; username?:string; photo_url?:string; language_code?:string }
 
 export function getWebApp(){ return window.Telegram?.WebApp }
-/** Telegram `themeParams` → CSS o'zgaruvchilari (light/dark to'liq qo'llab-quvvatlanadi) */
+/** «Aura» dizayn tizimi: Telegram themeParams o'rniga o'z palitramiz (light/dark) */
+const AURA = {
+  dark: {
+    '--tg-bg': '#080d17',
+    '--tg-sec': '#111a29',
+    '--tg-surface': 'rgba(255,255,255,.06)',
+    '--tg-surface-2': 'rgba(255,255,255,.1)',
+    '--tg-text': '#edf2fb',
+    '--tg-hint': '#9caac0',
+    '--tg-line': 'rgba(255,255,255,.08)',
+    '--tg-link': '#7ea2ff',
+    '--tg-btn': '#3d6ff5',
+    '--tg-btn-text': '#ffffff',
+    '--tg-header': '#080d17',
+    '--tg-accent': '#7ea2ff',
+    '--tg-chat': '#0c1421',
+    '--tg-bubble-in': '#16202f',
+    '--tg-bubble-out': '#1c2f52',
+    '--tg-ok': '#24c58b',
+    '--tg-warn': '#f4a13a',
+    '--tg-bad': '#f45c9c',
+  },
+  light: {
+    '--tg-bg': '#e9edf7',
+    '--tg-sec': '#ffffff',
+    '--tg-surface': '#f3f6fc',
+    '--tg-surface-2': '#e8eefa',
+    '--tg-text': '#0d1728',
+    '--tg-hint': '#5a6b88',
+    '--tg-line': 'rgba(15,32,66,.09)',
+    '--tg-link': '#3d6ff5',
+    '--tg-btn': '#3d6ff5',
+    '--tg-btn-text': '#ffffff',
+    '--tg-header': '#e9edf7',
+    '--tg-accent': '#3d6ff5',
+    '--tg-chat': '#dfe5f3',
+    '--tg-bubble-in': '#ffffff',
+    '--tg-bubble-out': '#e2ebff',
+    '--tg-ok': '#12a06b',
+    '--tg-warn': '#c9821f',
+    '--tg-bad': '#e0447f',
+  },
+} as const;
+
 export function applyTelegramTheme(){
   const wa = getWebApp();
-  const tp = wa?.themeParams ?? {};
   const root = document.documentElement;
-  const map: Record<string,string> = {
-    '--tg-bg': 'bg_color',
-    '--tg-sec': 'secondary_bg_color',
-    '--tg-text': 'text_color',
-    '--tg-hint': 'hint_color',
-    '--tg-link': 'link_color',
-    '--tg-btn': 'button_color',
-    '--tg-btn-text': 'button_text_color',
-    '--tg-header': 'header_bg_color',
-    '--tg-accent': 'accent_text_color',
-  };
-  Object.entries(map).forEach(([css, key]) => {
-    const v = (tp as any)[key];
-    if (v) root.style.setProperty(css, v);
-  });
-  // separator / section ranglari
-  if ((tp as any).section_separator_color) root.style.setProperty('--tg-line', (tp as any).section_separator_color);
-  else if ((tp as any).secondary_bg_color) {
-    root.style.setProperty('--tg-line', (wa?.colorScheme === 'dark' ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.09)'));
-  }
-  // sxema: Telegram bergisi ustuvor, bo'lmasa tizim
-  const scheme = wa?.colorScheme || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  root.dataset.scheme = scheme === 'dark' ? 'dark' : 'light';
+  const scheme = (wa?.colorScheme || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'dark' : 'light';
+  root.dataset.scheme = scheme;
+  const pal = AURA[scheme];
+  Object.entries(pal).forEach(([k, v]) => root.style.setProperty(k, v));
   // eski nomlar (boshqa joylarda ishlatilgan bo'lsa)
   const legacy: Record<string,string> = {
     '--tg-theme-bg-color': '--tg-bg',
@@ -41,14 +64,11 @@ export function applyTelegramTheme(){
     '--tg-theme-button-color': '--tg-btn',
     '--tg-theme-button-text-color': '--tg-btn-text',
   };
-  Object.entries(legacy).forEach(([dst, src]) => {
-    const v = getComputedStyle(root).getPropertyValue(src).trim();
-    if (v) root.style.setProperty(dst, v);
-  });
+  Object.entries(legacy).forEach(([dst, src]) => root.style.setProperty(dst, pal[src as keyof typeof pal]));
   try {
-    wa?.setHeaderColor?.((tp as any).header_bg_color ?? (wa?.colorScheme === 'dark' ? '#17212b' : '#ffffff'));
-    wa?.setBackgroundColor?.((tp as any).bg_color ?? (wa?.colorScheme === 'dark' ? '#17212b' : '#ffffff'));
-    (wa as any)?.setBottomBarColor?.((tp as any).secondary_bg_color ?? '#efeff4');
+    wa?.setHeaderColor?.(scheme === 'dark' ? '#080d17' : '#e9edf7');
+    wa?.setBackgroundColor?.(scheme === 'dark' ? '#080d17' : '#e9edf7');
+    (wa as any)?.setBottomBarColor?.(scheme === 'dark' ? '#111a29' : '#ffffff');
   } catch {}
 }
 
