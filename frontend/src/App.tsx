@@ -98,7 +98,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 31;
+const APP_V = 32;
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -212,7 +212,7 @@ function Shell() {
           ];
 
   return (
-    <div className={`flex flex-col bg-tg-bg ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
+    <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
       {/* Telegram uslubidagi sarlavha */}
       <header className="tg-header sticky top-0 z-30 flex items-center gap-3 px-4 h-[52px]">
         <img
@@ -233,7 +233,7 @@ function Shell() {
 
       <main
         className={`w-full max-w-lg mx-auto px-3 ${
-          isChat ? 'flex-1 min-h-0 pt-1 pb-[54px] flex flex-col overflow-hidden' : 'flex-1 pt-3 pb-[72px]'
+          isChat ? 'flex-1 min-h-0 pt-1 pb-[86px] flex flex-col overflow-hidden' : 'flex-1 pt-3 pb-[104px]'
         }`}
       >
         <Suspense fallback={<PageSkeleton />}>
@@ -269,7 +269,7 @@ function Shell() {
         <div className="max-w-lg mx-auto flex">
           {tabs.map((t) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')}
-              className={`tg-tab ${t.to === '/agent' ? 'tg-tab-ai' : ''}`}>
+              className={({ isActive }) => `tg-tab ${t.to === '/agent' ? 'tg-tab-ai' : ''} ${isActive ? 'is-active' : ''}`}>
               {({ isActive }) => (
                 <>
                   <Icon d={I[t.icon]} active={isActive} />

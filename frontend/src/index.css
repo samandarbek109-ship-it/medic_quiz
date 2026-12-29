@@ -1244,3 +1244,280 @@ h1, h2, h3, p, span, button { text-wrap: pretty; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* ============================================================
+   AURA — nafis xabarlar dizayni (Inter, glass, gradient, 20-28 radius)
+   Manba: foydalanuvchi bergan «Aura» dizayn tizimi.
+   ============================================================ */
+:root {
+  --aura-brand: #3d6ff5;
+  --aura-violet: #7b5cf6;
+  --aura-rose: #f45c9c;
+  --aura-mint: #24c58b;
+  --aura-amber: #f4a13a;
+  --aura-grad: linear-gradient(135deg, #3d6ff5, #7b5cf6 55%, #f45c9c 130%);
+  --aura-grad-2: linear-gradient(135deg, #3d6ff5, #7b5cf6);
+  --aura-shadow: 0 14px 40px -18px rgba(19, 36, 80, .35);
+  --aura-shadow-lg: 0 22px 60px -26px rgba(8, 16, 40, .55);
+  --aura-r: 22px;
+}
+:root[data-scheme='dark'] {
+  --aura-shadow: 0 18px 44px -20px rgba(0, 0, 0, .8);
+  --aura-shadow-lg: 0 26px 70px -30px rgba(0, 0, 0, .9);
+}
+
+html, body, #root {
+  background: var(--tg-bg);
+  font-family: Inter, 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+body {
+  color: var(--tg-text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+* { -webkit-tap-highlight-color: transparent; }
+
+/* ilova foni — yumshoq gradient "tuval" */
+.aura-app {
+  background:
+    radial-gradient(120% 70% at 8% -10%, color-mix(in srgb, var(--aura-brand) 22%, transparent), transparent 62%),
+    radial-gradient(100% 60% at 100% 0%, color-mix(in srgb, var(--aura-violet) 16%, transparent), transparent 55%),
+    radial-gradient(90% 70% at 50% 118%, color-mix(in srgb, var(--aura-rose) 11%, transparent), transparent 58%),
+    var(--tg-bg);
+  background-attachment: fixed;
+}
+
+/* sarlavha — glass */
+.tg-header {
+  background: color-mix(in srgb, var(--tg-bg) 74%, transparent) !important;
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border-bottom: 1px solid var(--tg-line);
+  height: 56px !important;
+}
+.tg-header img.avatar, .avatar {
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aura-brand) 45%, transparent),
+              0 8px 20px -12px rgba(8, 16, 40, .7);
+}
+
+/* kartalar */
+.card, .card-flat {
+  border-radius: var(--aura-r);
+  background: var(--tg-sec);
+  border: 1px solid var(--tg-line);
+  box-shadow: var(--aura-shadow);
+}
+.card { animation: aura-fade .3s ease both; }
+.list {
+  border-radius: var(--aura-r);
+  background: var(--tg-sec);
+  border: 1px solid var(--tg-line);
+  box-shadow: var(--aura-shadow);
+  overflow: hidden;
+}
+.list-row + .list-row { border-top: 1px solid var(--tg-line); }
+
+/* tugmalar */
+.btn-primary {
+  background: var(--aura-grad-2);
+  border-radius: 16px;
+  min-height: 46px;
+  font-weight: 600;
+  color: #fff;
+  box-shadow: 0 12px 26px -16px color-mix(in srgb, var(--aura-brand) 90%, transparent);
+  transition: transform .16s cubic-bezier(.22, 1, .36, 1), box-shadow .2s ease, opacity .16s ease;
+}
+.btn-primary:active { transform: scale(.955); }
+.btn-ghost {
+  background: var(--tg-surface);
+  border-radius: 14px;
+  min-height: 42px;
+  font-weight: 500;
+  color: var(--tg-text);
+}
+.chip { border-radius: 999px; }
+.tg-input {
+  background: var(--tg-surface);
+  border-radius: 18px;
+  padding: 11px 16px;
+  border: 1px solid var(--tg-line);
+}
+
+/* pastki dok — suzuvchi glass panel */
+.tg-tabbar {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  left: 10px !important;
+  right: 10px !important;
+  border-radius: 26px;
+  padding: 5px 6px;
+  background: color-mix(in srgb, var(--tg-sec) 82%, transparent) !important;
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border: 1px solid var(--tg-line);
+  box-shadow: var(--aura-shadow-lg);
+  overflow: hidden;
+}
+.tg-tabbar .max-w-lg { gap: 2px; }
+.tg-tab {
+  border-radius: 20px;
+  padding: 7px 0 6px;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--tg-hint);
+  transition: color .18s ease, background .18s ease, transform .18s ease;
+}
+.tg-tab svg { width: 22px; height: 22px; }
+.tg-tab.is-active {
+  color: #fff;
+  background: var(--aura-grad-2);
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--aura-brand) 95%, transparent);
+}
+.tg-tab.is-active span { color: #fff !important; font-weight: 600; }
+.tg-tab.is-active svg { color: #fff !important; }
+.tg-tab-ai::after { display: none; }
+.tg-tab-ai:not(.is-active) { color: color-mix(in srgb, var(--aura-violet) 90%, var(--tg-hint)); }
+
+/* bo'limlar / segmentlar */
+.seg-bar {
+  border-radius: 20px;
+  padding: 5px;
+  gap: 5px;
+  background: color-mix(in srgb, var(--tg-sec) 70%, transparent);
+  border: 1px solid var(--tg-line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .02);
+}
+.seg-item {
+  border-radius: 15px;
+  padding: 9px 4px 7px;
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+}
+.seg-item[data-active='true'] {
+  background: var(--aura-grad-2);
+  color: #fff;
+  box-shadow: 0 10px 22px -16px color-mix(in srgb, var(--aura-brand) 95%, transparent);
+}
+.subtabs {
+  border-radius: 16px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--tg-sec) 60%, transparent);
+  border: 1px solid var(--tg-line);
+}
+.subtab { border-radius: 12px; font-size: 12px; }
+.subtab[data-active='true'] {
+  background: var(--aura-grad-2);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* hero kartalar */
+.games-hero, .agent-hero {
+  background: var(--aura-grad);
+  border-radius: 24px;
+  box-shadow: var(--aura-shadow-lg);
+  border: 1px solid rgba(255, 255, 255, .14);
+}
+.ai-card, .games-card-row {
+  border-radius: 22px;
+  background: var(--aura-grad);
+  box-shadow: var(--aura-shadow-lg);
+  border: 1px solid rgba(255, 255, 255, .14);
+}
+
+/* tezkor ikonkalar */
+.quick-row { gap: 8px; }
+.quick-tile {
+  border-radius: 18px;
+  background: var(--tg-sec);
+  border: 1px solid var(--tg-line);
+  box-shadow: 0 10px 26px -22px rgba(8, 16, 40, .8);
+  transition: transform .16s cubic-bezier(.22, 1, .36, 1), box-shadow .2s ease;
+}
+.quick-tile:active { transform: scale(.94); }
+.quick-ico {
+  width: 36px; height: 36px; border-radius: 13px; font-size: 17px;
+  background: color-mix(in srgb, var(--aura-brand) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aura-brand) 18%, transparent);
+}
+.quick-name { font-size: 10.5px; color: var(--tg-text); }
+
+/* o'yinlar */
+.game-row {
+  border-radius: 20px;
+  background: var(--tg-sec);
+  border: 1px solid var(--tg-line);
+  box-shadow: var(--aura-shadow);
+}
+.game-tile { border-radius: 16px; }
+.g-1 { background: linear-gradient(145deg, #3d6ff5, #2f56cc); }
+.g-2 { background: linear-gradient(145deg, #24c58b, #12a06b); }
+.g-3 { background: linear-gradient(145deg, #f4a13a, #e07b26); }
+.g-4 { background: linear-gradient(145deg, #7b5cf6, #5b3fd6); }
+.game-play {
+  border-radius: 13px;
+  background: var(--aura-grad-2);
+  color: #fff;
+  font-weight: 600;
+  padding: 9px 13px;
+}
+.game-pill {
+  background: color-mix(in srgb, var(--aura-brand) 15%, transparent);
+  color: color-mix(in srgb, var(--aura-brand) 85%, var(--tg-text));
+}
+
+/* chat — Aura tuvali va pufakchalar */
+.chat-bg {
+  background:
+    radial-gradient(120% 70% at 8% -10%, color-mix(in srgb, var(--aura-brand) 20%, transparent), transparent 62%),
+    radial-gradient(100% 60% at 100% 0%, color-mix(in srgb, var(--aura-violet) 15%, transparent), transparent 55%),
+    radial-gradient(90% 70% at 50% 115%, color-mix(in srgb, var(--aura-rose) 11%, transparent), transparent 58%),
+    var(--tg-chat) !important;
+}
+.bubble {
+  border-radius: 20px;
+  padding: 9px 13px 7px;
+  box-shadow: 0 8px 22px -18px rgba(8, 16, 40, .9);
+  animation: aura-msg .32s cubic-bezier(.22, 1, .36, 1) both;
+}
+.bubble-in { border-bottom-left-radius: 7px; border: 1px solid var(--tg-line); }
+.bubble-out {
+  border-bottom-right-radius: 7px;
+  background: var(--aura-grad-2);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.bubble-out .bubble-time { color: rgba(255, 255, 255, .8); }
+
+/* sheet — yuqoriga chiqadigan panel */
+.sheet {
+  border-radius: 28px 28px 0 0;
+  background: var(--tg-sec);
+  box-shadow: 0 -12px 44px -10px rgba(13, 25, 50, .45);
+}
+.sheet-in, .sheet { animation: aura-sheet .36s cubic-bezier(.22, 1, .36, 1) both; }
+.sheet-grip { width: 40px; height: 4px; background: var(--tg-line); }
+
+/* animatsiyalar */
+@keyframes aura-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes aura-msg { from { opacity: 0; transform: translateY(12px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes aura-sheet { from { transform: translateY(102%) } to { transform: none } }
+.anim-pop { animation: aura-pop .34s cubic-bezier(.22, 1.2, .36, 1) both; }
+@keyframes aura-pop { 0% { opacity: 0; transform: scale(.94) translateY(8px) } 100% { opacity: 1; transform: none } }
+.press { transition: transform .16s cubic-bezier(.22, 1, .36, 1); }
+.press:active { transform: scale(.955); }
+
+/* Aura: kichik qo'shimchalar */
+.idea-chip{
+  border-radius:16px;
+  background:var(--tg-sec);
+  border:1px solid var(--tg-line);
+  padding:11px 14px;
+  font-size:13px;
+  text-align:left;
+  transition:transform .16s cubic-bezier(.22,1,.36,1), background .16s ease;
+}
+.idea-chip:active{transform:scale(.975);background:var(--tg-surface)}
+.skeleton{background:linear-gradient(100deg,var(--tg-surface) 25%,var(--tg-surface-2) 45%,var(--tg-surface) 65%);background-size:220% 100%;animation:aura-shimmer 1.5s infinite linear}
+@keyframes aura-shimmer{0%{background-position:-160% 0}100%{background-position:260% 0}}
