@@ -98,7 +98,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 29;
+const APP_V = 30;
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -187,16 +187,15 @@ function Shell() {
   const blocked = !!profile?.is_blocked;
   const isChat = loc.pathname === '/chat';
 
+  // pastki panel — faqat eng muhim 4 ta yo'nalish (qolganlari shu bo'limlar ichida)
   const tabs: Tab[] = blocked
-    ? [{ to: '/finance', icon: 'wallet', name: 'Moliya' }, { to: '/chat', icon: 'chat', name: 'Chat' }]
+    ? [{ to: '/chat', icon: 'chat', name: 'Chat' }, { to: '/finance', icon: 'wallet', name: 'Moliya' }]
     : role === 'student'
       ? [
           { to: '/', icon: 'book', name: 'Darslar' },
-          { to: '/live', icon: 'video', name: 'Jonli' },
           { to: '/chat', icon: 'chat', name: 'Chat' },
           { to: '/agent', icon: 'spark', name: 'AI' },
           { to: '/results', icon: 'chart', name: 'Natija' },
-          { to: '/finance', icon: 'wallet', name: 'Moliya' },
         ]
       : role === 'teacher'
         ? [
@@ -207,10 +206,9 @@ function Shell() {
           ]
         : [
             { to: '/', icon: 'grid', name: 'Admin' },
-            { to: '/teacher', icon: 'person', name: 'Ustoz' },
             { to: '/chat', icon: 'chat', name: 'Chat' },
             { to: '/agent', icon: 'spark', name: 'AI' },
-            { to: '/finance', icon: 'wallet', name: 'Moliya' },
+            { to: '/teacher', icon: 'person', name: 'Ustoz' },
           ];
 
   return (
@@ -256,16 +254,6 @@ function Shell() {
           </Routes>
           </Boundary>
         </Suspense>
-        {role === 'student' && !blocked && loc.pathname === '/' && (
-          <div className="flex gap-2 mt-4">
-            <NavLink to="/tests" onClick={() => haptic()} className="flex-1 card p-3 text-center text-[13px] font-medium">
-              📝 Testlar
-            </NavLink>
-            <NavLink to="/recitation" onClick={() => haptic()} className="flex-1 card p-3 text-center text-[13px] font-medium">
-              🎬 Yodlash
-            </NavLink>
-          </div>
-        )}
       </main>
 
       {stale && (
@@ -280,7 +268,8 @@ function Shell() {
       <nav className="tg-tabbar fixed bottom-0 left-0 right-0 z-30">
         <div className="max-w-lg mx-auto flex">
           {tabs.map((t) => (
-            <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')} className="tg-tab">
+            <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')}
+              className={`tg-tab ${t.to === '/agent' ? 'tg-tab-ai' : ''}`}>
               {({ isActive }) => (
                 <>
                   <Icon d={I[t.icon]} active={isActive} />

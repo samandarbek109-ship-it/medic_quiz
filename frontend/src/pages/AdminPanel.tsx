@@ -7,28 +7,36 @@ import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
 
-const TABS = [
-  { id: 'users', label: '👥 A\'zolar' },
-  { id: 'groups', label: '🏫 Guruhlar' },
-  { id: 'lessons', label: '📚 Darslar' },
-  { id: 'tests', label: '📝 Testlar' },
-  { id: 'rating', label: '🏆 Reyting' },
-  { id: 'finance', label: '💳 Moliya' },
-  { id: 'stats', label: '📊 Analitika' },
+import { Sections, SubTabs, type Section } from '../components/Sections';
+
+// 4 ta yirik bo'lim — tugmalar ko'paymasin
+const SECTIONS: Section[] = [
+  { id: 'people', label: "A'zolar", icon: 'people' },
+  { id: 'content', label: 'Kontent', icon: 'book' },
+  { id: 'results', label: 'Natijalar', icon: 'chart' },
+  { id: 'money', label: 'Moliya', icon: 'wallet' },
 ];
+const SUBS: Record<string, Section[]> = {
+  people: [{ id: 'users', label: "A'zolar", icon: '' }, { id: 'groups', label: 'Guruhlar', icon: '' }],
+  content: [{ id: 'lessons', label: 'Darslar', icon: '' }, { id: 'tests', label: 'Testlar', icon: '' }],
+  results: [{ id: 'rating', label: 'Reyting', icon: '' }, { id: 'stats', label: 'Analitika', icon: '' }],
+  money: [],
+};
 
 export default function AdminPanel() {
+  const [sec, setSec] = useState('people');
   const [tab, setTab] = useState('users');
+  const pick = (id: string) => {
+    haptic();
+    setSec(id);
+    const first = SUBS[id]?.[0]?.id;
+    if (first) setTab(first);
+    else if (id === 'money') setTab('finance');
+  };
   return (
     <div className="space-y-3">
-      <div className="flex gap-1 overflow-x-auto no-scrollbar">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`whitespace-nowrap flex-1 py-1.5 px-2 rounded-lg text-[11px] ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Sections items={SECTIONS} value={sec} onChange={pick} />
+      <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />
       {tab === 'users' && <UsersTab />}
       {tab === 'groups' && <GroupsTab />}
       {tab === 'lessons' && <LessonsManager />}

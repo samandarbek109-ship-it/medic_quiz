@@ -15,14 +15,6 @@ const STAFF_IDEAS = [
   '/sorovnoma Bugungi dars foydalimi? | Ha | Yo‘q',
 ];
 
-/** bo'limlarga tez o'tish */
-const SHORTCUTS = [
-  { to: '/live', label: 'Jonli dars', icon: '📹' },
-  { to: '/games', label: 'O‘yinlar', icon: '🎮' },
-  { to: '/tests', label: 'Testlar', icon: '📝' },
-  { to: '/chat', label: 'Chat', icon: '💬' },
-];
-
 const IDEAS = [
   'Arab alifbosini o‘rgatishni boshla',
   'Madina kitobi 1-dars bo‘yicha mashq ber',
@@ -85,22 +77,13 @@ export default function Agent() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5 pt-2.5">
-        {SHORTCUTS.map((sc) => (
-          <button key={sc.to} onClick={() => { haptic('light'); nav(sc.to); }} className="shortcut-chip">
-            <span className="text-[16px] leading-none">{sc.icon}</span>
-            <span className="text-[10.5px] leading-tight">{sc.label}</span>
-          </button>
-        ))}
-      </div>
-
       {msgs.length === 0 && (
         <div className="pt-3 space-y-2">
           <p className="text-[12.5px] text-tg-hint px-1">
             {staff ? 'Buyruq yoki savol bering — bajaraman 👇' : 'Nimadan boshlaymiz? Quyidagilardan birini tanlang 👇'}
           </p>
           <div className="grid grid-cols-1 gap-1.5">
-            {(staff ? STAFF_IDEAS : IDEAS).map((idea) => (
+            {(staff ? STAFF_IDEAS : IDEAS).slice(0, 3).map((idea) => (
               <button key={idea} onClick={() => (staff && idea.startsWith('/') ? ask(idea) : setText(idea))}
                 className="idea-chip">{idea}</button>
             ))}
