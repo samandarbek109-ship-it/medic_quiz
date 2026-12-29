@@ -16,6 +16,45 @@ docker compose up --build
 cd backend && npx prisma migrate dev && npm run dev
 ```
 
+
+## 🚀 Bepul hostingga joylash
+
+### 1-variant: GitHub Pages (allaqachon sozlangan, 0 so'm)
+Workflow: `.github/workflows/deploy-pages.yml` — har push'da avtomatik build + deploy.
+
+**Bir marta qilish kerak (30 soniya):**
+1. https://github.com/samandarbek109-ship-it/medic_quiz/settings/pages
+2. **Source** → **GitHub Actions** ni tanlang
+3. Actions → *Deploy to GitHub Pages* → **Re-run all jobs**
+
+Manzil: **https://samandarbek109-ship-it.github.io/medic_quiz/**
+
+### 2-variant: Firebase Hosting (0 so'm, Spark plan)
+```bash
+npm i -g firebase-tools
+firebase login
+# .firebaserc ichidagi REPLACE_WITH_YOUR_FIREBASE_PROJECT_ID ni o'zgartiring
+cd frontend && BASE_PATH=/ npm run build && cd ..
+firebase deploy --only hosting
+```
+Avtomatik (CI) deploy uchun repo **Settings → Secrets → Actions** ga qo'shing:
+- `FIREBASE_SERVICE_ACCOUNT` — Firebase console → Project settings → Service accounts → *Generate new private key* (JSON)
+- `FIREBASE_PROJECT_ID` — masalan `medic-quiz-lms`
+
+Shundan keyin `.github/workflows/deploy-firebase.yml` har push'da o'zi deploy qiladi.
+
+### 3-variant: Netlify / Vercel (0 so'm, drag & drop)
+`netlify.toml` va `vercel.json` tayyor:
+- **Netlify:** app.netlify.com/drop → `frontend/dist` papkasini sudrab tashlang
+- **Vercel:** vercel.com/new → repo'ni import qiling (sozlamalar avtomatik o'qiladi)
+
+### Telegram Mini App ga ulash
+1. @BotFather → `/newbot` → token
+2. `/newapp` yoki `/setmenubutton` → URL: `https://samandarbek109-ship-it.github.io/medic_quiz/`
+3. (Backend bilan) `VITE_API_URL` / `VITE_SOCKET_URL` repo **Settings → Variables** ga yozing
+
+> Statik deployda backend yo'q — ilova avtomatik **demo rejimda** ishlaydi (mock ma'lumotlar, rol almashtirish).
+
 ## Arxitektura
 ```
 frontend/src/
