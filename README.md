@@ -44,15 +44,24 @@ test_attempts, recitations, penalties, payments, proctoring_logs, audit_logs` + 
 - Bloklangan foydalanuvchi faqat moliya va admin chatiga kira oladi.
 - Barcha admin/o'qituvchi amallari `audit_logs` ga yoziladi.
 
-## Sozlash (bir marta)
+## Bot va sozlamalar (allaqachon ulangan ✅)
 
-1. **BOT_TOKEN** ni Supabase secret sifatida qo'shing (imzo tekshiruvi shundagina majburiy bo'ladi):
-   Supabase Dashboard → Project Settings → Edge Functions → Secrets → `BOT_TOKEN` = bot tokeni.
-   *(Qo'shilmaguncha funksiya "dev" rejimida ishlaydi va initData imzosini tekshirmaydi.)*
-2. Ixtiyoriy: `TRIAL_DAYS` (yangi o'quvchiga sinov muddati, default 7 kun).
-3. @BotFather → `/setmenubutton` → `https://samandarbek109-ship-it.github.io/medic_quiz/`
+**Bot:** [@Medic_edupoint_bot](https://t.me/Medic_edupoint_bot) — `has_main_web_app` yoqilgan,
+menyu tugmasi va webhook avtomatik sozlangan (`/start` → "📚 Ilovani ochish" tugmasi).
+
+Supabase secrets (Project Settings → Edge Functions → Secrets):
+
+| Secret | Vazifasi |
+|---|---|
+| `BOT_TOKEN` | initData **HMAC-SHA256** tekshiruvi + bot xabarlari (majburiy) |
+| `WEBAPP_URL` | Mini App manzili (bot tugmasi uchun) |
+| `TG_WEBHOOK_SECRET` | `tg-bot` webhook so'rovlarini tekshirish |
+| `TRIAL_DAYS` | yangi o'quvchiga sinov muddati (7 kun) |
+
+Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
 
 **Birinchi kirgan foydalanuvchi avtomatik `admin` bo'ladi**, keyingilar `student`.
+Token hech qachon repo'ga yozilmaydi — faqat Supabase secret sifatida saqlanadi.
 
 ## Lokal ishlatish
 
