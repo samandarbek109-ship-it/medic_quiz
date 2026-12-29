@@ -8,32 +8,38 @@ import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
 
-const TABS = [
-  { id: 'queue', label: '✅ Tekshiruv' },
-  { id: 'live', label: '🎥 Jonli dars' },
-  { id: 'lessons', label: '📚 Darslar' },
-  { id: 'tests', label: '📝 Testlar' },
-  { id: 'polls', label: '📊 So‘rovnoma' },
-  { id: 'rating', label: '🏆 Reyting' },
-  { id: 'students', label: '👥 O\'quvchilar' },
-  { id: 'proctor', label: '🚨 Proktoring' },
+import { Sections, SubTabs, type Section } from '../components/Sections';
+
+// 4 ta yirik bo'lim — qolgani ichida (tugmalar ko'payib ketmasin)
+const SECTIONS: Section[] = [
+  { id: 'check', label: 'Tekshiruv', icon: 'check' },
+  { id: 'content', label: 'Darslar', icon: 'book' },
+  { id: 'live', label: 'Jonli', icon: 'video' },
+  { id: 'people', label: "O'quvchilar", icon: 'people' },
 ];
+const SUBS: Record<string, Section[]> = {
+  check: [{ id: 'queue', label: 'Navbat', icon: '' }, { id: 'proctor', label: 'Proktoring', icon: '' }],
+  content: [{ id: 'lessons', label: 'Darslar', icon: '' }, { id: 'tests', label: 'Testlar', icon: '' }],
+  live: [{ id: 'live', label: 'Jonli dars', icon: '' }, { id: 'polls', label: 'So‘rovnoma', icon: '' }],
+  people: [{ id: 'students', label: 'Ro‘yxat', icon: '' }, { id: 'rating', label: 'Reyting', icon: '' }],
+};
 
 export default function TeacherPanel() {
+  const [sec, setSec] = useState('check');
   const [tab, setTab] = useState('queue');
   const queue = useApi<any>('teacher_queue', {}, { pollMs: 15000 });
   const sessions = useApi<any[]>('teacher_sessions', {}, { pollMs: 20000 });
+  const pick = (id: string) => {
+    haptic();
+    setSec(id);
+    const first = SUBS[id]?.[0]?.id;
+    if (first) setTab(first);
+  };
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1 overflow-x-auto no-scrollbar">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => { setTab(t.id); haptic(); }}
-            className={`whitespace-nowrap flex-1 px-3 py-2.5 rounded-xl text-[12.5px] font-medium ${tab === t.id ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Sections items={SECTIONS} value={sec} onChange={pick} />
+      <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />
       {tab === 'queue' && <QueueTab q={queue} />}
       {tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
       {tab === 'tests' && <TestsManager />}

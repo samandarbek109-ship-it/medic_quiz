@@ -1,10 +1,6 @@
-// Supabase Edge Function: tg-ai
-// Sun'iy intellekt: Telegram bot (x-bot-key) va ilova ichidagi «Yordamchi» (initData).
-// Provayder: OpenAI-mos API. Default — Google Gemini (kalit: AI_API_KEY).
-//   AI_API_KEY, AI_MODEL (gemini-3.5-flash-lite), AI_BASE_URL
-//   (https://generativelanguage.googleapis.com/v1beta/openai), AI_SYSTEM
-// Kalit bo'lmasa — Pollinations (bepul, 45 s da 1 javob).
-// Barcha suhbatlar `ai_messages` jadvalida (faqat ustoz/admin o'qiydi).
+// tg-ai — «Ustoz AI»: bot (x-bot-key) va ilova ichidagi yordamchi (initData).
+// Ustoz/admin uchun: hisobot, e'lon (broadcast), shaxsiy xabar, so'rovnoma, jonli dars rejalashtirish.
+// Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -23,17 +19,14 @@ const AI_KEY = Deno.env.get('AI_API_KEY') ?? '';
 const AI_MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
 const AI_BASE = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
 const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
+const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
 const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
-  'Sen — «Arab tili» o‘quv platformasining tajribali, mehribon ustozisan (isming — Ustoz AI). ' +
-  'Har doim o‘zbek tilida (lotin yozuvida) javob ber. Javob aniq, tartibli va qisqa bo‘lsin: kerak bo‘lsa 3-6 qator, ' +
-  'ro‘yxat kerak bo‘lsa "•" belgisini ishlat. Markdown (** , ##, `backtick`) ISHLATMA — Telegram oddiy matnni ko‘rsatadi. ' +
-  'Arab tili bo‘yicha: alifbo, o‘qish (tajvid asoslari), Madina kitobi darslari, sarf, nahv, lug‘at, mashqlar — ' +
-  'misol va arabcha yozuv bilan tushuntir (masalan: مُعَلِّم — muallim, ya’ni ustoz). ' +
-  'O‘quvchi xato qilsa — muloyim tuzatib, qisqa mashq ber. ' +
-  'Ilova imkoniyatlari: «Darslar» (video + YouTube katalogi), «Testlar» (HTML testlar ham), ' +
-  '«Jonli dars» (Google Meet / Zoom / ilova ichidagi video xona), guruh chati (ovozli/video qo‘ng‘iroq, reaksiyalar, so‘rovnomalar), ' +
-  '«Natijalar», «Moliya» (chek rasmi orqali to‘lov). Savol shu bo‘limlar haqida bo‘lsa — qisqa yo‘l-yo‘riq ber. ' +
-  'Bilmagan narsani to‘qima: "buni ustozga so‘rang" deb ayt. Javob 1200 belgidan oshmasin.';
+  'Sen — «Arab tili» o‘quv platformasining mehribon ustozisan (isming — Ustoz AI). ' +
+  'Har doim o‘zbek tilida (lotin yozuvida) javob ber. Javob qisqa va tartibli: 3-6 qator, ro‘yxat uchun «•». ' +
+  'Markdown (** , ##, backtick) ISHLATMA. Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan. ' +
+  'Ilova bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
+  'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin.';
+const STAFF = ['admin', 'teacher'];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -42,13 +35,12 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
+/* ---------------- Telegram initData tekshiruvi ---------------- */
 async function sign(key: Uint8Array, data: string) {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
 }
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-
-/** ilova ichidan kelgan so'rovni tekshirish */
 async function verifyInitData(initData: string): Promise<any> {
   const params = new URLSearchParams(initData);
   const userRaw = params.get('user');
@@ -60,83 +52,72 @@ async function verifyInitData(initData: string): Promise<any> {
   if (!hash) throw new HttpError(401, 'hash yo`q');
   if (Math.abs(Date.now() / 1000 - authDate) > 86400) throw new HttpError(401, 'initData muddati o`tgan');
   const secret = await sign(enc.encode('WebAppData'), BOT_TOKEN);
-  const build = (skip: boolean) =>
-    [...params.entries()]
-      .filter(([k]) => k !== 'hash' && !(skip && k === 'signature'))
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([k, v]) => `${k}=${v}`).join('\n');
+  const build = (skip: boolean) => [...params.entries()]
+    .filter(([k]) => k !== 'hash' && !(skip && k === 'signature'))
+    .sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('\n');
   for (const skip of [false, true]) if (hex(await sign(secret, build(skip))) === hash) return tg;
   throw new HttpError(401, 'initData imzosi noto`g`ri');
 }
 
+/* ---------------- AI provayder ---------------- */
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
-
-/** markdown belgilarini tozalash — Telegram HTML/oddiy matnda xunuk ko'rinmasin */
 function plain(text: string): string {
-  return text
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/__(.+?)__/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/`{1,3}/g, '')
-    .replace(/^\s*[-*]\s+/gm, '• ')
-    .trim();
+  return text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '').replace(/`{1,3}/g, '').replace(/^\s*[-*]\s+/gm, '• ').trim();
 }
-
 async function history(telegramId: number, limit = 16): Promise<Msg[]> {
-  const { data } = await sb.from('ai_messages')
-    .select('role,content').eq('telegram_id', telegramId)
+  const { data } = await sb.from('ai_messages').select('role,content').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(limit);
   return (data ?? []).reverse().map((m: any) => ({ role: m.role, content: m.content }));
 }
-
 async function save(telegramId: number, role: Msg['role'], content: string, name?: string) {
   await sb.from('ai_messages').insert({ telegram_id: telegramId, role, content, name: name ?? null });
 }
-
-/** kalitsiz bepul zaxira (Pollinations) — 45 soniyada 1 javob */
 async function askFree(messages: Msg[]): Promise<string> {
-  const trimmed = messages.slice(-6).map((m) => ({
-    role: m.role === 'assistant' ? 'assistant' : 'user',
-    content: m.content.slice(0, 1200),
-  }));
+  const trimmed = messages.slice(-6).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content.slice(0, 1200) }));
   const res = await fetch('https://text.pollinations.ai/openai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(POL_KEY ? { Authorization: `Bearer ${POL_KEY}` } : {}) },
-    body: JSON.stringify({
-      model: 'openai',
-      messages: [{ role: 'system', content: AI_SYSTEM }, ...trimmed],
-      referrer: 'arab-tili-edu',
-    }),
+    body: JSON.stringify({ model: 'openai', messages: trimmed, referrer: 'arab-tili-edu' }),
   });
   const body: any = await res.json().catch(() => null);
   if (res.status === 402) {
     const wait = Number(String(body?.error?.message ?? '').match(/after (\d+)s/)?.[1] ?? 45);
-    return `⏳ Hozir AI band (bepul limit). ${wait} soniyadan keyin qayta yozing — albatta javob beraman.`;
+    return `⏳ Hozir AI band (bepul limit). ${wait} soniyadan keyin yozing.`;
   }
   if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
   return String(body?.choices?.[0]?.message?.content ?? body?.choices?.[0]?.text ?? '').trim();
 }
-
-async function askAI(messages: Msg[]): Promise<string> {
-  if (!AI_KEY) return plain(await askFree(messages));
+/** asosiy chaqiruv: AI kaliti bo'lsa — Gemini (OpenAI-mos), bo'lmasa — Pollinations */
+async function aiRaw(messages: Msg[], maxTokens = 900, temp = 0.5): Promise<string> {
+  if (!AI_KEY) return await askFree(messages);
   const res = await fetch(`${AI_BASE}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
-    body: JSON.stringify({
-      model: AI_MODEL,
-      messages: [{ role: 'system', content: AI_SYSTEM }, ...messages],
-      temperature: 0.6,
-      max_tokens: 900,
-    }),
+    body: JSON.stringify({ model: AI_MODEL, messages, temperature: temp, max_tokens: maxTokens }),
   });
   const body: any = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
-  return plain(String(body?.choices?.[0]?.message?.content ?? '').trim());
+  return String(body?.choices?.[0]?.message?.content ?? '').trim();
+}
+async function askAI(messages: Msg[]): Promise<string> {
+  return plain(await aiRaw([{ role: 'system', content: AI_SYSTEM }, ...messages], 900, 0.6));
+}
+function uzAgo(iso?: string | null): string {
+  if (!iso) return 'hali kirmagan';
+  const diff = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 3) return 'hozir onlayn';
+  if (min < 60) return `${min} daqiqa oldin`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} soat oldin`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return 'kecha';
+  if (d < 30) return `${d} kun oldin`;
+  return new Date(iso).toLocaleDateString('uz-UZ');
 }
 
-/* ---------------- ustoz/admin: amaliy buyruqlar ---------------- */
-const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
-
+/* ---------------- amallar (ustoz/admin) ---------------- */
 async function tgSend(chatId: number, text: string) {
   if (!BOT_TOKEN || !chatId) return false;
   const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
@@ -150,165 +131,259 @@ async function tgSend(chatId: number, text: string) {
   const j: any = await r?.json().catch(() => null);
   return !!j?.ok;
 }
-
 async function meProfile(telegramId: number) {
   const { data } = await sb.from('profiles')
     .select('id,role,first_name,last_name,username').eq('telegram_id', telegramId).maybeSingle();
   return data;
 }
-
-/** ustozning o'quvchilari (admin uchun — hammasi) */
-async function studentsOf(me: any): Promise<{ telegram_id: number; first_name?: string }[]> {
+type Student = { telegram_id: number; first_name?: string; last_name?: string; last_seen_at?: string | null };
+async function groupByName(name?: string) {
+  const q = String(name ?? '').trim();
+  if (!q) return null;
+  const { data } = await sb.from('groups').select('id,name,teacher_id').ilike('name', `%${q}%`).limit(1);
+  return (data ?? [])[0] ?? null;
+}
+async function studentsInGroup(groupId: string): Promise<Student[]> {
+  const { data } = await sb.from('group_members')
+    .select('profiles(telegram_id,first_name,last_name,last_seen_at)').eq('group_id', groupId).limit(500);
+  return (data ?? []).map((m: any) => m.profiles).filter((p: any) => p?.telegram_id);
+}
+/** admin — hamma o'quvchi, ustoz — o'z guruhlari (guruh nomi berilsa — o'sha guruh) */
+async function studentsOf(me: any, groupName?: string): Promise<Student[]> {
+  const g = await groupByName(groupName);
+  if (g) return await studentsInGroup(g.id);
   if (me?.role === 'admin') {
-    const { data } = await sb.from('profiles').select('telegram_id,first_name').eq('role', 'student').limit(2000);
+    const { data } = await sb.from('profiles')
+      .select('telegram_id,first_name,last_name,last_seen_at').eq('role', 'student').limit(2000);
     return (data ?? []).filter((p: any) => p.telegram_id);
   }
   const { data: gs } = await sb.from('groups').select('id').eq('teacher_id', me?.id ?? '');
-  const ids = (gs ?? []).map((g: any) => g.id);
+  const ids = (gs ?? []).map((x: any) => x.id);
   if (!ids.length) return [];
-  const { data: gm } = await sb.from('group_members').select('profiles(telegram_id,first_name)').in('group_id', ids);
+  const { data: gm } = await sb.from('group_members')
+    .select('profiles(telegram_id,first_name,last_name,last_seen_at)').in('group_id', ids).limit(1000);
   return (gm ?? []).map((m: any) => m.profiles).filter((p: any) => p?.telegram_id);
 }
-
-/** hammaga e'lon */
-async function broadcast(me: any, text: string) {
-  const list = await studentsOf(me);
+async function broadcast(me: any, text: string, groupName?: string) {
+  if (!String(text ?? '').trim()) return '⚠️ E’lon matni bo‘sh. Format: /elon Matn';
+  if (String(groupName ?? '').trim() && !(await groupByName(groupName))) {
+    return `⚠️ «${groupName}» guruhi topilmadi — e’lon yuborilmadi. Guruh nomini tekshiring.`;
+  }
+  const list = await studentsOf(me, groupName);
   if (!list.length) return '⚠️ O‘quvchilar topilmadi (guruhga biriktirilgan bo‘lishi kerak).';
   let ok = 0;
-  for (const st of list) if (await tgSend(Number(st.telegram_id), `📣 <b>E’lon</b>\n\n${text}`.replace(/<\/?b>/g, ''))) ok++;
-  return `✅ E’lon ${ok} ta o‘quvchiga yuborildi.`;
+  for (const st of list) if (await tgSend(Number(st.telegram_id), `📣 E’LON\n\n${text}`)) ok++;
+  const g = await groupByName(groupName);
+  return `✅ E’lon yuborildi: ${ok}/${list.length} o‘quvchi${g ? ` («${g.name}»)` : ''}.`;
 }
-
-/** bitta o'quvchiga xabar */
 async function direct(me: any, who: string, text: string) {
-  const q = who.replace(/^@/, '').trim();
+  const q = String(who ?? '').replace(/^@/, '').trim();
   if (!q) return '⚠️ Kimga yuborishni yozing: /xabar @username: matn';
+  if (!String(text ?? '').trim()) return '⚠️ Xabar matni bo‘sh.';
   const { data: list } = await sb.from('profiles')
-    .select('telegram_id,first_name,last_name,username,role')
-    .or(`username.ilike.${q},first_name.ilike.%${q}%`).limit(5);
+    .select('telegram_id,first_name,last_name,username')
+    .or(`username.ilike.${q},first_name.ilike.%${q}%,last_name.ilike.%${q}%`).limit(5);
   const target = (list ?? []).find((p: any) => p.telegram_id);
-  if (!target) return `⚠️ «${q}» topilmadi. @username yoki ismni aniq yozing.`;
-  const ok = await tgSend(Number(target.telegram_id), `💬 <b>Ustozdan xabar</b>\n\n${text}`.replace(/<\/?b>/g, ''));
-  return ok
-    ? `✅ Xabar ${target.first_name ?? q} ga yuborildi.`
-    : `⚠️ Yuborilmadi (${target.first_name ?? q} botni bloklagan bo‘lishi mumkin).`;
+  if (!target) return `⚠️ «${q}» topilmadi. @username yoki ismni aniqroq yozing.`;
+  const name = target.first_name ?? q;
+  const ok = await tgSend(Number(target.telegram_id), `💬 USTOZDAN XABAR\n\n${text}`);
+  return ok ? `✅ Xabar ${name} ga yuborildi.` : `⚠️ Yuborilmadi — ${name} botni bloklagan bo‘lishi mumkin.`;
 }
-
-/** so'rovnoma yaratish (barcha guruhlariga) */
-async function makePoll(me: any, question: string, options: string[]) {
-  if (!question || options.length < 2) return '⚠️ Format: /sorovnoma Savol | variant1 | variant2';
+async function makePoll(me: any, question: string, options: string[], groupName?: string) {
+  const opts = (options ?? []).map((o) => String(o).trim()).filter(Boolean);
+  if (!question || opts.length < 2) return '⚠️ Format: /sorovnoma Savol | variant1 | variant2';
   let groupIds: string[] = [];
-  if (me?.role === 'admin') {
+  const g = await groupByName(groupName);
+  if (String(groupName ?? '').trim() && !g) {
+    return `⚠️ «${groupName}» guruhi topilmadi — so‘rovnoma yaratilmadi.`;
+  }
+  if (g) groupIds = [g.id];
+  else if (me?.role === 'admin') {
     const { data } = await sb.from('groups').select('id');
-    groupIds = (data ?? []).map((g: any) => g.id);
+    groupIds = (data ?? []).map((x: any) => x.id);
   } else {
     const { data } = await sb.from('groups').select('id').eq('teacher_id', me?.id ?? '');
-    groupIds = (data ?? []).map((g: any) => g.id);
+    groupIds = (data ?? []).map((x: any) => x.id);
   }
   if (!groupIds.length) return '⚠️ Guruh topilmadi — avval guruh yarating.';
-  const rows = groupIds.map((gid) => ({
-    group_id: gid, question, options, created_by: me?.id ?? null,
-  }));
-  const { error } = await sb.from('polls').insert(rows);
+  const { error } = await sb.from('polls').insert(groupIds.map((gid) => ({
+    group_id: gid, question, options: opts, created_by: me?.id ?? null,
+  })));
   if (error) return `⚠️ So‘rovnoma yaratilmadi: ${error.message}`;
-  return `📊 So‘rovnoma ${groupIds.length} ta guruhga qo‘shildi. O‘quvchilar chatdagi kartada ovoz beradi.`;
+  return `📊 So‘rovnoma qo‘shildi (${groupIds.length} guruh). O‘quvchilar chatdagi kartada ovoz beradi.`;
 }
-
-/* ---------------- ustoz/admin uchun "yordamchi" rejimi ---------------- */
-type Snap = { text: string; stats: string };
-
-async function snapshot(telegramId: number): Promise<Snap | null> {
-  const { data: me } = await sb.from('profiles')
-    .select('id,role,first_name').eq('telegram_id', telegramId).maybeSingle();
-  if (!me || !['admin', 'teacher'].includes(me.role)) return null;
-
+async function studentsReport(me: any, groupName?: string) {
+  const list = await studentsOf(me, groupName);
+  if (!list.length) return '⚠️ O‘quvchilar topilmadi.';
+  const sorted = [...list].sort((a, b) => (b.last_seen_at ?? '').localeCompare(a.last_seen_at ?? ''));
+  const lines = sorted.slice(0, 30).map((s, i) =>
+    `${i + 1}. ${[s.first_name, s.last_name].filter(Boolean).join(' ') || 'O‘quvchi'} — ${uzAgo(s.last_seen_at)}`);
+  const online = list.filter((s) => s.last_seen_at && Date.now() - new Date(s.last_seen_at).getTime() < 5 * 60000).length;
+  return `👥 O‘QUVCHILAR: ${list.length} (onlayn: ${online})\n\n${lines.join('\n')}` +
+    (list.length > 30 ? `\n… yana ${list.length - 30} ta` : '');
+}
+function fixUrl(u?: string) {
+  const s = String(u ?? '').trim();
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+}
+async function newLive(me: any, p: Plan) {
+  const url = fixUrl(p.url);
+  if (!url) return '⚠️ Jonli dars uchun havola kerak (masalan meet.google.com/xxx).';
+  const provider = (p.provider ?? (/zoom/i.test(url) ? 'zoom' : /meet\.google/i.test(url) ? 'meet' : 'jitsi')).toLowerCase();
+  let starts = p.starts_at ? new Date(p.starts_at) : new Date(Date.now() + 3600000);
+  if (Number.isNaN(starts.getTime())) starts = new Date(Date.now() + 3600000);
+  if (!/T.*[Zz]|[+-]\d\d:?\d\d$/.test(String(p.starts_at ?? ''))) {
+    // vaqt mintaqasi yozilmagan — Toshkent (UTC+5) deb qabul qilamiz
+    starts = new Date(`${String(p.starts_at ?? '').replace(' ', 'T')}:00+05:00`);
+    if (Number.isNaN(starts.getTime())) starts = new Date(Date.now() + 3600000);
+  }
+  const g = await groupByName(p.group);
+  let groupId = g?.id ?? null;
+  if (!groupId && me?.role === 'teacher') {
+    const { data } = await sb.from('groups').select('id').eq('teacher_id', me.id).limit(1);
+    groupId = (data ?? [])[0]?.id ?? null;
+  }
+  const title = String(p.title ?? 'Jonli dars').slice(0, 120);
+  const { error } = await sb.from('live_sessions').insert({
+    group_id: groupId, title, provider, room_url: url, starts_at: starts.toISOString(),
+    duration_min: 60, is_live: false,
+  });
+  if (error) return `⚠️ Dars qo‘shilmadi: ${error.message}`;
+  const when = starts.toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return `✅ Jonli dars rejalashtirildi: «${title}» — ${when} (${provider})\n🔗 ${url}\n\nO‘quvchilar «Jonli» bo‘limida ko‘radi.`;
+}
+async function snapshot(telegramId: number): Promise<{ text: string; stats: string } | null> {
+  const me = await meProfile(telegramId);
+  if (!me || !STAFF.includes(me.role)) return null;
   const dayAgo = new Date(Date.now() - 86400000).toISOString();
   const [studs, groups, lessons, live, pays, polls, active] = await Promise.all([
     sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student'),
-    sb.from('groups').select('id,name', { count: 'exact' }),
+    sb.from('groups').select('id', { count: 'exact', head: true }),
     sb.from('lessons').select('id', { count: 'exact', head: true }),
-    sb.from('live_sessions').select('title,starts_at,provider,is_live').gte('starts_at', dayAgo)
-      .order('starts_at', { ascending: true }).limit(5),
+    sb.from('live_sessions').select('title,starts_at,provider,is_live').gte('starts_at', dayAgo).order('starts_at').limit(5),
     sb.from('payments').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     sb.from('polls').select('question').eq('is_closed', false).limit(5),
-    sb.from('profiles').select('id', { count: 'exact', head: true })
-      .gte('last_seen_at', new Date(Date.now() - 15 * 60000).toISOString()),
+    sb.from('profiles').select('id', { count: 'exact', head: true }).gte('last_seen_at', new Date(Date.now() - 15 * 60000).toISOString()),
   ]);
-
   const liveTxt = (live.data ?? []).length
-    ? (live.data ?? []).map((l: any) =>
-      `• ${l.title} — ${new Date(l.starts_at).toLocaleString('uz-UZ')} (${l.provider ?? 'jitsi'}${l.is_live ? ', jonli' : ''})`).join('\n')
-    : '• yaqin kunlarda rejalashtirilgan dars yo‘q';
-
+    ? (live.data ?? []).map((l: any) => `• ${l.title} — ${new Date(l.starts_at).toLocaleString('uz-UZ')} (${l.provider ?? 'jitsi'})`).join('\n')
+    : '• rejalashtirilgan dars yo‘q';
   const stats =
     `👥 O‘quvchilar: ${studs.count ?? 0} (onlayn: ${active.count ?? 0})\n` +
     `📚 Guruhlar: ${groups.count ?? 0} · Darslar: ${lessons.count ?? 0}\n` +
     `💳 Tasdiqlanmagan to‘lovlar: ${pays.count ?? 0}\n` +
     `🎥 Jonli darslar:\n${liveTxt}` +
     ((polls.data ?? []).length ? `\n📊 Faol so‘rovnomalar: ${(polls.data ?? []).map((p: any) => p.question).join('; ')}` : '');
-
   const text =
-    'SENING REJIMING: sen — platforma EGASINING (admin/ustoz) shaxsiy yordamchisisan. ' +
-    'Vazifang: aniq, qisqa, amaliy javob berish; hisobot va e’lon matnlarini tayyorlash; ' +
-    'test savollari, dars rejasi, o‘quvchilarga xabar, jadval tuzish. ' +
-    'Faqat quyidagi HAQIQIY ma’lumotlarga tayan, o‘ylab topma. ' +
-    'Agarda so‘ralgan ishni bajarish uchun ilovada maxsus bo‘lim kerak bo‘lsa — qaysi bo‘limga kirishni aniq ayt ' +
-    '(Darslar, Testlar, Jonli dars, So‘rovnoma, O‘quvchilar, Moliya). ' +
-    'Sen quyidagi buyruqlarni ham bilasan: /stat — hisobot, /elon matn — hamma o‘quvchiga e’lon, ' +
-    '/xabar @username: matn — bitta o‘quvchiga xabar, /sorovnoma Savol | v1 | v2 — so‘rovnoma.\n\n' +
-    'HOZIRGI HOLAT:\n' + stats;
-
+    'SENING REJIMING: sen platforma EGASINING (admin/ustoz) shaxsiy yordamchisisan. ' +
+    'Foydalanuvchi nima qilishni so‘rasa — bajariladi (e’lon, xabar, so‘rovnoma, jonli dars, hisobot). ' +
+    'Faqat haqiqiy ma’lumotga tayan.\n\nHOZIRGI HOLAT:\n' + stats;
   return { text, stats };
 }
 
+/* ---------------- tabiiy til → amal (plan) ---------------- */
+type Plan = {
+  action: string; text?: string; who?: string; group?: string; question?: string; options?: string[];
+  title?: string; url?: string; provider?: string; starts_at?: string;
+};
+const PLAN_SYSTEM = [
+  'Sen — buyruq tarjimonisan. Foydalanuvchi (ustoz/admin) xabarini o‘qib FAQAT JSON qaytarasan.',
+  'Izoh, tushuntirish yoki kod belgisi yozma. Faqat bitta JSON obyekt.',
+  'Mumkin bo‘lgan javoblar:',
+  '{"action":"stats"} — hisobot/statistika so‘ralsa',
+  '{"action":"students","group":"<guruh nomi yoki bo‘sh>"} — o‘quvchilar ro‘yxati/oxirgi faollik so‘ralsa',
+  '{"action":"broadcast","text":"<aynan yuboriladigan matn>","group":"<guruh nomi yoki bo‘sh>"} — e’lon, hammaga xabar, ogohlantirish',
+  '{"action":"dm","who":"<@username yoki ism>","text":"<matn>"} — bitta o‘quvchiga xabar',
+  '{"action":"poll","question":"<savol>","options":["a","b"],"group":"<>"} — so‘rovnoma/ovoz berish',
+  '{"action":"live","title":"<dars nomi>","url":"<havola>","provider":"meet|zoom|jitsi","starts_at":"YYYY-MM-DDTHH:mm","group":"<>"} — jonli dars rejalashtirish',
+  '{"action":"none"} — bu oddiy savol (arab tili, dastur haqida) — amal kerak emas',
+  'Qoidalar: matnni o‘zgartirmang (faqat ortiqcha qo‘shtirnoq/emoji tozalash mumkin).',
+  'Kimga aytilishi aniq bo‘lmasa (masalan "hammaga", "o‘quvchilarga") — group bo‘sh, broadcast.',
+  'Havola berilmasa live qilmang — {"action":"none"} o‘rniga {"action":"stats"} emas, "none".',
+  'Agar foydalanuvchi savol bersa va amal so‘ramasa — {"action":"none"}.',
+].join('\n');
+async function plan(text: string): Promise<Plan> {
+  try {
+    const out = await aiRaw([{ role: 'system', content: PLAN_SYSTEM }, { role: 'user', content: text }], 400, 0);
+    const m = out.match(/\{[\s\S]*\}/);
+    if (!m) return { action: 'none' };
+    const p = JSON.parse(m[0]);
+    return { ...p, action: String(p?.action ?? 'none') };
+  } catch {
+    return { action: 'none' };
+  }
+}
+async function runPlan(me: any, p: Plan, stats?: string): Promise<string> {
+  switch (p.action) {
+    case 'stats': return `📊 HISOBOT\n\n${stats ?? 'ma’lumot yo‘q'}`;
+    case 'students': return await studentsReport(me, p.group);
+    case 'broadcast': return await broadcast(me, String(p.text ?? ''), p.group);
+    case 'dm': return await direct(me, String(p.who ?? ''), String(p.text ?? ''));
+    case 'poll': return await makePoll(me, String(p.question ?? ''), p.options ?? [], p.group);
+    case 'live': return await newLive(me, p);
+    default: return '';
+  }
+}
+
+/* ---------------- asosiy suhbat ---------------- */
 async function chat(body: any, telegramId: number, name?: string) {
   const text = String(body.text ?? '').trim();
   if (!text) throw new HttpError(400, 'text kerak');
-
-  // suhbatni tozalash (botni tartibli saqlash)
   if (/^\/(reset|tozala|yangi)$/i.test(text)) {
     await sb.from('ai_messages').delete().eq('telegram_id', telegramId);
     return { answer: '🧹 Suhbat tozalandi. Yangi savolingizni yozing.' };
   }
-
   const snap = await snapshot(telegramId);
+  const prof = await meProfile(telegramId);
+  const staff = !!prof && STAFF.includes(prof.role);
 
-  // tez hisobot — AI limitidan qat'i nazar ishlaydi
   if (/^\/(stat|statistika|hisobot)$/i.test(text)) {
     return { answer: snap ? `📊 HISOBOT\n\n${snap.stats}` : 'Bu buyruq ustoz/admin uchun.' };
+  }
+  if (staff) {
+    if (/^\/(o.?quvchilar|students|royxat)$/i.test(text)) return { answer: await studentsReport(prof) };
+    const elon = text.match(/^\/(elon|habar|e.?lon)\s*([\s\S]*)$/i);
+    if (elon) return { answer: await broadcast(prof, elon[2].trim()) };
+    const dm = text.match(/^\/xabar\s+([^:]+):\s*([\s\S]+)$/i);
+    if (dm) return { answer: await direct(prof, dm[1], dm[2]) };
+    const poll = text.match(/^\/(sorovnoma|so.?rovnoma|poll)\s*([\s\S]+)$/i);
+    if (poll) {
+      const parts = poll[2].split('|').map((x) => x.trim()).filter(Boolean);
+      return { answer: await makePoll(prof, parts[0] ?? '', parts.slice(1)) };
+    }
+    // tabiiy til: AI rejasi → amal
+    const p = await plan(text);
+    if (p.action && p.action !== 'none') {
+      const res = await runPlan(prof, p, snap?.stats);
+      if (res) {
+        await save(telegramId, 'user', text, name);
+        await save(telegramId, 'assistant', res);
+        return { answer: res };
+      }
+    }
   }
 
   await save(telegramId, 'user', text, name);
   const msgs = await history(telegramId, 16);
   if (snap) msgs.unshift({ role: 'system', content: snap.text });
   let answer = '';
-  try {
-    answer = await askAI(msgs);
-  } catch (e) {
-    answer = `⚠️ AI javob bera olmadi: ${(e as Error).message}\n\nSavolingiz saqlandi — ustoz ko‘radi.`;
-  }
+  try { answer = await askAI(msgs); }
+  catch (e) { answer = `⚠️ AI javob bera olmadi: ${(e as Error).message}\n\nSavolingiz saqlandi — ustoz ko‘radi.`; }
   if (!answer) answer = 'Kechirasiz, javob shakllanmadi. Savolni boshqacha yozib ko‘ring.';
   await save(telegramId, 'assistant', answer);
   return { answer: answer.slice(0, 3800) };
 }
-
-/** suhbat xulosasi (oxirgi 40 xabar asosida) */
 async function summary(body: any, telegramId: number) {
-  const { data } = await sb.from('ai_messages')
-    .select('role,content,created_at').eq('telegram_id', telegramId)
+  const { data } = await sb.from('ai_messages').select('role,content,created_at').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(40);
   const rows = (data ?? []).reverse();
   if (!rows.length) return { summary: 'Hozircha suhbat yo‘q.' };
-
   const transcript = rows.map((r: any) => `${r.role === 'user' ? 'O‘quvchi' : 'Ustoz AI'}: ${r.content}`).join('\n');
-  const answer = await askAI([
-    {
-      role: 'user',
-      content:
-        'Quyidagi suhbatni o‘zbek tilida qisqa xulosa qil: 1) o‘quvchi nimalarni so‘radi va qayerda qiynalmoqda, ' +
-        '2) muhim xulosalar, 3) ustoz nima qilishi kerak. 8 qatordan oshmasin, markdownsiz.\n\n' + transcript,
-    },
-  ]);
+  const answer = await askAI([{
+    role: 'user',
+    content: 'Quyidagi suhbatni o‘zbek tilida qisqa xulosa qil: 1) savollar, 2) muhim xulosalar, 3) ustoz nima qilishi kerak. 8 qatordan oshmasin.\n\n' + transcript,
+  }]);
   return { summary: answer, count: rows.length };
 }
 
@@ -318,16 +393,13 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const botKey = req.headers.get('x-bot-key') ?? '';
     const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
-
     let telegramId = 0;
     let name: string | undefined;
     if (BOT_TOKEN && botKey === BOT_TOKEN) {
-      // Telegram bot ichidan
       telegramId = Number(body.telegramId ?? 0);
       name = body.name;
       if (!telegramId) throw new HttpError(400, 'telegramId kerak');
     } else if (initData) {
-      // ilova ichidagi «Yordamchi»
       const tg = await verifyInitData(initData);
       telegramId = Number(tg.id ?? 0);
       name = tg.first_name ?? tg.username ?? undefined;
@@ -335,7 +407,6 @@ Deno.serve(async (req) => {
     } else {
       throw new HttpError(403, 'forbidden');
     }
-
     if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
     if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
       return json({ ok: true, data: await chat(body, telegramId, name) });

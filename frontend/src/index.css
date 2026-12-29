@@ -1008,3 +1008,96 @@ select option {
   color:var(--tg-text);
 }
 .shortcut-chip:active{transform:scale(.96)}
+
+/* ---- bo'limlar paneli (kam va yirik tugmalar) ---- */
+.seg-bar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--tg-surface);
+}
+.seg-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px 6px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tg-hint);
+  transition: background .15s ease, color .15s ease;
+}
+.seg-item[data-active='true'] {
+  background: var(--tg-btn);
+  color: var(--tg-btnText);
+  box-shadow: 0 4px 14px rgba(36, 129, 204, .28);
+}
+.seg-item svg { opacity: .9; }
+.subtabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--tg-surface);
+}
+.subtab {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tg-hint);
+}
+.subtab[data-active='true'] {
+  background: var(--tg-bg);
+  color: var(--tg-accent);
+  font-weight: 600;
+}
+
+/* ---- AI tab alohida, nafis ko'rinadi ---- */
+.tg-tab-ai svg { color: var(--tg-accent); }
+.tg-tab-ai::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tg-accent) 14%, transparent);
+  z-index: -1;
+}
+
+/* ---- Darslar sahifasidagi tezkor ikonkalar ---- */
+.quick-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+.quick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px;
+  border-radius: 16px;
+  background: var(--tg-sec);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  transition: transform .12s ease;
+}
+.quick-tile:active { transform: scale(.96); }
+.quick-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  background: color-mix(in srgb, var(--tg-accent) 12%, transparent);
+}
+.quick-name { font-size: 11px; font-weight: 600; color: var(--tg-text); }

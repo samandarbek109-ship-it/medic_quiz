@@ -119,6 +119,23 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
+      {/* tezkor yo'nalishlar — 4 ta yirik ikonka, ortiqcha tugmasiz */}
+      {!guest && (
+        <div className="quick-row">
+          {[
+            { to: '/live', icon: '🎥', name: 'Jonli' },
+            { to: '/tests', icon: '📝', name: 'Testlar' },
+            { to: '/recitation', icon: '🎬', name: 'Yodlash' },
+            { to: '/finance', icon: '💳', name: 'To‘lov' },
+          ].map((q) => (
+            <button key={q.to} onClick={() => { haptic('light'); nav(q.to); }} className="quick-tile">
+              <span className="quick-ico">{q.icon}</span>
+              <span className="quick-name">{q.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="card p-4">
         <div className="flex items-baseline justify-between mb-2">
           <span className="text-[15px] font-semibold">Kurs progressi</span>
@@ -132,18 +149,13 @@ export default function StudentLessons() {
 
       {!guest && (
         <button
-          onClick={() => {
-            haptic('light');
-            const wa: any = (window as any).Telegram?.WebApp;
-            const url = 'https://t.me/Medic_edupoint_bot?start=ai';
-            if (wa?.openTelegramLink) wa.openTelegramLink(url); else window.open(url, '_blank');
-          }}
+          onClick={() => { haptic('light'); nav('/agent'); }}
           className="w-full flex items-center gap-3 p-3.5 rounded-2xl text-left ai-card">
           <span className="w-11 h-11 rounded-2xl grid place-items-center text-[20px] bg-white/20 shrink-0">🤖</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-semibold text-white">AI ustoz</span>
             <span className="block text-[11.5px] text-white/80 leading-tight">
-              Savolingizni botga yozing — darhol javob beradi. Xulosa: /hulosa
+              Ilova ichida savol bering — darhol javob beradi
             </span>
           </span>
           <span className="text-white/80 text-[18px]">›</span>
