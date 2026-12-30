@@ -163,11 +163,12 @@ async function recentEvent(kind: string, hours: number): Promise<boolean> {
   } catch { return false; }
 }
 
-/** brend sozlamalari yaqinda qo'llanganmi? (Telegram limiti) */
+/** brend sozlamalari yaqinda urinilganmi? — 429 limitiga urilib qolmaslik uchun
+ *  (muvaffaqiyatli yoki yo'q — baribir 6 soat kutamiz) */
 async function brandFresh(): Promise<boolean> {
   try {
     const { data } = await sb.from('bot_events')
-      .select('created_at').eq('kind', 'bot_brand').eq('ok', true)
+      .select('created_at').eq('kind', 'bot_brand')
       .order('created_at', { ascending: false }).limit(1);
     const at = (data?.[0] as any)?.created_at;
     return !!at && Date.now() - new Date(at).getTime() < 6 * 3600 * 1000;
