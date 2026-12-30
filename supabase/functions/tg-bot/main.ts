@@ -20,8 +20,10 @@
 // guruh/kanal yangilanishlari (message, channel_post, my_chat_member,
 // callback_query, poll_answer) yetib kelmasa bot "guruhni boshqarolmaydi".
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { bookFor, bookText } from './book.ts';
+import { RULE_Q } from './seed.ts';
 
-export const version = 'v22';
+export const version = 'v23';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -789,7 +791,9 @@ async function sendLesson(chatId: number, arg: string) {
   const video = String(lesson.video_url ?? '').trim();
   const page = String(lesson.page_url ?? '').trim();
   const pdf = String(lesson.pdf_url ?? '').trim();
-  const rules = cut(String(note?.body ?? '').trim(), 1400);
+  const bp = bookFor(Number(lessonRef.order_index));
+  const rules = cut(String(note?.body ?? '').trim(), 1400) ||
+    (bp ? cut(bookText(bp), 1400) : '');
   const fileId = video.startsWith('tg:') ? video.slice(3) : '';
   const tgFile = (u: string) => (u.startsWith('tg:') ? u.slice(3) : u);
   const head = `📚 <b>${lessonRef.order_index}-dars</b> · ${cut(String(lessonRef.title ?? ''), 90)}`;
@@ -899,6 +903,186 @@ async function sendLesson(chatId: number, arg: string) {
   logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
 }
 
+/** /havolalar — barcha darslarning havolalari (bazadan, bir zumda) */
+async function sendAllLinks(chatId: number, arg = '') {
+  const { data: all } = await sb.from('lessons')
+    .select('id,title,order_index,video_url,page_url').order('order_index').limit(200);
+  const rows = (all ?? []) as any[];
+  if (!rows.length) {
+    await api('sendMessage', { chat_id: chatId, text: 'Darslar topilmadi.' });
+    return;
+  }
+  const only = Number(String(arg).replace(/[^\d]/g, '')) || 0;
+  const list = only ? rows.filter((l) => Number(l.order_index) === only) : rows;
+  const line = (l: any) => {
+    const v = String(l.video_url ?? '').trim();
+    const p = String(l.page_url ?? '').trim();
+    const vLink = !v ? 'video yo‘q' : (isYt(v) || /^https?:/i.test(v) ? v : `${FN}/tg-file?lesson=${l.id}&kind=video`);
+    const pLink = !p ? 'sahifa yo‘q' : (p.startsWith('tg:') ? `${FN}/tg-file?lesson=${l.id}&kind=page` : p);
+    return `🎬 <a href="${vLink}">video</a>  ·  📄 <a href="${pLink}">sahifa</a>`;
+  };
+  const body = list.map((l) => `<b>${l.order_index}-dars</b> · ${cut(String(l.title ?? ''), 60)}\n${line(l)}`).join('\n\n');
+  const kb: any[] = [];
+  for (let i = 0; i < list.length; i += 2) {
+    kb.push(list.slice(i, i + 2).map((l) => ({ text: `${l.order_index}-dars`, callback_data: `dars|${l.order_index}` })));
+  }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🔗 <b>Barcha darslar havolalari</b>\n\n${cut(body, 3800)}\n\n<i>Qoida va testni ilovada davom ettiring.</i>`,
+    parse_mode: 'HTML', disable_web_page_preview: true,
+    reply_markup: kb.length ? { inline_keyboard: kb } : undefined,
+  });
+  logEvt(chatId, 'links', `${list.length} dars`);
+}
+
+/* ---------------- kitob qoidalaridan test savollari (bir marta) ---------------- */
+async function seedRuleQuestions(): Promise<string> {
+  const { data: lessons } = await sb.from('lessons').select('id,order_index').order('order_index').limit(200);
+  const byNo = new Map<number, string>((lessons ?? []).map((l: any) => [Number(l.order_index), String(l.id)]));
+  let added = 0;
+  let skipped = 0;
+  for (const q of RULE_Q) {
+    const lessonId = byNo.get(q.lesson);
+    if (!lessonId) { skipped++; continue; }
+    const { data: test } = await sb.from('tests').select('id').eq('lesson_id', lessonId).limit(1).maybeSingle();
+    if (!test?.id) { skipped++; continue; }
+    const { data: dup } = await sb.from('questions').select('id').eq('test_id', test.id).eq('body', q.q).maybeSingle();
+    if (dup?.id) { skipped++; continue; }
+    const { data: last } = await sb.from('questions').select('order_index')
+      .eq('test_id', test.id).order('order_index', { ascending: false }).limit(1).maybeSingle();
+    const nextOrder = Number(last?.order_index ?? 0) + 1;
+    const { error } = await sb.from('questions').insert({
+      test_id: test.id, body: q.q, options: q.options, correct_index: q.correct,
+      points: 10, order_index: nextOrder,
+    });
+    if (!error) added++;
+  }
+  return `${added} savol qo‘shildi · ${skipped} o‘tkazib yuborildi`;
+}
+
+/* ---------------- jamoaviy bellashuv (guruhda) ---------------- */
+const BATTLE_Q = 5;
+const teamOf = (uid: number) => (Math.abs(Number(uid) || 0) % 2 === 0 ? 'A' : 'B');
+
+/** /bellashuv N — shu dars testidan 5 ta savol, jamoalar A/B */
+async function battleStart(chatId: number, arg: string) {
+  const no = Number(String(arg).replace(/[^\d]/g, '')) || 1;
+  const lesson = await findLesson(no);
+  if (!lesson) {
+    await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/bellashuv 3</code>', parse_mode: 'HTML' });
+    return;
+  }
+  const { data: test } = await sb.from('tests').select('id').eq('lesson_id', lesson.id).limit(1).maybeSingle();
+  const { data: qsRaw } = test?.id
+    ? await sb.from('questions').select('id,body,options,correct_index').eq('test_id', test.id).order('order_index').limit(BATTLE_Q)
+    : { data: [] as any[] };
+  const qs = (qsRaw ?? []) as any[];
+  if (!qs.length) {
+    await api('sendMessage', { chat_id: chatId, text: `⚔️ ${no}-dars uchun test savollari topilmadi.` });
+    return;
+  }
+  await sb.from('battles').update({ finished_at: new Date().toISOString() })
+    .eq('chat_id', chatId).is('finished_at', null);
+  const { data: b, error } = await sb.from('battles')
+    .insert({ chat_id: chatId, lesson_id: lesson.id, total: qs.length }).select('id').single();
+  if (error || !b?.id) {
+    await api('sendMessage', { chat_id: chatId, text: `Bellashuv boshlanmadi: ${cut(String(error?.message ?? ''), 120)}` });
+    return;
+  }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `⚔️ <b>Jamoaviy bellashuv</b> · ${cut(String(lesson.title ?? ''), 70)}\n\n` +
+      `${qs.length} savol. Jamoangiz avtomatik aniqlanadi (A yoki B).\n` +
+      `To‘g‘ri javob = 1 ball. So‘rovnomalar pastda — 60 soniya.\n\n` +
+      `Natija: /bellashuv natija`,
+    parse_mode: 'HTML',
+  });
+  const pollIds: any[] = [];
+  for (let i = 0; i < qs.length; i++) {
+    const q = qs[i];
+    const opts = (Array.isArray(q.options) ? q.options : []).map(String).slice(0, 10);
+    if (opts.length < 2) continue;
+    const r: any = await api('sendPoll', {
+      chat_id: chatId,
+      question: cut(`${i + 1}/${qs.length} · ${String(q.body ?? '')}`, 290),
+      options: opts,
+      type: 'quiz',
+      correct_option_id: Math.max(0, Math.min(opts.length - 1, Number(q.correct_index ?? 0))),
+      is_anonymous: false,
+      open_period: 60,
+    });
+    const pid = String(r?.result?.poll_id ?? '');
+    if (pid) pollIds.push({ poll_id: pid, qindex: i });
+    await sleep(350);
+  }
+  if (pollIds.length) {
+    await sb.from('battle_polls').upsert(pollIds.map((x) => ({ ...x, battle_id: b.id })));
+  } else {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '⚠️ So‘rovnoma yuborilmadi — botga guruhda «So‘rovnoma yuborish» huquqini bering.',
+    });
+  }
+  logEvt(chatId, 'battle_start', `${no}-dars · ${pollIds.length} savol`);
+}
+
+/** poll_answer → ball yozish */
+async function battleAnswer(pollId: string, user: any, optionIds: number[]) {
+  const uid = Number(user?.id ?? 0);
+  if (!uid) return;
+  const { data: bp } = await sb.from('battle_polls')
+    .select('battle_id,qindex,correct').eq('poll_id', pollId).maybeSingle();
+  if (!bp) return;
+  const ok = Number((optionIds ?? [])[0] ?? -1) === Number((bp as any).correct ?? 0);
+  const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'A’zo';
+  const { data: prev } = await sb.from('battle_answers')
+    .select('correct,total').eq('battle_id', (bp as any).battle_id).eq('telegram_id', uid).maybeSingle();
+  await sb.from('battle_answers').upsert({
+    battle_id: (bp as any).battle_id,
+    telegram_id: uid,
+    team: teamOf(uid),
+    name,
+    correct: Number(prev?.correct ?? 0) + (ok ? 1 : 0),
+    total: Number(prev?.total ?? 0) + 1,
+    answered_at: new Date().toISOString(),
+  }, { onConflict: 'battle_id,telegram_id' });
+}
+
+/** /bellashuv natija — jamoalar hisobi */
+async function battleFinish(chatId: number) {
+  const { data: b } = await sb.from('battles').select('id,lesson_id,started_at')
+    .eq('chat_id', chatId).is('finished_at', null)
+    .order('started_at', { ascending: false }).limit(1).maybeSingle();
+  if (!b?.id) {
+    await api('sendMessage', { chat_id: chatId, text: 'Hozir faol bellashuv yo‘q. Boshlash: <code>/bellashuv 3</code>', parse_mode: 'HTML' });
+    return;
+  }
+  const { data: ans } = await sb.from('battle_answers')
+    .select('telegram_id,name,team,correct,total').eq('battle_id', b.id).limit(500);
+  await sb.from('battles').update({ finished_at: new Date().toISOString() }).eq('id', b.id);
+  const rows = (ans ?? []) as any[];
+  if (!rows.length) {
+    await api('sendMessage', { chat_id: chatId, text: '⚔️ Bellashuvda hech kim qatnashmadi.' });
+    return;
+  }
+  const sum = (t: string) => rows.filter((r) => r.team === t).reduce((s, r) => s + Number(r.correct ?? 0), 0);
+  const a = sum('A');
+  const bb = sum('B');
+  const winner = a === bb ? '🤝 Durang!' : a > bb ? '🏆 A jamoasi g‘olib!' : '🏆 B jamoasi g‘olib!';
+  const top = [...rows].sort((x, y) => Number(y.correct) - Number(x.correct)).slice(0, 3)
+    .map((r, i) => `${['🥇', '🥈', '🥉'][i]} ${cut(String(r.name ?? 'A’zo'), 40)} — ${r.correct} ball (${r.team})`).join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `⚔️ <b>Bellashuv natijasi</b>\n\n` +
+      `🅰 A jamoa: <b>${a}</b> ball\n🅱 B jamoa: <b>${bb}</b> ball\n\n${winner}\n\n` +
+      `<b>Eng faollar</b>\n${top}\n\nYana: <code>/bellashuv 1</code> · Havolalar: <code>/havolalar</code>`,
+    parse_mode: 'HTML',
+  });
+  logEvt(chatId, 'battle_result', `A ${a} : ${bb} B`);
+}
+
 /** /holat N — shu darsda qaysi material bor */
 async function sendStatus(chatId: number, noRaw: string) {
   const no = Number(String(noRaw).replace(/[^\d]/g, '')) || 0;
@@ -922,6 +1106,20 @@ async function sendStatus(chatId: number, noRaw: string) {
 
 /** kitob sahifasi rasmi: rasm bo‘lsa — photo, bo‘lmasa — document sifatida */
 async function sendSahifa(chatId: number, page: string, lessonRef: any) {
+  /* sahifa ilovadagi kitob beti bo'lsa — o'sha betning rasmi + havolasi */
+  const bookNo = Number((page.match(/\/kitob\/(\d{1,2})/) ?? [])[1] ?? 0);
+  if (!page.startsWith('tg:') && bookNo) {
+    const img = `https://samandarbek109-ship-it.github.io/medic_quiz/book/${String(bookNo).padStart(2, '0')}.jpg`;
+    const cap = `📄 <b>Sahifa</b> · ${cut(String(lessonRef.title ?? ''), 70)}\n` +
+      `<a href="${page}">Qoida va misollar bilan ochish ↗</a>`;
+    const r: any = await api('sendPhoto', { chat_id: chatId, photo: img, caption: cap, parse_mode: 'HTML' });
+    if (r?.ok) return true;
+    await api('sendMessage', {
+      chat_id: chatId, text: cap, parse_mode: 'HTML', disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: '📄 Sahifani ochish', url: page }]] },
+    });
+    return true;
+  }
   const src = page.startsWith('tg:') ? page.slice(3) : page;
   const link = `${FN}/tg-file?lesson=${lessonRef.id}&kind=page`;
   const cap =
@@ -1457,6 +1655,9 @@ const HELP = (admin: boolean) =>
   '/test 4 5 — 4-darsdan 5 savol\n' +
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
   '/dars 3 — 3-dars: video + sahifa + qoida + kitob (birga)\n' +
+  '/havolalar — hamma darsning video va sahifa havolasi (bir zumda)\n' +
+  '/bellashuv 3 — jamoaviy bellashuv (5 so‘rovnoma, A/B jamoa)\n' +
+  '/bellashuv natija — jamoalar hisobi\n' +
   '\n<b>Material yuklash (kanal/guruh/chat):</b>\n' +
   'Video yuboring, izohiga <code>3-dars</code> yozing — video birikadi.\n' +
   'Sahifa rasmi ham <code>3-dars</code> — sahifa birikadi.\n' +
@@ -2149,6 +2350,14 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('seed')) {
+      const what = String(reqUrl.searchParams.get('seed') ?? '');
+      if (what === 'rules') {
+        const msg = await seedRuleQuestions();
+        return new Response(`seed rules: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      return new Response('seed: noma’lum', { status: 400 });
+    }
     if (reqUrl.searchParams.get('hook')) {
       const r = await registerWebhook();
       const info: any = await api('getWebhookInfo', {});
@@ -2188,6 +2397,7 @@ export default async function handle(req: Request): Promise<Response> {
   /* 0) haqiqiy quiz poll — ovoz berildi */
   const pa = update.poll_answer;
   if (pa?.poll_id) {
+    try { await battleAnswer(String(pa.poll_id), pa.user, pa.option_ids ?? []); } catch { /* jim */ }
     const { data: link } = await sb.from('quiz_polls')
       .select('question_id,chat_id,correct_index').eq('poll_id', String(pa.poll_id)).maybeSingle();
     const uid = Number(pa.user?.id ?? 0);
@@ -2212,6 +2422,10 @@ export default async function handle(req: Request): Promise<Response> {
     const [kind, a, b] = String(cq?.data ?? '').split('|');
     try {
       if (kind === 'q' && a && b !== undefined) await onQuizAnswer(cq, a, b);
+      else if (kind === 'dars' && a) {
+        await api('answerCallbackQuery', { callback_query_id: cq.id });
+        await sendLesson(Number(cq.message?.chat?.id ?? 0), a);
+      }
       else if (kind === 'v' && a && b !== undefined) await onVote(cq, a, b);
       else await api('answerCallbackQuery', { callback_query_id: cq.id });
     } catch {
@@ -2273,6 +2487,12 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/test') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/sorovnoma') { await runPoll(chatId, rest, Number(row?.added_by ?? 0)); return new Response('ok'); }
     if (cmd === '/natija') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
+    if (cmd === '/bellashuv' || cmd === '/battl') {
+      if (/natija|hisob|score/i.test(rest)) await battleFinish(chatId);
+      else await battleStart(chatId, rest.replace(/natija|hisob|score/gi, ''));
+      return new Response('ok');
+    }
+    if (cmd === '/havolalar' || cmd === '/havola' || cmd === '/linklar') { await sendAllLinks(chatId, rest); return new Response('ok'); }
     if (cmd === '/javoblar' || cmd === '/kim') { await sendWho(chatId, Number(rest) || 0); return new Response('ok'); }
     if (cmd === '/qoida') {
       const lesson = await findLesson(Number(rest) || 1);
@@ -2361,6 +2581,8 @@ export default async function handle(req: Request): Promise<Response> {
       const low = qtext.toLowerCase();
       const plainQuery = !isCmd && qtext.length <= 160 && (mentioned || repliedToBot || text.length <= 70);
       const intent = !plainQuery ? '' :
+        /(bellashuv|batl|jamoa)/.test(low) ? 'bellashuv' :
+        /(havola|link|silka|manzil|qani video|video qani)/.test(low) ? 'havola' :
         /(test|savol|sinov|quiz)/.test(low) ? 'test' :
         /(reyting|reytingim|ball|o.?rin|kim oldinda|peshqadam)/.test(low) ? 'reyting' :
         /(natija|natijalar|javoblar)/.test(low) ? 'natija' :
@@ -2412,6 +2634,8 @@ export default async function handle(req: Request): Promise<Response> {
           return new Response('ok');
         }
         if (intent === 'dars') { await sendLesson(chatId, String(num || 1)); return new Response('ok'); }
+        if (intent === 'havola') { await sendAllLinks(chatId, num ? String(num) : ''); return new Response('ok'); }
+        if (intent === 'bellashuv') { await battleStart(chatId, String(num || 1)); return new Response('ok'); }
       }
 
       if (cmd && (await ownerCommand(cmd, rest, msg, prof))) return new Response('ok');
@@ -2451,6 +2675,12 @@ export default async function handle(req: Request): Promise<Response> {
         return new Response('ok');
       }
       if (cmd === '/reyting') { await sendAppRating(chatId); return new Response('ok'); }
+      if (cmd === '/bellashuv' || cmd === '/battl') {
+        if (/natija|hisob|score/i.test(rest)) await battleFinish(chatId);
+        else await battleStart(chatId, rest.replace(/natija|hisob|score/gi, ''));
+        return new Response('ok');
+      }
+      if (cmd === '/havolalar' || cmd === '/havola' || cmd === '/linklar') { await sendAllLinks(chatId, rest); return new Response('ok'); }
       if (cmd === '/natija') {
         await sendScore(chatId, Number(rest) || 0);
         return new Response('ok');
@@ -2577,7 +2807,9 @@ export default async function handle(req: Request): Promise<Response> {
           'Darslar, testlar, jonli darslar, guruh chati — hammasi shu ilovada.\n\n' +
           '💳 <b>To‘lov qildingizmi?</b> Chek rasmini shu chatga yuboring — ustozga darhol boradi.\n\n' +
           '🤖 <b>AI ustoz:</b> /ai savol deb yozing.\n' +
-          '📝 <b>Interaktiv test:</b> /test 1 3 — tugmani bosib javob berasiz.\n\n' +
+          '📝 <b>Interaktiv test:</b> /test 1 3 — tugmani bosib javob berasiz.\n' +
+          '🔗 <b>Barcha havolalar:</b> /havolalar — video + sahifa\n' +
+          '⚔️ <b>Jamoaviy bellashuv:</b> /bellashuv 3\n\n' +
           'Pastdagi tugma orqali kiring 👇',
         parse_mode: 'HTML', reply_markup: kb(),
       });
@@ -2593,6 +2825,12 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/test' || cmd === '/quiz') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/reyting') { await sendAppRating(chatId); return new Response('ok'); }
     if (cmd === '/natija') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
+    if (cmd === '/bellashuv' || cmd === '/battl') {
+      if (/natija|hisob|score/i.test(rest)) await battleFinish(chatId);
+      else await battleStart(chatId, rest.replace(/natija|hisob|score/gi, ''));
+      return new Response('ok');
+    }
+    if (cmd === '/havolalar' || cmd === '/havola' || cmd === '/linklar') { await sendAllLinks(chatId, rest); return new Response('ok'); }
     if (cmd === '/javoblar' || cmd === '/kim') { await sendWho(chatId, Number(rest) || 0); return new Response('ok'); }
     if (cmd === '/sorovnoma') { await runPoll(chatId, rest, fromId); return new Response('ok'); }
     if (cmd === '/debug') {

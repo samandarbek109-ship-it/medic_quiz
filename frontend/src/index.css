@@ -2748,3 +2748,51 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
 .aura-app main[class*="pb-[104px]"] { padding-bottom: calc(104px + var(--tg-safe-bottom, 0px)); }
 .aura-app main[class*="pb-[86px]"] { padding-bottom: calc(86px + var(--tg-safe-bottom, 0px)); }
 .sheet { padding-bottom: calc(16px + var(--tg-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+
+/* ================= Kitob (23 sahifa) ================= */
+.book-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.book-tile {
+  position: relative; display: flex; flex-direction: column; gap: 3px; text-align: left;
+  background: var(--tg-sec); border: 1px solid var(--tg-line); border-radius: 14px;
+  overflow: hidden; padding: 0 0 9px; transition: transform .12s ease;
+}
+.book-tile:active { transform: scale(.98); }
+.book-thumb { width: 100%; height: 84px; object-fit: cover; display: block; }
+.book-tile-no {
+  position: absolute; top: 6px; left: 6px; min-width: 22px; height: 22px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 999px;
+  background: rgba(8, 13, 23, .72); color: #fff; font-size: 11.5px; font-weight: 700; backdrop-filter: blur(6px);
+}
+.book-tile-t { padding: 0 9px; font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+.book-tile-a { padding: 0 9px; font-size: 13px; color: var(--tg-accent); opacity: .9; }
+
+.book-hero { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--tg-line); }
+.book-cover { width: 100%; height: 132px; object-fit: cover; display: block; }
+.book-hero-tx {
+  position: absolute; inset: auto 0 0 0; padding: 26px 12px 10px;
+  background: linear-gradient(to top, rgba(6, 10, 18, .88), rgba(6, 10, 18, 0));
+}
+.book-no {
+  flex: none; width: 26px; height: 26px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--tg-surface-2); color: var(--tg-accent); font-size: 12.5px; font-weight: 700;
+}
+.ar-title { font-size: 15px; color: var(--tg-accent); }
+.book-ex {
+  background: var(--tg-surface); border: 1px solid var(--tg-line); border-radius: 12px; padding: 8px 10px;
+}
+.book-ar { font-size: 17px; line-height: 1.9; text-align: right; }
+.book-uz { font-size: 12.5px; color: var(--tg-hint); margin-top: 2px; }
+.book-task {
+  display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px;
+  background: rgba(61, 111, 245, .1); border: 1px solid rgba(61, 111, 245, .22);
+  color: var(--tg-text); border-radius: 12px; padding: 9px 10px;
+}
+.book-rule-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 12px; }
+.sahifa-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+  background: var(--tg-sec); border: 1px solid var(--tg-line); border-radius: 14px;
+}
+.sahifa-ic {
+  flex: none; width: 34px; height: 34px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--tg-surface-2); font-size: 17px;
+}

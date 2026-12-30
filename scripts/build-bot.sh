@@ -5,13 +5,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cp supabase/functions/tg-bot/main.ts frontend/tmp-main.build.ts
+cp supabase/functions/tg-bot/book.ts frontend/tmp-book.build.ts
+cp supabase/functions/tg-bot/seed.ts frontend/tmp-seed.build.ts
 python3 - <<'PY'
 p = 'frontend/tmp-main.build.ts'
 s = open(p).read().replace("from 'npm:@supabase/supabase-js@2'", "from '@supabase/supabase-js'", 1)
+s = s.replace("from './book.ts'", "from './tmp-book.build.ts'")
+s = s.replace("from './seed.ts'", "from './tmp-seed.build.ts'")
 open(p, 'w').write(s)
 PY
 (cd frontend && ./node_modules/.bin/esbuild ./tmp-main.build.ts --bundle --format=esm \
   --platform=browser --target=es2020 --minify --outfile=../supabase/functions/tg-bot/runtime.js)
-rm -f frontend/tmp-main.build.ts
+rm -f frontend/tmp-main.build.ts frontend/tmp-book.build.ts frontend/tmp-seed.build.ts
 E=$(./frontend/node_modules/.bin/esbuild supabase/functions/tg-bot/main.ts --format=esm --loader:.ts=ts --log-level=error > /dev/null && echo ok)
 echo "runtime.js: $(du -h supabase/functions/tg-bot/runtime.js | cut -f1) · sintaksis: $E"

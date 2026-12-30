@@ -4,7 +4,8 @@ import { call, guestCatalog, fmtDate, tgMedia, tgFileUrl } from '../lib/api';
 import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
-import YouTubeLessons from '../components/YouTubeLessons';
+import { BookRule } from './Book';
+import { bookPageNo, pageForLesson } from '../lib/book';
 
 /* ---------------- YouTube havolasidan ID ajratish ---------------- */
 export function ytId(url?: string | null): string | null {
@@ -553,7 +554,6 @@ export default function StudentLessons() {
   if (lesson) {
     const task = lesson.tasks?.[0];
     const videoSrc = tgMedia(lesson.video_url, lesson.id, 'video');
-    const pdfSrc = tgMedia(lesson.pdf_url, lesson.id, 'pdf');
     return (
       <div className="space-y-3">
         <button onClick={() => { setOpenId(null); haptic(); }} className="back-link">← Darslar ro‘yxati</button>
@@ -599,8 +599,17 @@ export default function StudentLessons() {
               <VideoBox url={lesson.video_url} />
             )}
 
-            {/* kitob sahifasi — ustoz kanalga tashlagan rasm (tg:file_id) proksi orqali */}
-            {!noPage && (
+            {/* sahifa: kitob beti (bazadagi page_url) yoki ustoz kanalga tashlagan rasm */}
+            {bookPageNo(lesson.page_url) ? (
+              <button className="sahifa-row" onClick={() => { haptic('light'); nav(`/kitob/${bookPageNo(lesson.page_url)}`); }}>
+                <span className="sahifa-ic">📄</span>
+                <span className="flex-1 min-w-0 text-left">
+                  <span className="block text-[13px] font-semibold">Sahifa · {bookPageNo(lesson.page_url)}-bet</span>
+                  <span className="block text-[11.5px] text-tg-hint">Kitobchadagi qoida va misollar</span>
+                </span>
+                <span className="text-tg-accent text-[12px]">ochish ›</span>
+              </button>
+            ) : !noPage && (
               <div className="card overflow-hidden p-0">
                 <a href={tgFileUrl(lesson.id, 'page')} target="_blank" rel="noreferrer" className="block">
                   <img
@@ -640,7 +649,10 @@ export default function StudentLessons() {
 
         {tab === 'test' && (guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
-          : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
+          : <>
+              <BookRule orderIndex={lesson.order_index ?? pageForLesson(lesson.order_index)} />
+              <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />
+            </>)}
 
         {tab === 'karta' && (guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
@@ -650,26 +662,6 @@ export default function StudentLessons() {
           <>
             <LessonBoard lessonId={lesson.id} />
             {!guest && <LessonAnswers lessonId={lesson.id} />}
-
-            {lesson.pdf_url && (
-              <a href={pdfSrc} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
-                <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
-              </a>
-            )}
-
-            {task && (
-              <div className="card p-4 space-y-2">
-                <p className="text-xs text-tg-hint">Vazifa</p>
-                <p className="font-semibold text-sm">{task.title}</p>
-                <p className="text-[11px] text-tg-hint">Muddat: {fmtDate(task.deadline_at)} · Maks: {task.max_score} ball</p>
-                {task.kind === 'test' && !guest && (
-                  <button onClick={() => haptic('light')} className="btn-primary w-full py-2 text-sm">📝 Testni shu yerda ishlash</button>
-                )}
-                {task.kind === 'recitation' && !guest && (
-                  <button onClick={() => nav('/recitation')} className="btn-primary w-full py-2 text-sm">🎬 Video yodlash topshirish</button>
-                )}
-              </div>
-            )}
 
             {!guest && (
               <button disabled={busy} onClick={complete} className="btn-primary w-full py-3 disabled:opacity-50">
@@ -741,47 +733,7 @@ export default function StudentLessons() {
         )}
       </section>
 
-      {!guest && (
-        <div className="home-tiles">
-          <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
-            <span className="tile-ico">🤖</span>
-            <span className="tile-t">AI ustoz</span>
-            <span className="tile-s">Savol bering — darhol javob</span>
-          </button>
-          <button className="tile tile-game" onClick={() => { haptic('light'); nav('/games'); }}>
-            <span className="tile-ico">🎮</span>
-            <span className="tile-t">So‘z o‘yini</span>
-            <span className="tile-s">Lug‘atni mustahkamlash</span>
-          </button>
-        </div>
-      )}
 
-      {!guest && (
-        <YouTubeLessons
-          renderLesson={(no: number) => {
-            const list: any[] = cat?.lessons ?? [];
-            // faqat shu raqamli dars: «4-dars …» — boshqa dars aralashmaydi
-            const hit = list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title ?? '')));
-            if (!hit) {
-              return (
-                <p className="text-[12px] text-tg-hint px-3 py-3">
-                  {no ? `${no}-dars uchun material hali qo‘shilmagan.` : 'Bu video uchun dars raqami aniqlanmadi.'}
-                </p>
-              );
-            }
-            return (
-              <div className="space-y-2 px-2 pb-2">
-                <p className="text-[12px] font-semibold text-tg-accent px-1">{hit.title}</p>
-                <LessonNote lessonId={hit.id} />
-                <LessonQuiz lessonId={hit.id} reloadCatalog={reload} />
-                <LessonCards lessonId={hit.id} />
-                <LessonBoard lessonId={hit.id} />
-                {!guest && <LessonAnswers lessonId={hit.id} />}
-              </div>
-            );
-          }}
-        />
-      )}
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 
