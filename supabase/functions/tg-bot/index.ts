@@ -68,7 +68,8 @@ async function load(): Promise<Mod> {
 Deno.serve(async (req) => {
   const params = new URL(req.url).searchParams;
   if (params.has('reload')) { mod = null; loading = null; }
-  if (req.method === 'GET' && !params.has('boot') && !params.has('reload') && !params.has('hook')) {
+  const passthrough = ['boot', 'reload', 'hook', 'cron'].some((k) => params.has(k));
+  if (req.method === 'GET' && !passthrough) {
     try {
       const m = await load();
       return new Response(`tg-bot ok · ${m.version ?? 'v21'}`, {
