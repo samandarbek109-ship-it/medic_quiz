@@ -23,3 +23,20 @@ v20 da qo'shilgan:
 - **`/holat N`** — darsda nima bor, nima yo'q
 - guruhda tabiiy savol («3-darsni tashla») → shu paket
 - bot profil: nomi, tavsifi, buyruqlar menyusi, menu tugmasi, profil rasmi (`setMyProfilePhoto`)
+
+## Hodisa (2026-12-30): bot jim qoldi — sabab va tuzatish
+
+**Sabab:** vaqtinchalik sinov funksiyasi (maxfiy kalitni neytrallash uchun patch qilingan runtime)
+`setWebhook` ni **secret_token'siz** qayta o'rnatgan. Telegram update'larni yubora boshlagan,
+funksiya esa `x-telegram-bot-api-secret-token` ni kutib **403** qaytargan →
+`getWebhookInfo.last_error_message = "Wrong response from the webhook: 403 Forbidden"`.
+
+**Tuzatish:**
+- `registerWebhook()` endi `SECRET` bo'lmasa **umuman tegilmaydi** (log: `webhook · secret yo'q`).
+- Tiklash/diagnostika: `GET /functions/v1/tg-hook` (holat) yoki `?set=1` (secret bilan qayta o'rnatish).
+- `tg-bot?hook=1` ham xuddi shu ishni qiladi.
+
+**Qo'shimcha mustahkamlash:**
+- Loader endi runtime'ni bazadagi zaxira nusxadan ham oladi (`app_settings.bot_runtime`) —
+  GitHub uzilsa ham bot ishlaydi.
+- Brend sozlamalari (setMyName/Description) 6 soatda bir marta uriniladi — Telegram 429 limiti to'planmaydi.
