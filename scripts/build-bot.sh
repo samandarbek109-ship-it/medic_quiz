@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# tg-bot runtime'ini yig'ish: supabase/functions/tg-bot/main.ts → runtime.js
+# Bot kodini o'zgartirgandan keyin SHU skriptni ishlating va ikkala faylni commit qiling.
+# (index.ts — loader; u o'zgarmaydi.)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cp supabase/functions/tg-bot/main.ts frontend/tmp-main.build.ts
+python3 - <<'PY'
+p = 'frontend/tmp-main.build.ts'
+s = open(p).read().replace("from 'npm:@supabase/supabase-js@2'", "from '@supabase/supabase-js'", 1)
+open(p, 'w').write(s)
+PY
+(cd frontend && ./node_modules/.bin/esbuild ./tmp-main.build.ts --bundle --format=esm \
+  --platform=browser --target=es2020 --minify --outfile=../supabase/functions/tg-bot/runtime.js)
+rm -f frontend/tmp-main.build.ts
+E=$(./frontend/node_modules/.bin/esbuild supabase/functions/tg-bot/main.ts --format=esm --loader:.ts=ts --log-level=error > /dev/null && echo ok)
+echo "runtime.js: $(du -h supabase/functions/tg-bot/runtime.js | cut -f1) · sintaksis: $E"
