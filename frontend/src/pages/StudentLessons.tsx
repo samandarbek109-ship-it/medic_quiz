@@ -58,14 +58,16 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
   const [res, setRes] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [setId, setSetId] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback((which?: string | null) => {
     setData(null); setErr(null); setRes(null); setIdx(0); setAns([]);
-    call<any>('lesson_quiz', { lessonId }).then(setData).catch((e) => setErr(e.message));
+    call<any>('lesson_quiz', { lessonId, ...(which ? { testId: which } : {}) })
+      .then(setData).catch((e) => setErr(e.message));
   }, [lessonId]);
-  useEffect(load, [load]);
+  useEffect(() => { load(setId); }, [load, setId]);
 
-  if (err) return <ErrorBox text={err} onRetry={load} />;
+  if (err) return <ErrorBox text={err} onRetry={() => load(setId)} />;
   if (!data) return <Spinner label="Test yuklanmoqda…" />;
 
   const qs: any[] = data.questions ?? [];
@@ -111,7 +113,7 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
           })}
         </div>
 
-        <button onClick={() => { haptic('light'); reloadCatalog(); load(); }} className="btn-primary w-full py-3">
+        <button onClick={() => { haptic('light'); reloadCatalog(); load(setId); }} className="btn-primary w-full py-3">
           🔁 Yana ishlash
         </button>
       </div>
@@ -120,7 +122,9 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
 
   const q = qs[idx];
   const picked = ans[idx];
+  const correctIdx = Number(q.correct ?? q.correct_index ?? -1);
   const last = idx === qs.length - 1;
+  const sets: any[] = data.sets ?? [];
 
   const submit = async () => {
     setBusy(true);
@@ -135,9 +139,23 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
 
   return (
     <div className="space-y-2.5">
+      {sets.length > 1 && (
+        <div className="quiz-sets">
+          {sets.map((st: any) => (
+            <button
+              key={st.id}
+              onClick={() => { haptic('light'); setSetId(st.id); }}
+              className={`quiz-set ${st.id === data.test.id ? 'on' : ''}`}
+            >
+              <span className="block truncate">{st.title}</span>
+              <span className="block text-[10.5px] opacity-70">{st.count} savol</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="card p-4">
         <div className="flex items-center justify-between text-[12px] text-tg-hint mb-2">
-          <span>{data.test.title || 'Dars testi'}</span>
+          <span className="truncate">{data.test.title || 'Dars testi'}</span>
           <span className="tabular">{idx + 1} / {qs.length}</span>
         </div>
         <div className="h-1.5 bg-tg-surface rounded-full overflow-hidden mb-3">
@@ -145,18 +163,32 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
         </div>
         <p className="text-[15.5px] font-semibold leading-snug">{q.body}</p>
         <div className="mt-3 space-y-2">
-          {(q.options ?? []).map((opt: string, i: number) => (
-            <button
-              key={i}
-              onClick={() => { const cp = [...ans]; cp[idx] = i; setAns(cp); haptic('light'); }}
-              className={`quiz-opt ${picked === i ? 'on' : ''}`}
-            >
-              <span className="quiz-opt-lb">{String.fromCharCode(65 + i)}</span>
-              <span className="flex-1 text-left">{opt}</span>
-              {picked === i && <span className="text-[13px]">✓</span>}
-            </button>
-          ))}
+          {(q.options ?? []).map((opt: string, i: number) => {
+            const locked = picked !== undefined;
+            const isRight = locked && i === correctIdx;
+            const isWrongPick = locked && picked === i && i !== correctIdx;
+            return (
+              <button
+                key={i}
+                disabled={locked}
+                onClick={() => { const cp = [...ans]; cp[idx] = i; setAns(cp); haptic('light'); }}
+                className={`quiz-opt ${picked === i ? 'on' : ''} ${isRight ? 'right' : ''} ${isWrongPick ? 'wrong' : ''}`}
+              >
+                <span className="quiz-opt-lb">{String.fromCharCode(65 + i)}</span>
+                <span className="flex-1 text-left">{opt}</span>
+                {isRight && <span className="text-[13px]">✓</span>}
+                {isWrongPick && <span className="text-[13px]">✕</span>}
+              </button>
+            );
+          })}
         </div>
+        {picked !== undefined && (
+          <p className={`quiz-fb ${picked === correctIdx ? 'ok' : 'bad'}`}>
+            {picked === correctIdx
+              ? '✅ To‘g‘ri!'
+              : `❌ Noto‘g‘ri — to‘g‘ri javob: ${String.fromCharCode(65 + correctIdx)}) ${q.options?.[correctIdx] ?? ''}`}
+          </p>
+        )}
       </div>
 
       <div className="flex gap-2">
@@ -237,6 +269,61 @@ function LessonBoard({ lessonId }: { lessonId: string }) {
   );
 }
 
+/* ---------------- kim qaysi javobni belgilagan (ustoz/admin) ---------------- */
+function LessonAnswers({ lessonId }: { lessonId: string }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    setBusy(true); setErr(null);
+    call<any>('lesson_answers', { lessonId })
+      .then((r) => setData(r))
+      .catch((e) => setErr(e.message))
+      .finally(() => setBusy(false));
+  }, [lessonId]);
+
+  return (
+    <div className="card p-4">
+      <button
+        onClick={() => { haptic('light'); const n = !open; setOpen(n); if (n && !data) load(); }}
+        className="flex items-center gap-2 w-full text-left"
+      >
+        <span className="text-[14px] font-semibold flex-1">👁 Kim qaysi javobni belgilagan</span>
+        <span className="text-tg-hint text-[12px]">{busy ? '…' : open ? 'yig‘ish ▲' : 'ochish ▼'}</span>
+      </button>
+
+      {open && err && <p className="text-[12.5px] text-tg-hint mt-2">{err}</p>}
+      {open && !err && busy && <Spinner label="Yuklanmoqda…" />}
+      {open && !err && !busy && data && (data.rows ?? []).length === 0 && (
+        <p className="text-[12.5px] text-tg-hint mt-2">Hali hech kim bu dars testini ishlamagan.</p>
+      )}
+      {open && !err && (data?.rows ?? []).map((q: any, qi: number) => (
+        <div key={q.id} className="qa-block">
+          <p className="qa-q">{qi + 1}. {q.body}</p>
+          <div className="qa-opts">
+            {(q.options ?? []).map((o: string, i: number) => (
+              <span key={i} className={`qa-opt ${i === q.correct ? 'right' : ''}`}>
+                {String.fromCharCode(65 + i)}) {o}
+              </span>
+            ))}
+          </div>
+          <div className="qa-picks">
+            {(q.picks ?? []).map((pk: any, k: number) => (
+              <span key={k} className={`qa-pick ${pk.ok ? 'ok' : 'bad'}`}>
+                {pk.ok ? '✓' : '✕'} {pk.name}
+                {pk.given != null ? ` — ${String.fromCharCode(65 + Number(pk.given))}` : ''}
+                <span className="qa-src">{pk.src === 'telegram' ? 'tg' : 'ilova'}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ---------------- flehkardlar ---------------- */
 function LessonCards({ lessonId }: { lessonId: string }) {
   const [cards, setCards] = useState<any[] | null>(null);
@@ -279,7 +366,7 @@ function LessonCards({ lessonId }: { lessonId: string }) {
     <div className="space-y-2.5">
       <div className="flex items-center justify-between px-1 text-[12px] text-tg-hint">
         <span>🃏 {i + 1} / {cards.length}</span>
-        <span>{earned > 0 ? `+${earned} ball yig‘ildi` : 'har karta uchun +2 ball'}</span>
+        <span>{earned > 0 ? `+${earned} ball yig‘ildi` : 'har karta uchun +1 ball'}</span>
       </div>
 
       <button onClick={() => { setFlip((v) => { const n = !v; if (n) award(c); return n; }); haptic('medium'); }}
@@ -294,7 +381,7 @@ function LessonCards({ lessonId }: { lessonId: string }) {
         <button onClick={next} className="btn-primary flex-1 py-3">Keyingi →</button>
       </div>
       <p className="text-[11.5px] text-tg-hint text-center">
-        Flehkardlar lug‘atni yodlash uchun · kuniga har karta bir marta ball beradi
+        Flehkardlar lug‘atni yodlash uchun · kuniga har karta bir marta +1 ball
       </p>
     </div>
   );
@@ -415,6 +502,7 @@ export default function StudentLessons() {
 
         <LessonNote lessonId={lesson.id} />
         <LessonBoard lessonId={lesson.id} />
+        {!guest && <LessonAnswers lessonId={lesson.id} />}
 
         {(guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
@@ -505,6 +593,8 @@ export default function StudentLessons() {
                 <LessonNote lessonId={hit.id} />
                 <LessonQuiz lessonId={hit.id} reloadCatalog={reload} />
                 <LessonCards lessonId={hit.id} />
+                <LessonBoard lessonId={hit.id} />
+                {!guest && <LessonAnswers lessonId={hit.id} />}
               </div>
             );
           }}

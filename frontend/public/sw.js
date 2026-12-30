@@ -3,7 +3,7 @@
  * 2) /assets/ fayllari barqaror nomli (app.js, StudentChat.js ...) — hech qachon
  *    404 bo'lmaydi. Tarmoq birinchi (no-cache = 304 bilan tez), tarmoq yo'q
  *    bo'lsa keshdan. Shunday qilib deploy'dan keyin ham har doim YANGI versiya. */
-const VERSION = 'mq-v9';
+const VERSION = 'mq-v10';
 const CACHE = `${VERSION}-assets`;
 
 self.addEventListener('install', (event) => {
