@@ -50,24 +50,6 @@ export default function Leaderboard({ compact = false }: { compact?: boolean }) 
         ))}
       </div>
 
-      {me && (
-        <div className="card p-3 flex items-center gap-3 tint-btn">
-          <span className="w-7 text-[13px] font-semibold text-tg-accent text-center">{me.rank ?? '—'}</span>
-          <img src={avatar(me)} alt="" className="w-10 h-10 rounded-full object-cover" loading="lazy" />
-          <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-medium truncate">{me.name} <span className="text-tg-hint">(siz)</span></p>
-            <p className="text-[11.5px] text-tg-hint truncate">
-              {tab === 'points'
-                ? `${me.quiz} test · ${me.cards} karta · ${me.stars} ⭐`
-                : `${me.tests} urinish · ${me.stars} ⭐`}
-            </p>
-          </div>
-          <span className="text-[16px] font-semibold text-tg-accent tabular">
-            {tab === 'points' ? me.points : me.tests}
-          </span>
-        </div>
-      )}
-
       {top.length === 0 && (
         <p className="card p-4 text-center text-[13px] text-tg-hint">
           Hozircha natijalar yo‘q — darsdagi testni yechib musobaqani boshlang!

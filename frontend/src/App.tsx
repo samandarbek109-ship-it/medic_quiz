@@ -4,6 +4,7 @@ import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from '.
 import { call, hasBackend, avatarUrl } from './lib/api';
 import { AudioDock } from './components/AudioRoom';
 import { peek } from './lib/cache';
+import { panelSections, type PanelSection } from './lib/panelSections';
 
 // Sahifalar lazy — birinchi ochilish tez bo'lishi uchun (code splitting)
 const StudentLessons = lazy(() => import('./pages/StudentLessons'));
@@ -28,7 +29,7 @@ type Profile = {
   is_blocked?: boolean;
 };
 
-/* ---------------- Telegram uslubidagi ikonkalar ---------------- */
+/* ---------------- Telegram uslubidagi ikonkalar (bir xil qalinlik) ---------------- */
 const I = {
   book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H19v16.5H6.5A2.5 2.5 0 0 0 4 22z',
   video: 'M15 10.5 21 7v10l-6-3.5M3 7.5A1.5 1.5 0 0 1 4.5 6h9A1.5 1.5 0 0 1 15 7.5v9A1.5 1.5 0 0 1 13.5 18h-9A1.5 1.5 0 0 1 3 16.5z',
@@ -39,12 +40,14 @@ const I = {
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
   star: 'M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.9z',
+  menu: 'M4 7h16M4 12h16M4 17h10',
+  check: 'M4.5 12.5 9.5 17.5 19.5 6.5',
 };
 
-function Icon({ d, active }: { d: string; active?: boolean }) {
+function Icon({ d, active, size = 22 }: { d: string; active?: boolean; size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.8}
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor"
+      strokeWidth={active ? 2 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
@@ -101,10 +104,14 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 44;
+const APP_V = 45;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
+
+type Rank = { rank: number; score: number; total: number };
+type Progress = { done: number; total: number; ready: boolean; finished: { id: string; title: string }[] };
+type ProfStat = Progress & { rank: Rank | null };
 
 function Shell() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -115,6 +122,8 @@ function Shell() {
   });
   const [viewOpen, setViewOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profOpen, setProfOpen] = useState(false);
+  const [panelList, setPanelList] = useState<PanelSection[]>([]);
   const setView = (v: 'admin' | 'teacher' | 'student' | null) => {
     setViewAs(v);
     try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* ignore */ }
@@ -138,6 +147,8 @@ function Shell() {
   useEffect(() => {
     showBackButton(loc.pathname !== '/', () => window.history.back());
   }, [loc.pathname]);
+
+  useEffect(() => panelSections.subscribe(() => setPanelList([...panelSections.list()])), []);
 
   // bo'sh vaqtda chat chunk'ini oldindan yuklaymiz — chat bir zumda ochiladi
   useEffect(() => {
@@ -174,7 +185,6 @@ function Shell() {
         .catch(() => { /* jim */ });
     };
     check();
-    // ilovaga qaytib kelganda ham tekshiramiz (uzoq ochiq qolgan bo'lsa)
     const onVis = () => { if (document.visibilityState === 'visible') check(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { dead = true; document.removeEventListener('visibilitychange', onVis); };
@@ -219,6 +229,25 @@ function Shell() {
     return () => { dead = true; clearTimeout(t); clearInterval(iv); };
   }, []);
 
+  /* profil oynasi: bajarilgan darslar + reytingdagi o'rin (keshdan darhol, keyin yangilanadi) */
+  const [prog, setProg] = useState<ProfStat>(() => {
+    const cat = peek<any>('catalog');
+    const res = peek<any>('results');
+    return { ...readProgress(cat), rank: readRank(res) };
+  });
+  useEffect(() => {
+    if (!profOpen) return;
+    let dead = false;
+    Promise.all([
+      call<any>('catalog').catch(() => peek<any>('catalog')),
+      call<any>('results').catch(() => peek<any>('results')),
+    ]).then(([cat, res]) => {
+      if (dead) return;
+      setProg({ ...readProgress(cat), rank: readRank(res) });
+    }).catch(() => { /* kesh bilan qolamiz */ });
+    return () => { dead = true; };
+  }, [profOpen]);
+
   if (loading) {
     return (
       <div className="min-h-full px-4 pt-6">
@@ -243,9 +272,9 @@ function Shell() {
   const role: 'admin' | 'teacher' | 'student' = realRole === 'admin' && viewAs ? viewAs : realRole;
   const blocked = !!profile?.is_blocked;
   const isChat = loc.pathname === '/chat';
+  const fullName = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || 'O‘quvchi';
 
-
-  // pastki panel — faqat eng muhim 4 ta yo'nalish (qolganlari shu bo'limlar ichida)
+  // pastki panel — faqat 3 ta asosiy yo'nalish
   const tabs: Tab[] = blocked
     ? [{ to: '/chat', icon: 'chat', name: 'Guruhlar' }, { to: '/finance', icon: 'wallet', name: 'To‘lov' }]
     : role === 'student'
@@ -266,7 +295,7 @@ function Shell() {
             { to: '/results', icon: 'chart', name: 'Reyting' },
           ];
 
-  /* avatar → barcha qo'shimcha funksiyalar ustun (ro'yxat) ko'rinishida */
+  /* menyu — barcha qo'shimcha funksiyalar ustun ko'rinishida */
   const menuItems = [
     { to: '/', icon: '📖', name: 'Darslar' },
     { to: '/tests', icon: '📝', name: 'Testlar' },
@@ -276,54 +305,114 @@ function Shell() {
     { to: '/agent', icon: '🧠', name: 'Sun’iy intellekt ustoz' },
     { to: '/games', icon: '🎮', name: 'O‘yinlar' },
     { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
-    ...(role === 'teacher' || role === 'admin' ? [{ to: '/teacher', icon: '👨‍🏫', name: 'Ustoz paneli' }] : []),
-    ...(role === 'admin' ? [{ to: '/admin', icon: '🛡', name: 'Admin panel' }] : []),
   ];
 
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
-      {/* yuqori chap burchakda faqat profil rasmi — bosilsa funksiyalar ustuni ochiladi */}
-      <header className="tg-header sticky top-0 z-30 flex items-center px-3 h-[56px]">
-        <button className="profile-btn" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="profil va bo‘limlar">
-          <img
-            src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
-            className="avatar w-10 h-10" alt="" loading="lazy" decoding="async"
-          />
-          <span className={`profile-dot ${blocked ? 'bad' : 'ok'}`} />
-        </button>
+      {/* yuqori chap: profil surati + yonida bitta ikonka. Boshqa tugma yo'q. */}
+      <header className="tg-header sticky top-0 z-30">
+        <div className="hg">
+          <button className="prof" onClick={() => { setProfOpen(true); haptic('light'); }} aria-label="profil, natijalar va o‘rin">
+            <img
+              src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
+              className="avatar w-10 h-10" alt="" decoding="async"
+            />
+            <span className={`profile-dot ${blocked ? 'bad' : 'ok'}`} />
+          </button>
+          <button className="hg-menu" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="bo‘limlar">
+            <Icon d={I.menu} size={22} />
+          </button>
+        </div>
       </header>
 
-      {/* funksiyalar ustuni (profil + ro'yxat) */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setMenuOpen(false)}>
-          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+      {/* PROFIL: bajarilgan darslar + reytingdagi o'rin */}
+      {profOpen && (
+        <div className="sheet-wrap" onClick={() => setProfOpen(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="act-handle" />
-            <div className="flex items-center gap-3 mb-3">
-              <img src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
-                className="avatar w-11 h-11" alt="" />
+            <div className="prof-top">
+              <img src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)} className="avatar w-14 h-14" alt="" />
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-semibold truncate">{profile?.first_name} {profile?.last_name}</p>
-                <p className="text-[12px] text-tg-hint truncate">
+                <p className="prof-name">{fullName}</p>
+                <p className="prof-role">
                   {profile?.username ? `@${profile.username} · ` : ''}
                   {role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
                 </p>
               </div>
               {realRole === 'admin' && (
-                <button className="view-chip" onClick={() => { setMenuOpen(false); setViewOpen(true); haptic('light'); }}>
+                <button className="view-chip" onClick={() => { setProfOpen(false); setViewOpen(true); haptic('light'); }}>
                   <span>👁</span><span className="view-chip-tx">{viewAs ? VIEW_LABEL[viewAs] : 'Ko‘rinish'}</span>
                 </button>
               )}
             </div>
-            <p className="seen-title">Bo‘limlar</p>
-            <div className="msg-acts">
+
+            <div className="stat-row">
+              <button className="stat" onClick={() => { setProfOpen(false); haptic('light'); nav('/results'); }}>
+                <span className="stat-k">Reytingdagi o‘rningiz</span>
+                <span className="stat-v">{prog.rank ? `${prog.rank.rank}-o‘rin` : '—'}</span>
+                <span className="stat-s">{prog.rank ? `${prog.rank.score} ball · ${prog.rank.total} o‘quvchi` : 'hali ball yo‘q'}</span>
+              </button>
+              <div className="stat">
+                <span className="stat-k">Bajarilgan darslar</span>
+                <span className="stat-v">{prog.done}/{prog.total || '—'}</span>
+                <span className="stat-s">{prog.total ? `${Math.round((prog.done / prog.total) * 100)}% tugallandi` : 'yuklanmoqda…'}</span>
+              </div>
+            </div>
+
+            <p className="seen-title">Tugatilgan darslar</p>
+            {prog.finished.length === 0 ? (
+              <p className="sheet-empty">Hali dars tugatilmagan. Birinchi darsdan boshlang — video, test va kartalar bir joyda.</p>
+            ) : (
+              <div className="done-list">
+                {prog.finished.slice(0, 6).map((l) => (
+                  <div key={l.id} className="done-item">
+                    <span className="done-ic"><Icon d={I.check} size={15} /></span>
+                    <span className="flex-1 min-w-0 truncate">{l.title}</span>
+                  </div>
+                ))}
+                {prog.finished.length > 6 && <p className="sheet-empty">yana {prog.finished.length - 6} dars</p>}
+              </div>
+            )}
+
+            <div className="sheet-actions">
+              <button className="btn-soft" onClick={() => { setProfOpen(false); haptic('light'); nav('/results'); }}>Reyting va natijalar</button>
+              <button className="btn-soft" onClick={() => { setProfOpen(false); haptic('light'); nav('/'); }}>Darslarga o‘tish</button>
+            </div>
+            <button className="act-close" onClick={() => setProfOpen(false)}>Yopish</button>
+          </div>
+        </div>
+      )}
+
+      {/* MENYU: bo'limlar (va panel bo'limlari) ustun ko'rinishida */}
+      {menuOpen && (
+        <div className="sheet-wrap" onClick={() => setMenuOpen(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <p className="sheet-title">Bo‘limlar</p>
+            <div className="menu-col">
               {menuItems.map((it) => (
-                <button key={it.to + it.name} className={`msg-act ${loc.pathname === it.to ? 'on' : ''}`}
+                <button key={it.to + it.name} className={`menu-row ${loc.pathname === it.to ? 'on' : ''}`}
                   onClick={() => { setMenuOpen(false); haptic('light'); nav(it.to); }}>
-                  <span className="msg-act-ic">{it.icon}</span>
+                  <span className="menu-ic">{it.icon}</span>
                   <span className="flex-1 text-left">{it.name}</span>
-                  <span className="text-tg-hint">›</span>
+                  <span className="menu-go">›</span>
                 </button>
               ))}
+              {panelList.length > 0 && (
+                <>
+                  <p className="seen-title mt-3">Panel bo‘limlari</p>
+                  {panelList.map((s) => (
+                    <button key={s.id} className="menu-row"
+                      onClick={() => { panelSections.pick(s.id); setMenuOpen(false); haptic('light'); nav('/'); }}>
+                      <span className="menu-ic menu-ic-svg">
+                        <Icon d={I[(s.icon as keyof typeof I)] ?? I.grid} size={18} />
+                      </span>
+                      <span className="flex-1 text-left">{s.label}</span>
+                      <span className="menu-go">›</span>
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
             <button className="act-close" onClick={() => setMenuOpen(false)}>Yopish</button>
           </div>
@@ -340,21 +429,21 @@ function Shell() {
 
       {/* --- rejim tanlash: admin / o‘qituvchi / o‘quvchi --- */}
       {viewOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setViewOpen(false)}>
-          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-wrap" onClick={() => setViewOpen(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="act-handle" />
-            <p className="seen-title">👁 Qaysi ko‘rinishda sinab ko‘rasiz?</p>
-            <p className="seen-sub">Ilova tanlangan rol uchun qanday ishlashini ko‘rasiz. Ma’lumotlaringiz o‘zgarmaydi.</p>
-            <div className="msg-acts">
+            <p className="sheet-title">👁 Qaysi ko‘rinishda sinab ko‘rasiz?</p>
+            <p className="sheet-sub">Ilova tanlangan rol uchun qanday ishlashini ko‘rasiz. Ma’lumotlaringiz o‘zgarmaydi.</p>
+            <div className="menu-col">
               {(['admin', 'teacher', 'student'] as const).map((v) => (
-                <button key={v} className={`msg-act ${role === v ? 'on' : ''}`} onClick={() => setView(v)}>
-                  <span className="msg-act-ic">{v === 'admin' ? '🛡' : v === 'teacher' ? '👨‍🏫' : '🎓'}</span>
-                  <span>{VIEW_LABEL[v]}</span>
-                  {role === v && <span className="ml-auto text-[12px] text-tg-accent">✓</span>}
+                <button key={v} className={`menu-row ${role === v ? 'on' : ''}`} onClick={() => setView(v)}>
+                  <span className="menu-ic">{v === 'admin' ? '🛡' : v === 'teacher' ? '👨‍🏫' : '🎓'}</span>
+                  <span className="flex-1 text-left">{VIEW_LABEL[v]}</span>
+                  {role === v && <span className="menu-go text-tg-accent">✓</span>}
                 </button>
               ))}
-              <button className="msg-act" onClick={() => setView(null)}>
-                <span className="msg-act-ic">↺</span><span>Asl rolim (admin)</span>
+              <button className="menu-row" onClick={() => setView(null)}>
+                <span className="menu-ic">↺</span><span className="flex-1 text-left">Asl rolim (admin)</span>
               </button>
             </div>
             <button className="act-close" onClick={() => setViewOpen(false)}>Yopish</button>
@@ -390,9 +479,7 @@ function Shell() {
       </main>
 
       {stale && (
-        <button onClick={hardReload}
-          className="fixed left-1/2 -translate-x-1/2 top-2 z-40 flex items-center gap-2 px-3 py-2 rounded-full text-[12px] font-semibold"
-          style={{ background: 'var(--tg-btn)', color: 'var(--tg-btn-text)', boxShadow: '0 6px 20px rgba(0,0,0,.28)' }}>
+        <button onClick={hardReload} className="stale-pill">
           <span>⟳</span> Yangi versiya — yangilash
         </button>
       )}
@@ -400,12 +487,12 @@ function Shell() {
       {/* jonli ovoz xonasi + mini-pleyer (sahifa almashsa ham davom etadi) */}
       <AudioDock />
 
-      {/* Telegram pastki tabbar */}
+      {/* Telegram pastki tabbar — 3 ta asosiy bo'lim */}
       <nav className="tg-tabbar fixed bottom-0 left-0 right-0 z-30">
         <div className="max-w-lg mx-auto flex">
           {tabs.map((t) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={() => haptic('light')}
-              className={({ isActive }) => `tg-tab ${t.to === '/agent' ? 'tg-tab-ai' : ''} ${isActive ? 'is-active' : ''}`}>
+              className={({ isActive }) => `tg-tab ${isActive ? 'is-active' : ''}`}>
               {({ isActive }) => (
                 <>
                   <Icon d={I[t.icon]} active={isActive} />
@@ -418,6 +505,31 @@ function Shell() {
       </nav>
     </div>
   );
+}
+
+/* ---------------- keshdan o'qish yordamchilari ---------------- */
+
+function readProgress(cat: any): Progress {
+  const lessons: any[] = cat?.lessons ?? [];
+  const finished = lessons
+    .filter((l) => l?.completed || (Number(l?.progress?.watched_percent ?? 0) >= 95 && Number(l?.stars ?? 0) > 0))
+    .map((l) => ({ id: String(l.id), title: String(l.title ?? 'Dars') }));
+  return {
+    done: Number(cat?.completed ?? finished.length) || 0,
+    total: Number(cat?.total ?? lessons.length) || 0,
+    ready: !!cat,
+    finished,
+  };
+}
+
+function readRank(res: any): Rank | null {
+  const b = res?.leaderboard?.total;
+  if (!b?.my_rank) return null;
+  return {
+    rank: Number(b.my_rank) || 0,
+    score: Math.round(Number(b.my_score ?? 0)) || 0,
+    total: Number(b.total_students ?? b.students ?? b.top?.length ?? 0) || 0,
+  };
 }
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';

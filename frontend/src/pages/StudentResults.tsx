@@ -22,6 +22,8 @@ export default function StudentResults() {
   if (!data) return <Empty text="Ma'lumot yo'q" />;
 
   const board = data.leaderboard?.[cat] ?? { top: [], my_score: 0, my_rank: null };
+  // ro'yxat haqiqiy o'rin bo'yicha — men birinchi bo'lib chiqmayman
+  const rows = [...(board.top ?? [])].sort((a: any, b: any) => (Number(b.score) || 0) - (Number(a.score) || 0));
   const pct = data.total ? Math.round((data.completed / data.total) * 100) : 0;
 
   const myRank = board.my_rank;
@@ -32,6 +34,10 @@ export default function StudentResults() {
     <div className="space-y-3">
       {/* haqiqiy o'rin: nechanchi o'rindaligi darhol ko'rinadi */}
       <div className={`rank-hero ${myRank && myRank <= 3 ? 'top3' : ''}`}>
+        <div className="rank-ava">
+          <img src={avatarUrl(data.name, data.photo_url)} alt="" />
+          <span className="rank-ava-med">{myRank === 1 ? '🥇' : myRank === 2 ? '🥈' : myRank === 3 ? '🥉' : '🎯'}</span>
+        </div>
         <div className="flex-1 min-w-0">
           <p className="text-[11.5px] text-white/80">Reytingdagi o‘rningiz</p>
           <p className="text-[26px] font-bold leading-tight text-white">
@@ -41,7 +47,6 @@ export default function StudentResults() {
             {myScore} ball{total ? ` · jami ${total} o‘quvchi` : ''}
           </p>
         </div>
-        <div className="rank-medal">{myRank === 1 ? '🥇' : myRank === 2 ? '🥈' : myRank === 3 ? '🥉' : myRank ? '🏅' : '🎯'}</div>
       </div>
 
       <Leaderboard compact />
@@ -73,7 +78,7 @@ export default function StudentResults() {
         <p className="text-xs text-tg-hint mb-2">Top-10 reyting</p>
         {board.top.length === 0 && <p className="text-xs text-tg-hint py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
         <div className="space-y-1">
-          {board.top.map((r: any, i: number) => (
+          {rows.map((r: any, i: number) => (
             <div key={r.student_id} className={`rank-row flex items-center gap-2 py-1.5 px-2 rounded-lg ${board.my_rank === i + 1 ? 'me tint-btn' : ''}`}>
               <span className="w-5 text-xs text-tg-hint">{i + 1}</span>
               <img src={avatarUrl(r.profiles?.first_name, r.profiles?.photo_url)} alt="" className="w-7 h-7 rounded-full" />

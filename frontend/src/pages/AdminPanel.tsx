@@ -8,7 +8,8 @@ import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
 import Games from './Games';
 
-import { Sections, SubTabs, type Section } from '../components/Sections';
+import { SubTabs, type Section } from '../components/Sections';
+import { panelSections } from '../lib/panelSections';
 
 // 4 ta yirik bo'lim — tugmalar ko'paymasin
 const SECTIONS: Section[] = [
@@ -35,9 +36,12 @@ export default function AdminPanel() {
     if (first) setTab(first);
     else if (id === 'money') setTab('finance');
   };
+  // bo'limlar tepada tugma bo'lib turmaydi — menyu oynasidan tanlanadi
+  useEffect(() => {
+    panelSections.publish(SECTIONS, pick);
+  });
   return (
     <div className="space-y-3">
-      <Sections items={SECTIONS} value={sec} onChange={pick} />
       {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
       {sec === 'games' && <Games />}
       {sec !== 'games' && tab === 'users' && <UsersTab />}
