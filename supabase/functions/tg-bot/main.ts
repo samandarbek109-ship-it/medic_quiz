@@ -2378,6 +2378,21 @@ export default async function handle(req: Request): Promise<Response> {
       const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
+      /* @mention qildi, lekin niyat aniqlanmadi — jim qolmay qisqa yo'l ko'rsatamiz */
+      if (mentioned && !isCmd && !intent) {
+        await api('sendMessage', {
+          chat_id: chatId,
+          text:
+            '🤖 Nima kerakligini yozing:\n' +
+            '<code>6-dars</code> — video + sahifa\n' +
+            '<code>test 6</code> · <code>reyting</code> · <code>qoida 6</code>',
+          parse_mode: 'HTML',
+          reply_to_message_id: msg.message_id,
+          allow_sending_without_reply: true,
+        });
+        return new Response('ok');
+      }
+
       if (intent && !cmd) {
         const num = Number((qtext.match(/(\d{1,2})/) ?? [])[1] ?? 0);
         if (intent === 'test') {
