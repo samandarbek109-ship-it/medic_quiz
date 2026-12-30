@@ -197,6 +197,17 @@ export default function Agent() {
 
       {/* ustoz: guruh agentlari paneli */}
       {staff && (
+        <div className="bot-hints">
+          <p className="text-[11.5px] font-semibold text-tg-hint">🤖 Bot buyruqlari (guruhda ham ishlaydi)</p>
+          <p><code>/test 4 5</code> — 4-darsdan 5 interaktiv quiz savol</p>
+          <p><code>/sorovnoma Savol | Ha | Yo‘q</code> — jonli so‘rovnoma</p>
+          <p><code>/qoida 4</code> — 4-dars qoidalari</p>
+          <p><code>/buyruq barcha guruhlarga: …</code> — bosh agentga buyruq</p>
+          <p><code>/elon | matn</code> — hamma guruhlarga e’lon</p>
+        </div>
+      )}
+
+      {staff && (
         <div className="agent-panel">
           <div className="flex items-center gap-2">
             <span className="text-[13.5px] font-semibold flex-1">🤖 Guruh agentlari</span>
