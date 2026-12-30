@@ -80,3 +80,24 @@ Kontent **bazada** (main.ts) — internet/AI shart emas, post bir zumda tayyor b
   test `lesson_id` bilan saqlanadi va `lesson_tests` ga yoziladi.
 - Ilovada (StudentLessons.tsx) video ostida **faqat 3 tugma**: Test · Fleşkard · Natija.
   Qoida — videoning tagida matn; PDF/vazifa/yakunlash Natija tabida.
+
+## Nosozliklar tekshiruvi (2026-12-30, kechqurun)
+
+Topilgan va tuzatilgan:
+
+1. **`lesson_notes` sxemasi** — jadvalda faqat `lesson_id, body, updated_at` bor, kod esa `id`/`title` ishlatardi →
+   kanaldan «N-dars qoida …» jimgina saqlanmasdi. Endi `lesson_id` bo‘yicha update → bo‘lmasa insert,
+   xato `note_fail` sifatida jurnalga yoziladi.
+2. **Material saqlanmasa jim qolish** — `lessons` update endi `.select('id')` bilan tekshiriladi;
+   0 qator yoki xato bo‘lsa `cap_fail` + ustozga aniq xabar.
+3. **Guruhda @mention** — «@bot 6-dars havolalari» e'tiborsiz qolardi (niyat faqat mention’siz gaplar uchun
+   hisoblanardi). Endi @mention va botga reply ham tushuniladi; niyat aniqlanmasa qisqa yo‘l ko‘rsatiladi.
+4. **Mehmon rejimi (brauzer/preview) bo‘sh** — RLS’da `courses`, `modules`, `tasks`, `audio_books` uchun
+   SELECT siyosati yo‘q edi. Qo‘shildi (`catalog_read_*`); `guestCatalog()` modul bo‘lmasa ham darslarni oladi.
+5. **`test_attempts.created_at`** — ustun yo‘q edi (tg-agent `agent_brief`). Ustun qo‘shildi + kod `finished_at` ga o‘tdi.
+
+Ma’lumot darajasidagi tekshiruv (toza): bo‘sh testlar 0, uzilgan `lesson_tests` 0, testsiz darslar 0,
+dublikat foydalanuvchilar 0, `v_leaderboard` 8 qator.
+
+**Qolgan ish:** `tg-agent` funksiyasi qayta deploy qilinishi kerak (repo’da `finished_at` tuzatildi,
+deploy hali emas — hozir `created_at` ustuni qo‘shilgani uchun eski kod ham ishlaydi).
