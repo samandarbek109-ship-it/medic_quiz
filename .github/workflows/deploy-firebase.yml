@@ -1,20 +1,26 @@
 name: Deploy to Firebase Hosting (bepul)
 
 # Firebase uchun: repo Settings → Secrets and variables → Actions ga
-#   FIREBASE_SERVICE_ACCOUNT  = service account JSON (Firebase console → Project settings → Service accounts → Generate new private key)
+#   FIREBASE_SERVICE_ACCOUNT  = service account JSON
 #   FIREBASE_PROJECT_ID       = masalan medic-quiz-lms
 # Secret qo'shilmagan bo'lsa bu workflow shunchaki o'tkazib yuboriladi.
+# Faqat main deploy qiladi — branch kodi jonli saytni bosib ketmasin.
 
 on:
   push:
-    branches: [main, arena/3ee503cd-medic-quiz]
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: firebase-live
+  cancel-in-progress: true
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Secret borligini tekshirish
         id: check
@@ -27,8 +33,8 @@ jobs:
           fi
 
       - if: steps.check.outputs.skip == 'false'
-        uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm, cache-dependency-path: frontend/package-lock.json }
+        uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
 
       - if: steps.check.outputs.skip == 'false'
         name: Install & build
