@@ -83,6 +83,11 @@ Tekshirish uchun botga ulang yoki `npm run build` bilan deploy qiling.
 ```bash
 # deploy (GitHub Pages, avtomatik)
 git push origin main   # .github/workflows/deploy-pages.yml
+
+# GitHub Actions qoidalari (muhim):
+#  - deploy-pages.yml / deploy-firebase.yml FAQAT main'dan ishlaydi
+#    (github-pages muhiti boshqa branch'ga ruxsat bermaydi -> qizil run bo'lardi)
+#  - ci.yml har PR'da: tsc --noEmit + vite build + bot main.ts sintaksisi
 ```
 
 ## Rollar va imkoniyatlar
