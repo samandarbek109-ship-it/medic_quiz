@@ -17,6 +17,18 @@ const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '') as string;
 
 export const hasBackend = !!URL && !!KEY;
 
+/** Telegram'ga yuklangan fayl (`tg:<file_id>`) uchun proksi havola.
+ *  Brauzer file_id ni o'zi ocholmaydi — tg-file funksiyasi 302 bilan Telegram CDN'ga yo'naltiradi. */
+export function tgFileUrl(lessonId: string, kind: 'video' | 'page' | 'pdf' = 'video') {
+  return `${URL}/functions/v1/tg-file?lesson=${encodeURIComponent(lessonId)}&kind=${kind}`;
+}
+
+export function tgMedia(url: string | null | undefined, lessonId: string, kind: 'video' | 'page' | 'pdf' = 'video') {
+  const u = String(url ?? '');
+  if (!u.startsWith('tg:')) return u;
+  return tgFileUrl(lessonId, kind);
+}
+
 // Supabase klienti faqat kerak bo'lganda yuklanadi (230KB chunk birinchi
 // ochilishda yuklanmaydi — sahifa tezroq ochiladi).
 let _sb: any = null;

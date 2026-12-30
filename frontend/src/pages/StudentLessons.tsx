@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { call, guestCatalog, fmtDate } from '../lib/api';
+import { call, guestCatalog, fmtDate, tgMedia, tgFileUrl } from '../lib/api';
 import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
@@ -474,6 +474,7 @@ export default function StudentLessons() {
   const [guestCat, setGuestCat] = useState<any>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [watched, setWatched] = useState(0);
+  const [noPage, setNoPage] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'natija'>('qoida');
@@ -495,7 +496,7 @@ export default function StudentLessons() {
   const cat = guest ? guestCat : data;
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
-  useEffect(() => { setWatched(0); setSpeed(1); }, [openId]);
+  useEffect(() => { setWatched(0); setSpeed(1); setNoPage(false); }, [openId]);
 
   /* tezlik: birinchi darsning testini bo'sh vaqtda oldindan yuklab qo'yamiz —
      o'quvchi ochganda test bir zumda ko'rinadi */
@@ -534,6 +535,8 @@ export default function StudentLessons() {
 
   if (lesson) {
     const task = lesson.tasks?.[0];
+    const videoSrc = tgMedia(lesson.video_url, lesson.id, 'video');
+    const pdfSrc = tgMedia(lesson.pdf_url, lesson.id, 'pdf');
     return (
       <div className="space-y-3">
         <button onClick={() => { setOpenId(null); haptic(); }} className="back-link">← Darslar ro‘yxati</button>
@@ -556,7 +559,7 @@ export default function StudentLessons() {
               ) : (
                 <div className="card overflow-hidden p-0">
                   <video
-                    ref={videoRef} src={lesson.video_url} controls playsInline preload="metadata"
+                    ref={videoRef} src={videoSrc} controls playsInline preload="metadata"
                     className="w-full aspect-video bg-black"
                     onTimeUpdate={(e) => {
                       const v = e.currentTarget;
@@ -579,8 +582,28 @@ export default function StudentLessons() {
               <VideoBox url={lesson.video_url} />
             )}
 
+            {/* kitob sahifasi — ustoz kanalga tashlagan rasm (tg:file_id) proksi orqali */}
+            {!noPage && (
+              <div className="card overflow-hidden p-0">
+                <a href={tgFileUrl(lesson.id, 'page')} target="_blank" rel="noreferrer" className="block">
+                  <img
+                    src={tgFileUrl(lesson.id, 'page')}
+                    alt="Dars sahifasi"
+                    loading="lazy"
+                    onError={() => setNoPage(true)}
+                    className="w-full object-contain bg-tg-surface"
+                    style={{ maxHeight: 540 }}
+                  />
+                </a>
+                <div className="flex items-center justify-between px-3 py-2 text-[12px] text-tg-hint">
+                  <span>📄 Dars sahifasi</span>
+                  <span className="text-tg-accent">kattalashtirish ↗</span>
+                </div>
+              </div>
+            )}
+
             {lesson.pdf_url && (
-              <a href={lesson.pdf_url} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
+              <a href={pdfSrc} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
                 <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
               </a>
             )}

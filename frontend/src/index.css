@@ -2732,3 +2732,15 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
   box-shadow: 0 1px 2px rgba(12, 26, 56, .05);
 }
 .quiz-opt-lb { width: 24px; height: 24px; border-radius: 9px; font-size: 11.5px; }
+
+/* --- to'liq ekran (Telegram fullscreen): notch va pastki chiziq hisobga olinadi --- */
+.tg-header {
+  height: calc(54px + var(--tg-safe-top, 0px)) !important;
+  padding-top: var(--tg-safe-top, 0px);
+}
+.tg-tabbar {
+  bottom: calc(12px + var(--tg-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+}
+.aura-app main[class*="pb-[104px]"] { padding-bottom: calc(104px + var(--tg-safe-bottom, 0px)); }
+.aura-app main[class*="pb-[86px]"] { padding-bottom: calc(86px + var(--tg-safe-bottom, 0px)); }
+.sheet { padding-bottom: calc(16px + var(--tg-safe-bottom, env(safe-area-inset-bottom, 0px))); }
