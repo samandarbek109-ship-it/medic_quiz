@@ -488,11 +488,25 @@ export default function StudentLessons() {
 
       {!guest && (
         <YouTubeLessons
-          onOpenLesson={(no: number) => {
-            const list = lessons ?? [];
-            const target = (no > 0 ? list[no - 1] : null) ?? list[0];
-            if (target) { setOpenId(target.id); haptic(); }
-            else popup('Bu video uchun dars hali qo‘shilmagan');
+          renderLesson={(no: number) => {
+            const list: any[] = cat?.lessons ?? [];
+            // faqat shu raqamli dars: «4-dars …» — boshqa dars aralashmaydi
+            const hit = list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title ?? '')));
+            if (!hit) {
+              return (
+                <p className="text-[12px] text-tg-hint px-3 py-3">
+                  {no ? `${no}-dars uchun material hali qo‘shilmagan.` : 'Bu video uchun dars raqami aniqlanmadi.'}
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-2 px-2 pb-2">
+                <p className="text-[12px] font-semibold text-tg-accent px-1">{hit.title}</p>
+                <LessonNote lessonId={hit.id} />
+                <LessonQuiz lessonId={hit.id} reloadCatalog={reload} />
+                <LessonCards lessonId={hit.id} />
+              </div>
+            );
           }}
         />
       )}

@@ -47,7 +47,10 @@ function group(videos: YtVideo[]): Group[] {
  * Ustozning YouTube kanali darslari — darslar ro'yxatida.
  * 1-kitob 1-darsdan boshlab tartib bilan; kitoblar bo'yicha bo'limlarga ajratilgan.
  */
-export default function YouTubeLessons({ staff = false, onOpenLesson }: { staff?: boolean; onOpenLesson?: (lessonNo: number) => void }) {
+export default function YouTubeLessons({ staff = false, renderLesson }: {
+  staff?: boolean;
+  renderLesson?: (lessonNo: number) => React.ReactNode;
+}) {
   const cached = useMemo<{ videos: YtVideo[]; channel: any } | null>(() => {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -214,18 +217,10 @@ export default function YouTubeLessons({ staff = false, onOpenLesson }: { staff?
                 allowFullScreen
               />
             </div>
-            <div className="flex items-center gap-2 px-3 pb-3 pt-1">
-              <button
-                onClick={() => {
-                  const no = Number(player.lesson ?? 0);
-                  setPlayer(null);
-                  haptic('light');
-                  if (onOpenLesson) onOpenLesson(no);
-                }}
-                className="btn-primary flex-1 py-2.5 text-[13px]">
-                📝 Test va flehkardlar
-              </button>
-              <span className="text-[10.5px] text-tg-hint leading-tight">dars ostida</span>
+            <div className="yt-lesson-body">
+              {renderLesson
+                ? renderLesson(Number(player.lesson ?? 0))
+                : <p className="text-[12px] text-tg-hint px-3 py-2">Bu video uchun dars materiallari topilmadi.</p>}
             </div>
           </div>
         </div>

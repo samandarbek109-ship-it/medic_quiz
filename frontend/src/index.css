@@ -1905,3 +1905,28 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
 /* sektsiyalar sarlavhasi */
 .sec-title { font-size: 13.5px; font-weight: 600; padding: 0 2px; }
 .sec-hint { font-size: 11px; color: var(--tg-hint); }
+
+/* YouTube pleyer + dars materiallari (har dars alohida) */
+.yt-player { max-height: 92dvh; display: flex; flex-direction: column; }
+.yt-lesson-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: 54dvh;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--aura-glass-line);
+}
+.yt-lesson-body .card { background: var(--tg-surface); }
+
+/* bot buyruqlari eslatmasi */
+.bot-hints {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--tg-surface);
+  border: 1px dashed var(--aura-glass-line);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--tg-hint);
+  word-break: break-word;
+}
+.bot-hints code { color: var(--tg-accent); font-weight: 600; }
