@@ -65,13 +65,28 @@ function starsFor(score: number, max: number) {
   return pct >= 90 ? 3 : pct >= 75 ? 2 : pct > 0 ? 1 : 0;
 }
 
-/** darsdagi faol testni topish */
-async function activeTest(lessonId: string) {
+/** darsga bog'langan faol testlar: to'plamlar (kitob bo'limlari) birinchi */
+async function lessonTestRows(lessonId: string) {
+  const { data: links } = await sb.from('lesson_tests').select('test_id').eq('lesson_id', lessonId);
+  const linkedIds = (links ?? []).map((l: any) => String(l.test_id));
+  const filter = linkedIds.length
+    ? `lesson_id.eq.${lessonId},id.in.(${linkedIds.join(',')})`
+    : `lesson_id.eq.${lessonId}`;
   const { data } = await sb.from('tests')
-    .select('id,lesson_id,title,kind,duration_sec,is_active,html,created_at')
-    .eq('lesson_id', lessonId).eq('is_active', true)
-    .order('created_at', { ascending: true }).limit(5);
+    .select('id,lesson_id,title,kind,duration_sec,is_active,html,created_at,book_no,section_no')
+    .or(filter).eq('is_active', true).limit(30);
   const list = (data ?? []).filter((t: any) => !t.html && t.kind !== 'html');
+  return list.sort((a: any, b: any) => {
+    const ab = a.book_no == null ? 1 : 0;
+    const bb = b.book_no == null ? 1 : 0;
+    if (ab !== bb) return ab - bb;
+    return Number(a.book_no ?? 0) - Number(b.book_no ?? 0) || Number(a.section_no ?? 0) - Number(b.section_no ?? 0);
+  });
+}
+
+/** darsdagi faol testni topish (orqaga moslik uchun) */
+async function activeTest(lessonId: string) {
+  const list = await lessonTestRows(lessonId);
   return list[0] ?? null;
 }
 
@@ -79,17 +94,38 @@ async function activeTest(lessonId: string) {
 async function lessonQuiz(me: any, body: any) {
   const lessonId = String(body.lessonId ?? '');
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
-  const test = await activeTest(lessonId);
+  const list = await lessonTestRows(lessonId);
   const { data: prog } = await sb.from('lesson_progress')
     .select('tests_passed,score,stars').eq('student_id', me.id).eq('lesson_id', lessonId).maybeSingle();
-  if (!test) return { test: null, questions: [], best: prog ?? null };
-  const { data: qs } = await sb.from('questions')
-    .select('id,body,options,points,audio_url,order_index')
-    .eq('test_id', test.id).order('order_index');
+
+  const wanted = body.testId ? list.find((t: any) => String(t.id) === String(body.testId)) : null;
+  const test = wanted ?? list[0] ?? null;
+  if (!test) return { test: null, questions: [], best: prog ?? null, sets: [] };
+
+  const ids = list.map((t: any) => String(t.id));
+  const [{ data: qs }, { data: counts }] = await Promise.all([
+    sb.from('questions').select('id,body,options,points,audio_url,order_index,correct_index')
+      .eq('test_id', test.id).order('order_index'),
+    sb.from('questions').select('test_id').in('test_id', ids).limit(2000),
+  ]);
+  const cnt = new Map<string, number>();
+  for (const c of counts ?? []) cnt.set(String(c.test_id), (cnt.get(String(c.test_id)) ?? 0) + 1);
+
   return {
     test: { id: test.id, title: test.title, duration_sec: test.duration_sec },
+    sets: list.map((t: any) => ({
+      id: t.id,
+      title: t.title,
+      book_no: t.book_no ?? null,
+      count: cnt.get(String(t.id)) ?? 0,
+    })),
     questions: (qs ?? []).map((q: any) => ({
-      id: q.id, body: q.body, options: q.options ?? [], points: Number(q.points ?? 10), audio_url: q.audio_url ?? null,
+      id: q.id,
+      body: q.body,
+      options: q.options ?? [],
+      correct: Number(q.correct_index ?? 0),
+      points: Number(q.points ?? 1),
+      audio_url: q.audio_url ?? null,
     })),
     best: prog ?? null,
   };
@@ -109,7 +145,7 @@ async function quizSubmit(me: any, body: any) {
 
   let score = 0, max = 0, correct = 0;
   const detail = list.map((q: any, i: number) => {
-    const pts = Number(q.points ?? 10);
+    const pts = Number(q.points ?? 1);
     max += pts;
     const ok = answers[i] === q.correct_index;
     if (ok) { score += pts; correct += 1; }
@@ -170,7 +206,7 @@ async function cardsList(me: any, body: any) {
   return { cards: cards.map((c: any) => ({ ...c, done: doneSet.has(c.id) })) };
 }
 
-/** karta ko'rildi — kuniga bir marta 2 ball */
+/** karta ko'rildi — kuniga bir marta 1 ball */
 async function cardSwipe(me: any, body: any) {
   const cardId = String(body.cardId ?? '');
   const lessonId = body.lessonId ? String(body.lessonId) : null;
@@ -180,8 +216,8 @@ async function cardSwipe(me: any, body: any) {
     .select('id').eq('student_id', me.id).eq('kind', 'card').eq('ref_id', cardId)
     .gte('created_at', since).limit(1).maybeSingle();
   if (prev) return { awarded: 0 };
-  await sb.from('study_points').insert({ student_id: me.id, kind: 'card', ref_id: cardId, lesson_id: lessonId, points: 2 });
-  return { awarded: 2 };
+  await sb.from('study_points').insert({ student_id: me.id, kind: 'card', ref_id: cardId, lesson_id: lessonId, points: 1 });
+  return { awarded: 1 };
 }
 
 /* ---------------- 3b) sahifa matni ---------------- */
@@ -196,8 +232,8 @@ async function lessonNote(me: any, body: any) {
 async function lessonPoints(me: any, body: any) {
   const lessonId = String(body.lessonId ?? '');
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
-  const { data: tests } = await sb.from('tests').select('id').eq('lesson_id', lessonId);
-  const ids = (tests ?? []).map((t: any) => t.id);
+  const lessonTests = await lessonTestRows(lessonId);
+  const ids = lessonTests.map((t: any) => String(t.id));
   if (!ids.length) return { rows: [], me: null };
 
   const [{ data: atts }, { data: profs }, { data: cards }] = await Promise.all([
@@ -235,6 +271,70 @@ async function lessonPoints(me: any, body: any) {
   return { rows: list.slice(0, 12), me: list.find((r) => r.id === me.id) ?? null };
 }
 
+/* ---------------- 3d) kim qaysi javobni belgilagan (faqat ustoz/admin) ---------------- */
+async function lessonAnswers(me: any, body: any) {
+  if (!['admin', 'teacher'].includes(String(me.role ?? ''))) {
+    throw new HttpError(403, 'Bu bo‘lim faqat ustoz/admin uchun');
+  }
+  const lessonId = String(body.lessonId ?? '');
+  if (!lessonId) throw new HttpError(400, 'lessonId kerak');
+  const list = await lessonTestRows(lessonId);
+  const ids = list.map((t: any) => String(t.id));
+  if (!ids.length) return { rows: [], attempts: 0 };
+
+  const [{ data: qs }, { data: atts }, { data: tg }] = await Promise.all([
+    sb.from('questions').select('id,body,options,correct_index,order_index').in('test_id', ids).order('order_index').limit(600),
+    sb.from('test_attempts').select('student_id,answers,score,max_score,finished_at')
+      .in('test_id', ids).in('status', ['submitted', 'auto_finished'])
+      .order('finished_at', { ascending: false }).limit(1200),
+    sb.from('quiz_answers').select('question_id,name,is_correct,choice').eq('lesson_id', lessonId).limit(3000),
+  ]);
+
+  const studentIds = [...new Set((atts ?? []).map((a: any) => String(a.student_id)))];
+  const nameOf = new Map<string, string>();
+  if (studentIds.length) {
+    const { data: profs } = await sb.from('profiles')
+      .select('id,first_name,last_name,username').in('id', studentIds).limit(1000);
+    for (const p of profs ?? []) {
+      nameOf.set(String((p as any).id),
+        [(p as any).first_name, (p as any).last_name].filter(Boolean).join(' ') || (p as any).username || 'O‘quvchi');
+    }
+  }
+
+  type Pick = { name: string; given: number | null; ok: boolean; src: string };
+  const picks = new Map<string, Pick[]>();
+  const push = (qid: string, pick: Pick) => {
+    if (!picks.has(qid)) picks.set(qid, []);
+    picks.get(qid)!.push(pick);
+  };
+  const seen = new Set<string>();
+  for (const a of atts ?? []) {
+    const key = `${a.student_id}`;
+    if (seen.has(key)) continue;          // eng oxirgi urinish hisobga olinadi
+    seen.add(key);
+    const name = nameOf.get(key) ?? 'O‘quvchi';
+    for (const d of (a.answers ?? []) as any[]) {
+      if (!d?.id) continue;
+      push(String(d.id), { name, given: d.given ?? null, ok: !!d.ok, src: 'ilova' });
+    }
+  }
+  for (const t of tg ?? []) {
+    push(String(t.question_id), { name: t.name ?? 'A’zo', given: (t as any).choice ?? null, ok: !!t.is_correct, src: 'telegram' });
+  }
+
+  const rows = (qs ?? [])
+    .filter((q: any) => picks.has(String(q.id)))
+    .map((q: any) => ({
+      id: q.id,
+      body: q.body,
+      options: q.options ?? [],
+      correct: Number(q.correct_index ?? 0),
+      picks: (picks.get(String(q.id)) ?? []).slice(0, 40),
+    }));
+
+  return { rows: rows.slice(0, 40), attempts: (atts ?? []).length };
+}
+
 /* ---------------- 4) musobaqa jadvali ---------------- */
 async function pointsBoard(me: any, body: any) {
   const limit = Math.min(Number(body.limit ?? 50), 100);
@@ -260,7 +360,7 @@ async function pointsBoard(me: any, body: any) {
       id,
       name: [p.first_name, p.last_name].filter(Boolean).join(' ') || p.username || 'O‘quvchi',
       photo_url: photo(p.photo_url),
-      points: v.quiz + v.cards + v.stars * 5,
+      points: v.quiz + v.cards + v.stars,
       quiz: v.quiz, cards: v.cards, stars: v.stars, tests: v.tests,
     };
   }).filter((r) => r.points > 0)
@@ -280,6 +380,7 @@ Deno.serve(async (req) => {
       lesson_quiz: lessonQuiz,
       lesson_note: lessonNote,
       lesson_points: lessonPoints,
+      lesson_answers: lessonAnswers,
       quiz_submit: quizSubmit,
       cards_list: cardsList,
       card_swipe: cardSwipe,

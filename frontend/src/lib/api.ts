@@ -67,7 +67,7 @@ const FN_VOICE = `${URL}/functions/v1/tg-voice`;
 const VOICE_ACTIONS = new Set(['stt']);
 // dars ichidagi quiz / flehkardlar / musobaqa ballari (kichik tez funksiya)
 const FN_QUIZ = `${URL}/functions/v1/tg-quiz`;
-const QUIZ_ACTIONS = new Set(['lesson_quiz', 'quiz_submit', 'cards_list', 'card_swipe', 'points_board']);
+const QUIZ_ACTIONS = new Set(['lesson_quiz', 'quiz_submit', 'cards_list', 'card_swipe', 'points_board', 'lesson_answers']);
 // AI agentlar: o'quvchi murabbiyi, guruh agentlari, bosh agent
 const FN_AGENT = `${URL}/functions/v1/tg-agent`;
 const AGENT_ACTIONS = new Set(['agent_brief', 'agent_teams', 'agent_cmd', 'group_agent', 'agent_catalog', 'lesson_note', 'lesson_points']);
