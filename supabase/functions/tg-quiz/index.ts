@@ -266,9 +266,18 @@ async function lessonPoints(me: any, body: any) {
       score: v.score, max: v.max, tries: v.tries, cards: v.cards,
       total: v.score + v.cards,
     };
-  }).sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
+  }).sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1, of: 0 }));
 
-  return { rows: list.slice(0, 12), me: list.find((r) => r.id === me.id) ?? null };
+  const of = list.length;
+  for (const r of list) r.of = of;
+  const mine = list.find((r) => r.id === me.id) ?? null;
+
+  /* o'zini ro'yxatda takrorlamaymiz — o'z o'rni `me` da alohida ko'rsatiladi */
+  const others = list.filter((r) => r.id !== me.id)
+    .map((r, i) => ({ ...r, rank: r.rank }))
+    .slice(0, 10);
+
+  return { rows: others, me: mine, of };
 }
 
 /* ---------------- 3d) kim qaysi javobni belgilagan (faqat ustoz/admin) ---------------- */

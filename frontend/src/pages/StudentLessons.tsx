@@ -327,12 +327,28 @@ function LessonBoard({ lessonId }: { lessonId: string }) {
   }, [lessonId]);
   if (!data) return null;
   const rows = data.rows ?? [];
+  const me = data.me;
   return (
     <div className="card p-4">
       <div className="flex items-center gap-2 mb-1">
-        <span className="text-[14px] font-semibold flex-1">🏆 Bu darsdan kim qancha ball olgan</span>
-        {data.me && <span className="text-[11.5px] text-tg-accent">siz {data.me.total} ball</span>}
+        <span className="text-[14px] font-semibold flex-1">🏆 Shu darsning reytingi</span>
+        {me && (
+          <span className="text-[11.5px] text-tg-accent font-semibold">
+            {me.rank}-o‘rin / {data.of ?? rows.length + 1} · {me.total} ball
+          </span>
+        )}
       </div>
+      {me && (
+        <div className="board-row me">
+          <span className="board-rank">{me.rank === 1 ? '🥇' : me.rank === 2 ? '🥈' : me.rank === 3 ? '🥉' : me.rank}</span>
+          <span className="avatar-initials sm">{(me.name ?? 'S')[0]}</span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[13px] font-medium truncate">Siz</span>
+            <span className="block text-[11px] text-tg-hint">test {me.score}/{me.max} · +{me.cards} karta</span>
+          </span>
+          <span className="text-[13px] font-semibold text-tg-accent tabular">{me.total}</span>
+        </div>
+      )}
       {rows.length === 0 && <p className="text-[12.5px] text-tg-hint py-2">Hali hech kim test ishlamagan — birinchi bo‘ling!</p>}
       {rows.map((r: any) => (
         <div key={r.id} className={`board-row ${r.id === data.me?.id ? 'me' : ''}`}>
@@ -477,12 +493,12 @@ export default function StudentLessons() {
   const [noPage, setNoPage] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'natija'>('qoida');
+  const [tab, setTab] = useState<'test' | 'karta' | 'natija'>('test');
   const [pushing, setPushing] = useState(false);
   const [canPush, setCanPush] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => { setTab('qoida'); }, [openId]);
+  useEffect(() => { setTab('test'); }, [openId]);
   useEffect(() => {
     if (guest) return;
     call('me').then((r: any) => setCanPush(['admin', 'teacher'].includes(String(r?.profile?.role ?? '')))).catch(() => {});
@@ -602,6 +618,38 @@ export default function StudentLessons() {
               </div>
             )}
 
+            {/* qoida — video ostidagi kontent (tugma emas) */}
+            <LessonNote lessonId={lesson.id} />
+        </>
+
+        {/* video ostida FAQAT 3 ta tugma: test · flehkard · natija */}
+        <div className="lesson-acts three">
+          {([
+            { id: 'test', icon: '📝', name: 'Test' },
+            { id: 'karta', icon: '🗂', name: 'Fleshkard' },
+            { id: 'natija', icon: '🏆', name: 'Natija' },
+          ] as const).map((t) => (
+            <button key={t.id} onClick={() => { setTab(t.id); haptic('light'); }}
+              className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
+              <span>{t.icon}</span>
+              <span>{t.name}</span>
+            </button>
+          ))}
+        </div>
+
+        {tab === 'test' && (guest
+          ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
+          : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
+
+        {tab === 'karta' && (guest
+          ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
+          : <LessonCards lessonId={lesson.id} />)}
+
+        {tab === 'natija' && (
+          <>
+            <LessonBoard lessonId={lesson.id} />
+            {!guest && <LessonAnswers lessonId={lesson.id} />}
+
             {lesson.pdf_url && (
               <a href={pdfSrc} target="_blank" rel="noreferrer" className="card p-3 flex items-center justify-between text-sm">
                 <span>📄 Dars materiali (PDF)</span><span className="text-tg-accent">Yuklab olish ↓</span>
@@ -628,45 +676,13 @@ export default function StudentLessons() {
               </button>
             )}
             {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
-        </>
 
-        {/* video ostidagi 4 ta tugma: qoida · test · flehkard · natija */}
-        <div className="lesson-acts">
-          {([
-            { id: 'qoida', icon: '📖', name: 'Qoida' },
-            { id: 'test', icon: '📝', name: 'Test' },
-            { id: 'karta', icon: '🗂', name: 'Fleshkard' },
-            { id: 'natija', icon: '🏆', name: 'Natija' },
-          ] as const).map((t) => (
-            <button key={t.id} onClick={() => { setTab(t.id); haptic('light'); }}
-              className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
-              <span>{t.icon}</span>
-              <span>{t.name}</span>
-            </button>
-          ))}
-        </div>
-
-        {tab === 'qoida' && <LessonNote lessonId={lesson.id} />}
-
-        {tab === 'test' && (guest
-          ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
-          : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
-
-        {tab === 'karta' && (guest
-          ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
-          : <LessonCards lessonId={lesson.id} />)}
-
-        {tab === 'natija' && (
-          <>
-            <LessonBoard lessonId={lesson.id} />
-            {!guest && <LessonAnswers lessonId={lesson.id} />}
+            {canPush && (
+              <button onClick={pushToGroup} disabled={pushing} className="btn-ghost w-full py-2.5 text-[12.5px] disabled:opacity-50">
+                {pushing ? 'Yuborilmoqda…' : '📤 Darsni guruhga yuborish (video + qoida + kitob)'}
+              </button>
+            )}
           </>
-        )}
-
-        {canPush && (
-          <button onClick={pushToGroup} disabled={pushing} className="btn-ghost w-full py-2.5 text-[12.5px] disabled:opacity-50">
-            {pushing ? 'Yuborilmoqda…' : '📤 Darsni guruhga yuborish (video + qoida + kitob)'}
-          </button>
         )}
       </div>
     );
