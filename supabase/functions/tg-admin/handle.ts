@@ -3,7 +3,7 @@
 // tg-api bilan bir xil autentifikatsiya (Telegram initData HMAC-SHA256).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v3-plan';
+export const version = 'v4-ads';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -436,6 +436,56 @@ async function adminAnalytics(me: any) {
   };
 }
 
+/* ---------------- REKLAMA (bannerlar) ---------------- */
+/** faol bannerlar — ilovada hamma ko'radi */
+async function adList() {
+  const { data } = await sb.from('ads')
+    .select('id,title,body,image_url,link_url,sort,created_at')
+    .eq('is_active', true).order('sort', { ascending: false }).order('created_at', { ascending: false }).limit(20);
+  return data ?? [];
+}
+
+/** barcha bannerlar — admin panel uchun */
+async function adAll(me: any) {
+  requireAdmin(me);
+  const { data } = await sb.from('ads').select('*')
+    .order('sort', { ascending: false }).order('created_at', { ascending: false }).limit(100);
+  return data ?? [];
+}
+
+async function adSave(me: any, body: any) {
+  requireAdmin(me);
+  const title = String(body.title ?? '').trim();
+  if (!title) throw new HttpError(400, 'Sarlavha kerak');
+  const payload: any = {
+    title: title.slice(0, 120),
+    body: body.body ? String(body.body).slice(0, 400) : null,
+    image_url: body.imageUrl ? String(body.imageUrl) : null,
+    link_url: body.linkUrl ? String(body.linkUrl) : null,
+    is_active: body.active !== false,
+    sort: Number(body.sort ?? 0),
+  };
+  if (body.id) {
+    const { data, error } = await sb.from('ads').update(payload).eq('id', body.id).select().single();
+    if (error) throw new HttpError(500, error.message);
+    await sb.from('audit_logs').insert({ actor_id: me.id, action: 'ad_updated', entity: 'ad', entity_id: body.id });
+    return data;
+  }
+  const { data, error } = await sb.from('ads').insert({ ...payload, created_by: me.id }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'ad_created', entity: 'ad', entity_id: data.id });
+  return data;
+}
+
+async function adDelete(me: any, body: any) {
+  requireAdmin(me);
+  if (!body.id) throw new HttpError(400, 'id kerak');
+  const { error } = await sb.from('ads').delete().eq('id', body.id);
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'ad_deleted', entity: 'ad', entity_id: body.id });
+  return { ok: true };
+}
+
 /* ---------------- ROUTER ---------------- */
 export default async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -467,6 +517,10 @@ export default async function handle(req: Request): Promise<Response> {
       admin_payment_review: adminPaymentReview,
       admin_analytics: adminAnalytics,
       subscription_set: subscriptionSet,
+      ad_list: adList,
+      ad_all: adAll,
+      ad_save: adSave,
+      ad_delete: adDelete,
     };
     const fn = map[action];
     if (!fn) throw new HttpError(400, 'Noma`lum action: ' + action);

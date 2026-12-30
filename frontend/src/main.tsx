@@ -2,6 +2,10 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { applyLook } from './lib/look';
+
+// tanlangan ko'rinish (uslub · fon · o'lcham) — birinchi render'dan oldin
+applyLook();
 
 // Tanani bo'yash: birinchi render'gacha fon miltillamasin
 document.getElementById('boot')?.remove();

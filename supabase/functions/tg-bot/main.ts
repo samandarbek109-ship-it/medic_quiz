@@ -1719,48 +1719,55 @@ async function myUsername(): Promise<string> {
 
 /* ---------------- yordam / diagnostika ---------------- */
 const HELP = (admin: boolean) =>
-  '🤖 <b>AI Ustoz</b>\n\n' +
+  '🤖 <b>AI Ustoz — buyruqlar</b>\n\n' +
+
+  '<b>Dars va test</b>\n' +
+  '/dars 3 — 3-dars: video + sahifa + qoida + kitob\n' +
   '/test — interaktiv test (tugmali)\n' +
   '/test 4 5 — 4-darsdan 5 savol\n' +
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
-  '/dars 3 — 3-dars: video + sahifa + qoida + kitob (birga)\n' +
-  '/havolalar — hamma darsning video va sahifa havolasi (bir zumda)\n' +
-  '/bellashuv 3 — jamoaviy bellashuv (5 so‘rovnoma, A/B jamoa)\n' +
+  '/qoida 4 — 4-dars qoidalari\n' +
+  '/havolalar — barcha darslarning video va sahifa havolasi\n' +
+  '/holat 3 — 3-darsda nima bor, nima yo‘q\n\n' +
+
+  '<b>Bilim sinovi</b>\n' +
+  '/bellashuv 3 — jamoaviy bellashuv (A/B jamoa)\n' +
   '/bellashuv natija — jamoalar hisobi\n' +
-  '\n<b>Material yuklash (kanal/guruh/chat):</b>\n' +
-  'Video yuboring, izohiga <code>3-dars</code> yozing — video birikadi.\n' +
-  'Sahifa rasmi ham <code>3-dars</code> — sahifa birikadi.\n' +
-  'Matn: <code>3-dars qoida: …</code> — qoida saqlanadi.\n' +
-  'PDF kitob ham <code>3-dars</code> — kitob birikadi.\n' +
-  '/holat 3 — 3-darsda nima bor / nima yo‘q\n' +
-  '\n<b>Kanallar:</b>\n' +
-  '/kanallar — bot boshqarayotgan kanallar\n' +
-  '/post 1 | matn — kanalga chiroyli post (rasmga izoh qilib ham)\n' +
-  '/yoz mavzu — AI post yozadi va kanalga joylaydi\n' +
-  '/kunlik — kanalga kunlik dars (so‘z + ibora + grammatika)\n' +
-    '/kunlik savol — kanalga kunlik test-savol\n' +
-  '/audio — audio kitoblar ro‘yxati · /audio 3 — yuborish\n' +
-  '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
-  '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
-    '/tuz 3-dars 5 — test aynan 3-darsga bog‘lanadi (sahifa+qoida asosida)\n' +
-  '/reyting — ilovadagi reytingni guruhga yuborish\n' +
+  '/reyting — guruh reytingi\n' +
   '/natija — shu chatdagi test natijalari\n' +
   '/javoblar — kim qaysi javobni belgiladi\n' +
-  '/sorovnoma savol | v1 | v2 — so‘rovnoma\n' +
-  '/qoida 4 — 4-dars qoidalari\n' +
+  '/sorovnoma savol | v1 | v2 — so‘rovnoma\n\n' +
+
+  '<b>AI yordamchi</b>\n' +
   '/ai savol — savolingizga javob\n' +
-  '/adminga matn — ustozga xabar\n' +
+  '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
+  '/tuz 3-dars 5 — test aynan shu darsga bog‘lanadi\n\n' +
+
+  '<b>Kanal va guruh</b>\n' +
+  '/kanallar — bot boshqarayotgan kanallar\n' +
+  '/post 1 | matn — kanalga chiroyli post\n' +
+  '/yoz mavzu — AI post yozadi\n' +
+  '/kunlik — kunlik dars · /kunlik savol — kunlik savol\n' +
+  '/audio — audio kitoblar · /audio 3 — yuborish\n' +
+  '/video 3 havola — darsga video qo‘shish\n' +
   '/guruhlar — bot turgan chatlar\n' +
+  '/adminga matn — ustozga xabar\n\n' +
+
+  '<b>Material yuklash</b>\n' +
+  'Video yoki rasm yuborib, izohiga <code>3-dars</code> yozing — shu darsga birikadi.\n' +
+  'Matn: <code>3-dars qoida: …</code> — qoida saqlanadi.\n' +
+
   (admin
-    ? '\n<b>Egasi uchun:</b>\n' +
+    ? '\n<b>Egasi uchun</b>\n' +
       '/admin — admin panelni ochish\n' +
       '/stats — statistika\n' +
       '/users Ali — foydalanuvchi qidirish\n' +
-      '/ban · /unban — bloklash / ochish (javob qilib yoki ID bilan)\n' +
-      '/broadcast matn — hamma o‘quvchi va guruhga xabar\n' +
-      '/settings — sozlamalar, /settings kalit = qiymat\n' +
-      '/live [nom] — bir tugmada jonli efir · /live tugat\n' +
-      '/buyruq matn — bosh agentga buyruq\n/elon [nom] | matn — e’lon\n/debug — diagnostika\n'
+      '/ban · /unban — bloklash / ochish\n' +
+      '/broadcast matn — hammani xabardor qilish\n' +
+      '/settings — sozlamalar\n' +
+      '/live [nom] — jonli efir · /live tugat\n' +
+      '/elon nom | matn — e’lon\n' +
+      '/debug — diagnostika\n'
     : '');
 
 async function debugInfo(chatId: number, fromId: number, chatType: string): Promise<string> {

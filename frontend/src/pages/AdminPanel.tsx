@@ -4,6 +4,7 @@ import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
+import { AdsManager } from '../components/Ads';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
 import Games from './Games';
@@ -11,52 +12,141 @@ import Games from './Games';
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
 
-// 4 ta yirik bo'lim — tugmalar ko'paymasin
-const SECTIONS: Section[] = [
-  { id: 'people', label: "A'zolar", icon: 'people' },
-  { id: 'content', label: 'Kontent', icon: 'book' },
-  { id: 'results', label: 'Natijalar', icon: 'chart' },
-  { id: 'money', label: 'Moliya', icon: 'wallet' },
-  { id: 'games', label: 'O‘yinlar', icon: 'grid' },
-];
-const SUBS: Record<string, Section[]> = {
-  people: [{ id: 'users', label: "A'zolar", icon: '' }, { id: 'groups', label: 'Guruhlar', icon: '' }],
-  content: [{ id: 'lessons', label: 'Darslar', icon: '' }, { id: 'tests', label: 'Testlar', icon: '' }],
-  results: [{ id: 'rating', label: 'Reyting', icon: '' }, { id: 'stats', label: 'Analitika', icon: '' }],
-  money: [],
-};
+/* ---------------- ADMIN: 3 ta yirik ikonka ---------------- */
+type View = 'home' | 'people' | 'subs' | 'lessons';
 
 export default function AdminPanel() {
-  const [sec, setSec] = useState('people');
-  const [tab, setTab] = useState('users');
-  const pick = (id: string) => {
-    haptic();
-    setSec(id);
-    const first = SUBS[id]?.[0]?.id;
-    if (first) setTab(first);
-    else if (id === 'money') setTab('finance');
-  };
-  // bo'limlar tepada tugma bo'lib turmaydi — menyu oynasidan tanlanadi
+  const [view, setView] = useState<View>('home');
+  const [peopleTab, setPeopleTab] = useState<'teachers' | 'students' | 'groups'>('teachers');
+  const [subsTab, setSubsTab] = useState<'payments' | 'plans' | 'stats'>('payments');
+  const [lessonsTab, setLessonsTab] = useState<'lessons' | 'tests' | 'ads'>('lessons');
+
+  const go = (v: View) => { haptic('light'); setView(v); };
+  // panel bo'limlari (menyudan ham kirish mumkin)
   useEffect(() => {
-    panelSections.publish(SECTIONS, pick);
+    panelSections.publish(
+      [
+        { id: 'home', label: 'Admin · bosh sahifa', icon: 'grid' },
+        { id: 'people', label: 'Odamlar', icon: 'people' },
+        { id: 'subs', label: 'Obunalar', icon: 'wallet' },
+        { id: 'lessons', label: 'Darslar', icon: 'book' },
+      ],
+      (id: string) => go(id as View),
+    );
   });
+
+  if (view === 'home') {
+    return (
+      <div className="space-y-3">
+        <AdminHead stats />
+        <div className="admin3">
+          <button className="admin3-card tint-blue" onClick={() => go('people')}>
+            <span className="admin3-ic">👥</span>
+            <span className="admin3-t">Odamlar</span>
+            <span className="admin3-s">Ustozlar · o‘quvchilar · guruhlar</span>
+          </button>
+          <button className="admin3-card tint-violet" onClick={() => go('subs')}>
+            <span className="admin3-ic">💳</span>
+            <span className="admin3-t">Obunalar</span>
+            <span className="admin3-s">To‘lovlar · tariflar · tushum</span>
+          </button>
+          <button className="admin3-card tint-mint" onClick={() => go('lessons')}>
+            <span className="admin3-ic">📚</span>
+            <span className="admin3-t">Darslar</span>
+            <span className="admin3-s">Darslar · testlar · reklama</span>
+          </button>
+        </div>
+        <div className="card p-3">
+          <p className="text-sm font-semibold mb-1">Tez havolalar</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button className="chip" onClick={() => go('people')}>Ustozlar</button>
+            <button className="chip" onClick={() => go('subs')}>To‘lovni tasdiqlash</button>
+            <button className="chip" onClick={() => go('lessons')}>Reklama qo‘yish</button>
+            <button className="chip" onClick={() => { haptic('light'); }}>Guruhlar</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const back = <button className="admin-back" onClick={() => go('home')}>‹ Admin</button>;
+
+  if (view === 'people') {
+    return (
+      <div className="space-y-3">
+        {back}
+        <SubTabs
+          items={[
+            { id: 'teachers', label: 'Ustozlar', icon: '' },
+            { id: 'students', label: "O‘quvchilar", icon: '' },
+            { id: 'groups', label: 'Guruhlar', icon: '' },
+          ]}
+          value={peopleTab}
+          onChange={(v) => { haptic('light'); setPeopleTab(v as any); }}
+        />
+        {peopleTab === 'groups' ? <GroupsTab /> : <UsersTab role={peopleTab} />}
+      </div>
+    );
+  }
+
+  if (view === 'subs') {
+    return (
+      <div className="space-y-3">
+        {back}
+        <SubTabs
+          items={[
+            { id: 'payments', label: 'To‘lovlar', icon: '' },
+            { id: 'plans', label: 'Tariflar', icon: '' },
+            { id: 'stats', label: 'Statistika', icon: '' },
+          ]}
+          value={subsTab}
+          onChange={(v) => { haptic('light'); setSubsTab(v as any); }}
+        />
+        {subsTab === 'payments' && <FinanceTab />}
+        {subsTab === 'plans' && <UsersTab role="teachers" plans />}
+        {subsTab === 'stats' && <StatsTab />}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
-      {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
-      {sec === 'games' && <Games />}
-      {sec !== 'games' && tab === 'users' && <UsersTab />}
-      {sec !== 'games' && tab === 'groups' && <GroupsTab />}
-      {sec !== 'games' && tab === 'lessons' && <LessonsManager />}
-      {sec !== 'games' && tab === 'tests' && <TestsManager />}
-      {sec !== 'games' && tab === 'rating' && <Leaderboard />}
-      {sec !== 'games' && tab === 'finance' && <FinanceTab />}
-      {sec !== 'games' && tab === 'stats' && <StatsTab />}
+      {back}
+      <SubTabs
+        items={[
+          { id: 'lessons', label: 'Darslar', icon: '' },
+          { id: 'tests', label: 'Testlar', icon: '' },
+          { id: 'ads', label: 'Reklama', icon: '' },
+        ]}
+        value={lessonsTab}
+        onChange={(v) => { haptic('light'); setLessonsTab(v as any); }}
+      />
+      {lessonsTab === 'lessons' && <LessonsManager />}
+      {lessonsTab === 'tests' && <TestsManager />}
+      {lessonsTab === 'ads' && <AdsManager />}
+    </div>
+  );
+}
+
+/** admin bosh sahifasidagi qisqa ko‘rsatkichlar */
+function AdminHead({ stats }: { stats?: boolean }) {
+  const a = useApi<any>(stats ? 'admin_analytics' : null, {}, { pollMs: 30000 });
+  const s = a.data?.stats ?? {};
+  return (
+    <div className="card p-3">
+      <p className="text-sm font-semibold">Boshqaruv markazi</p>
+      <p className="text-[12px] text-tg-hint mt-0.5">Hamma narsa uchta bo‘limda — tartib bilan.</p>
+      <div className="grid grid-cols-3 gap-2 pt-2">
+        <div className="mini-stat"><b>{s.users ?? '—'}</b><span>foydalanuvchi</span></div>
+        <div className="mini-stat"><b>{s.teachers ?? '—'}</b><span>ustoz</span></div>
+        <div className="mini-stat"><b>{s.lessons ?? '—'}</b><span>dars</span></div>
+      </div>
     </div>
   );
 }
 
 /* ---------------- A'ZOLAR ---------------- */
-function UsersTab() {
+function UsersTab({ role: roleFilter, plans }: { role?: 'teachers' | 'students'; plans?: boolean } = {}) {
   const users = useApi<any[]>('admin_users', {}, { pollMs: 20000 });
   const nav = useNavigate();
   const [q, setQ] = useState('');
@@ -66,12 +156,15 @@ function UsersTab() {
 
   const list = useMemo(() => {
     let arr = users.data ?? [];
+    // bo'lim bo'yicha: ustozlar / o'quvchilar
+    if (roleFilter === 'teachers') arr = arr.filter((u: any) => u.role === 'teacher' || u.role === 'admin');
+    else if (roleFilter === 'students') arr = arr.filter((u: any) => u.role === 'student');
     if (filter !== 'all') arr = arr.filter((u: any) => filter === 'blocked' ? u.is_blocked : u.role === filter);
     const s = q.trim().toLowerCase();
     if (s) arr = arr.filter((u: any) =>
       `${u.first_name} ${u.last_name} ${u.username} ${u.telegram_id}`.toLowerCase().includes(s));
     return arr;
-  }, [users.data, q, filter]);
+  }, [users.data, q, filter, roleFilter]);
 
   async function setRole(u: any, role: string) {
     try { await call('admin_set_role', { userId: u.id, role }); notifyHaptic('success'); popup(`Rol: ${role}`); users.reload(); }

@@ -1,4 +1,5 @@
 // Telegram WebApp SDK wrapper
+import { applyLook } from './look';
 declare global { interface Window { Telegram?: any } }
 export interface TgUser { id:number; first_name:string; last_name?:string; username?:string; photo_url?:string; language_code?:string }
 
@@ -48,6 +49,11 @@ const AURA = {
 } as const;
 
 export function applyTelegramTheme(){
+  /* foydalanuvchi tanlagan uslub ustun — Telegram mavzusi uni bosib ketmaydi */
+  try {
+    const saved = localStorage.getItem('mq_look_v2');
+    if (saved) { applyLook(); return; }
+  } catch { /* jim */ }
   const wa = getWebApp();
   const root = document.documentElement;
   const scheme = (wa?.colorScheme || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'dark' : 'light';

@@ -19,6 +19,8 @@ const Recitation = lazy(() => import('./pages/Recitation'));
 const Book = lazy(() => import('./pages/Book'));
 const TeacherPanel = lazy(() => import('./pages/TeacherPanel'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+const Look = lazy(() => import('./pages/Look'));
+const YouTubePage = lazy(() => import('./pages/YouTube'));
 
 type Profile = {
   id: string;
@@ -105,7 +107,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 53;
+const APP_V = 54;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -300,14 +302,18 @@ function Shell() {
   /* Menyu — FAQAT pastdagi 3 tabda yo‘q bo‘lgan bo‘limlar.
      Darslar · Guruhlar · Reyting pastda turadi, bu yerda takrorlanmaydi. */
   const menuItems = [
+    { to: '/look', icon: '🎨', name: 'Ko‘rinish va fon' },
     { to: '/kitob', icon: '📖', name: 'Kitob · 23 dars qoidasi' },
+    { to: '/youtube', icon: '▶️', name: 'YouTube darslari' },
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
     ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
-    ...(role === 'student' ? [] : [{ to: '/finance', icon: '💳', name: 'To‘lov va obuna' }]),
+    { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
   ];
 
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
+      {/* fon qatlami: Madina / oq / qora / o'z rasmi (uslub fonida ko'rinmaydi) */}
+      <div className="app-bg" aria-hidden="true" />
       {/* yuqori chap: profil surati + yonida bitta ikonka. Boshqa tugma yo'q. */}
       <header className="tg-header sticky top-0 z-30">
         <div className="hg">
@@ -373,6 +379,12 @@ function Shell() {
               </div>
             )}
 
+            <button className="menu-row" style={{ width: '100%', marginTop: 10 }}
+              onClick={() => { setProfOpen(false); haptic('light'); nav('/look'); }}>
+              <span className="menu-ic">🎨</span>
+              <span className="flex-1 text-left">Ko‘rinish · uslub va fon</span>
+              <span className="menu-go">›</span>
+            </button>
             <button className="act-close" onClick={() => setProfOpen(false)}>Yopish</button>
           </div>
         </div>
@@ -464,6 +476,8 @@ function Shell() {
             <Route path="/tests" element={<Tests />} />
             <Route path="/lessons" element={<StudentLessons />} />
             <Route path="/recitation" element={<Recitation />} />
+            <Route path="/look" element={<Look />} />
+            <Route path="/youtube" element={<YouTubePage />} />
             <Route path="/kitob" element={<Book />} />
             <Route path="/kitob/:n" element={<Book />} />
             {/* ustoz/admin paneli faqat shu rolga — o‘quvchi uchun umuman yo‘q */}

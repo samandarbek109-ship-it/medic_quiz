@@ -178,52 +178,53 @@ ${p}`,show_alert:!1}),A(s,"poll_vote",`${a}: ${f[i]??i}`,!l)}async function bl(t
 `:"")+(s?`\u{1F4DD} ${s.slice(0,300)}
 `:"")+`\u{1F552} ${new Date().toLocaleString("uz-UZ",{timeZone:"Asia/Tashkent"})}`,c=await ms();await Promise.all(c.map(async u=>{(await g("copyMessage",{chat_id:u,from_chat_id:e,message_id:t.message_id}))?.ok||(i?await g("sendPhoto",{chat_id:u,photo:i.file_id,caption:l,parse_mode:"HTML"}):n&&await g("sendDocument",{chat_id:u,document:n.file_id,caption:l,parse_mode:"HTML"})),await g("sendMessage",{chat_id:u,text:l,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"\u2705 To\u2018lovlarni tasdiqlash",web_app:{url:je}}]]}})})),A(e,"receipt",`${o} \xB7 ${a}`,!0);try{if(r?.id){let u=null,h=i?.file_id??n?.file_id;if(h){let p=(await g("getFile",{file_id:h}))?.result?.file_path;if(p){let m=await fetch(`https://api.telegram.org/bot${Pe}/${p}`);if(m.ok){let d=new Uint8Array(await m.arrayBuffer()),y=p.split(".").pop()||"jpg",b=`receipts/${r.id}/${Date.now()}.${y}`;(await v.storage.from("receipts").upload(b,d,{contentType:y==="png"?"image/png":"image/jpeg",upsert:!0})).error||(u=b)}}}await v.from("payments").insert({student_id:r.id,amount_uzs:a||0,method:"telegram",receipt_url:u,status:"pending",period_days:30})}}catch{}return await g("sendMessage",{chat_id:e,text:`\u2705 <b>Chekingiz ustozga yuborildi!</b>
 
-Tekshirilgach obuna yangilanadi. Holatni ilovadagi \xABTo\u2018lov\xBB bo\u2018limida ko\u2018rishingiz mumkin.`,parse_mode:"HTML",reply_markup:V()}),!0}var mr="";async function wl(){if(mr)return mr;let t=await g("getMe",{});return mr=String(t?.result?.username??""),mr}var gi=t=>`\u{1F916} <b>AI Ustoz</b>
+Tekshirilgach obuna yangilanadi. Holatni ilovadagi \xABTo\u2018lov\xBB bo\u2018limida ko\u2018rishingiz mumkin.`,parse_mode:"HTML",reply_markup:V()}),!0}var mr="";async function wl(){if(mr)return mr;let t=await g("getMe",{});return mr=String(t?.result?.username??""),mr}var gi=t=>`\u{1F916} <b>AI Ustoz \u2014 buyruqlar</b>
 
+<b>Dars va test</b>
+/dars 3 \u2014 3-dars: video + sahifa + qoida + kitob
 /test \u2014 interaktiv test (tugmali)
 /test 4 5 \u2014 4-darsdan 5 savol
 /test 2-5 5 \u2014 2-kitob, 5-darsdan 5 savol
-/dars 3 \u2014 3-dars: video + sahifa + qoida + kitob (birga)
-/havolalar \u2014 hamma darsning video va sahifa havolasi (bir zumda)
-/bellashuv 3 \u2014 jamoaviy bellashuv (5 so\u2018rovnoma, A/B jamoa)
+/qoida 4 \u2014 4-dars qoidalari
+/havolalar \u2014 barcha darslarning video va sahifa havolasi
+/holat 3 \u2014 3-darsda nima bor, nima yo\u2018q
+
+<b>Bilim sinovi</b>
+/bellashuv 3 \u2014 jamoaviy bellashuv (A/B jamoa)
 /bellashuv natija \u2014 jamoalar hisobi
-
-<b>Material yuklash (kanal/guruh/chat):</b>
-Video yuboring, izohiga <code>3-dars</code> yozing \u2014 video birikadi.
-Sahifa rasmi ham <code>3-dars</code> \u2014 sahifa birikadi.
-Matn: <code>3-dars qoida: \u2026</code> \u2014 qoida saqlanadi.
-PDF kitob ham <code>3-dars</code> \u2014 kitob birikadi.
-/holat 3 \u2014 3-darsda nima bor / nima yo\u2018q
-
-<b>Kanallar:</b>
-/kanallar \u2014 bot boshqarayotgan kanallar
-/post 1 | matn \u2014 kanalga chiroyli post (rasmga izoh qilib ham)
-/yoz mavzu \u2014 AI post yozadi va kanalga joylaydi
-/kunlik \u2014 kanalga kunlik dars (so\u2018z + ibora + grammatika)
-/kunlik savol \u2014 kanalga kunlik test-savol
-/audio \u2014 audio kitoblar ro\u2018yxati \xB7 /audio 3 \u2014 yuborish
-/video 3 havola \u2014 darsga video qo\u2018shish (ustoz)
-/tuz mavzu 5 \u2014 AI test tuzadi (ustoz)
-/tuz 3-dars 5 \u2014 test aynan 3-darsga bog\u2018lanadi (sahifa+qoida asosida)
-/reyting \u2014 ilovadagi reytingni guruhga yuborish
+/reyting \u2014 guruh reytingi
 /natija \u2014 shu chatdagi test natijalari
 /javoblar \u2014 kim qaysi javobni belgiladi
 /sorovnoma savol | v1 | v2 \u2014 so\u2018rovnoma
-/qoida 4 \u2014 4-dars qoidalari
+
+<b>AI yordamchi</b>
 /ai savol \u2014 savolingizga javob
-/adminga matn \u2014 ustozga xabar
+/tuz mavzu 5 \u2014 AI test tuzadi (ustoz)
+/tuz 3-dars 5 \u2014 test aynan shu darsga bog\u2018lanadi
+
+<b>Kanal va guruh</b>
+/kanallar \u2014 bot boshqarayotgan kanallar
+/post 1 | matn \u2014 kanalga chiroyli post
+/yoz mavzu \u2014 AI post yozadi
+/kunlik \u2014 kunlik dars \xB7 /kunlik savol \u2014 kunlik savol
+/audio \u2014 audio kitoblar \xB7 /audio 3 \u2014 yuborish
+/video 3 havola \u2014 darsga video qo\u2018shish
 /guruhlar \u2014 bot turgan chatlar
+/adminga matn \u2014 ustozga xabar
+
+<b>Material yuklash</b>
+Video yoki rasm yuborib, izohiga <code>3-dars</code> yozing \u2014 shu darsga birikadi.
+Matn: <code>3-dars qoida: \u2026</code> \u2014 qoida saqlanadi.
 `+(t?`
-<b>Egasi uchun:</b>
+<b>Egasi uchun</b>
 /admin \u2014 admin panelni ochish
 /stats \u2014 statistika
 /users Ali \u2014 foydalanuvchi qidirish
-/ban \xB7 /unban \u2014 bloklash / ochish (javob qilib yoki ID bilan)
-/broadcast matn \u2014 hamma o\u2018quvchi va guruhga xabar
-/settings \u2014 sozlamalar, /settings kalit = qiymat
-/live [nom] \u2014 bir tugmada jonli efir \xB7 /live tugat
-/buyruq matn \u2014 bosh agentga buyruq
-/elon [nom] | matn \u2014 e\u2019lon
+/ban \xB7 /unban \u2014 bloklash / ochish
+/broadcast matn \u2014 hammani xabardor qilish
+/settings \u2014 sozlamalar
+/live [nom] \u2014 jonli efir \xB7 /live tugat
+/elon nom | matn \u2014 e\u2019lon
 /debug \u2014 diagnostika
 `:"");async function yi(t,e,r){let i=await g("getMe",{}),n=await g("getChatMember",{chat_id:t,user_id:e}),s=await g("getChatMember",{chat_id:t,user_id:i?.result?.id??0}),a=await g("getWebhookInfo",{}),o=await gs(t),l=await zt(e),{count:c}=await v.from("quiz_answers").select("id",{count:"exact",head:!0}).eq("chat_id",t);return`\u{1FA7A} <b>Diagnostika</b>
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call, fmtDate } from '../lib/api';
 import { haptic } from '../lib/telegram';
 
@@ -14,15 +15,8 @@ const META: Record<string, { name: string; note: string; grad: string }> = {
   business: { name: 'BUSINESS', note: 'Cheksiz guruh · ustozlar jamoasi', grad: 'linear-gradient(135deg,#f59e0b,#b45309)' },
 };
 
-function openTg() {
-  haptic('light');
-  const wa: any = (window as any).Telegram?.WebApp;
-  const url = 'https://t.me/Edupoint_ntm';
-  if (wa?.openTelegramLink) wa.openTelegramLink(url);
-  else window.open(url, '_blank');
-}
-
 export default function PlanCard() {
+  const nav = useNavigate();
   const [me, setMe] = useState<any>(null);
   useEffect(() => { call('me').then((r: any) => setMe(r?.profile ?? null)).catch(() => {}); }, []);
   if (!me || !['teacher', 'admin'].includes(String(me.role))) return null;
@@ -41,12 +35,14 @@ export default function PlanCard() {
           {expired ? 'muddat tugagan' : daysLeft === null ? 'muddatsiz' : `${daysLeft} kun qoldi`}
         </span>
       </div>
-      <p className="plan-note">{m.note}</p>
+      <p className="plan-note">{m.note} · <b>tariflar va to‘lov</b> — «Obuna olish» tugmasida</p>
       <div className="plan-bottom">
         <span className="plan-date">
           {end ? `Amal qiladi: ${fmtDate(me.subscription_end)}` : 'Obuna faollashtirilmagan'}
         </span>
-        <button className="plan-btn" onClick={openTg}>Yangilash</button>
+        <button className="plan-btn" onClick={() => { haptic('light'); nav('/finance'); }}>
+          {expired || key === 'free' ? 'Obuna olish' : 'Yangilash'}
+        </button>
       </div>
     </div>
   );

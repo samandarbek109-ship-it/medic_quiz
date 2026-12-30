@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { call, fileToBase64, fmtDate, fmtSum } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import { PLANS } from '../lib/plans';
 
 const METHODS = [
   { id: 'click', label: 'Click', icon: '💳', note: 'Click → to‘lov → chek rasm' },
@@ -69,6 +70,28 @@ export default function StudentFinance() {
         </div>
         <p className="text-[11px] text-tg-hint">Tugash sanasi: {fmtDate(data.subscription_end)}</p>
         <p className="text-[11px] mt-1 text-tg-text">{state.hint}</p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="sec-t px-1">Tariflar</p>
+        <div className="space-y-2">
+          {PLANS.map((p) => (
+            <div key={p.key} className="tarif-card" style={{ background: p.grad }}>
+              <div className="tarif-top">
+                <span className="tarif-nm">{p.name}</span>
+                <span className="tarif-pr">{fmtSum(p.price)}<i>/oy</i></span>
+              </div>
+              <p className="tarif-note">{p.note}</p>
+              <ul className="tarif-list">
+                {p.features.map((f) => <li key={f}>✓ {f}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <p className="text-[12px] text-tg-hint px-1">
+          Tarifni tanlab, pastdan to‘lov qiling — chek yuborilgach administrator 5 daqiqa ichida
+          obunani faollashtiradi va tarifni tasdiqlaydi.
+        </p>
       </div>
 
       <div className="card p-4 space-y-2">
