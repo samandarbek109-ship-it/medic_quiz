@@ -770,35 +770,56 @@ async function sendLesson(chatId: number, arg: string) {
   const tgFile = (u: string) => (u.startsWith('tg:') ? u.slice(3) : u);
   const head = `📚 <b>${lessonRef.order_index}-dars</b> · ${cut(String(lessonRef.title ?? ''), 90)}`;
 
-  /* 1) video */
+  /* ikkala havola — video va sahifa — bitta joyda, ikkisi ham ochiladi */
+  const pageLink = page ? `${FN}/tg-file?lesson=${lessonRef.id}&kind=page` : '';
+  const videoLink = video
+    ? isYt(video) || /^https?:/i.test(video)
+      ? video
+      : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
+    : '';
+  const linkRows: any[] = [];
+  const lr: any[] = [];
+  if (videoLink) lr.push({ text: '🎬 Videoni ochish', url: videoLink });
+  if (pageLink) lr.push({ text: '📄 Sahifani ochish', url: pageLink });
+  if (lr.length) linkRows.push(lr);
+  linkRows.push([{ text: '📖 Ilovada ochish', url: APP || 'https://t.me/Medic_edupoint_bot' }]);
+  const packKb = { inline_keyboard: linkRows };
+  const cap = videoLink || pageLink
+    ? `${head}\n\n${[videoLink ? '🎬 Video' : '', pageLink ? '📄 Sahifa' : ''].filter(Boolean).join('  ·  ')}`
+    : head;
+
+  /* 1) video — Telegram ichida darhol ijro etiladi */
   let sentVideo = false;
   if (fileId) {
     const r: any = await api('sendVideo', {
-      chat_id: chatId, video: fileId, caption: head, parse_mode: 'HTML',
-      supports_streaming: true, width: 1280, height: 720,
+      chat_id: chatId, video: fileId, caption: cap, parse_mode: 'HTML',
+      supports_streaming: true, width: 1280, height: 720, reply_markup: packKb,
     });
     sentVideo = !!r?.ok;
   } else if (video && !isYt(video)) {
     const r: any = await api('sendVideo', {
-      chat_id: chatId, video, caption: head, parse_mode: 'HTML', supports_streaming: true,
+      chat_id: chatId, video, caption: cap, parse_mode: 'HTML', supports_streaming: true, reply_markup: packKb,
     });
     sentVideo = !!r?.ok;
   } else if (video) {
     const r: any = await api('sendMessage', {
-      chat_id: chatId, text: `${head}\n\n🎥 ${video}`,
-      parse_mode: 'HTML', disable_web_page_preview: false,
+      chat_id: chatId, text: `${head}\n\n🎬 <a href="${videoLink}">Videoni ochish</a>`,
+      parse_mode: 'HTML', disable_web_page_preview: false, reply_markup: packKb,
     });
     sentVideo = !!r?.ok;
   }
   if (!sentVideo) {
     await api('sendMessage', {
       chat_id: chatId,
-      text: `${head}\n\n🎬 <i>Bu darsning videosi hali yuklanmagan.</i>\nQoida, sahifa va kitob ilovada tayyor.`,
+      text:
+        `${head}\n\n🎬 <i>Bu darsning videosi hali yuklanmagan.</i>` +
+        (pageLink ? `\n📄 <a href="${pageLink}">Sahifani ochish</a>` : ''),
       parse_mode: 'HTML',
+      reply_markup: packKb,
     });
   }
 
-  /* 2) sahifa (kitob sahifasining rasmi) */
+  /* 2) sahifa — rasm/PDF ko‘rinishida, Telegram ichida ochiladi */
   await sleep(250);
   if (page) await sendSahifa(chatId, page, lessonRef);
 
@@ -866,7 +887,10 @@ async function sendStatus(chatId: number, noRaw: string) {
 /** kitob sahifasi rasmi: rasm bo‘lsa — photo, bo‘lmasa — document sifatida */
 async function sendSahifa(chatId: number, page: string, lessonRef: any) {
   const src = page.startsWith('tg:') ? page.slice(3) : page;
-  const cap = `📄 <b>Sahifa</b> · ${cut(String(lessonRef.title ?? ''), 70)}`;
+  const link = `${FN}/tg-file?lesson=${lessonRef.id}&kind=page`;
+  const cap =
+    `📄 <b>Sahifa</b> · ${cut(String(lessonRef.title ?? ''), 70)}\n` +
+    `<a href="${link}">kattalashtirib ochish ↗</a>`;
   const r: any = await api('sendPhoto', { chat_id: chatId, photo: src, caption: cap, parse_mode: 'HTML' });
   if (r?.ok) return true;
   const d: any = await api('sendDocument', { chat_id: chatId, document: src, caption: cap, parse_mode: 'HTML' });

@@ -2653,6 +2653,10 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
 }
 .lesson-act.on > span { color: #fff; }
 
+/* --- 3 talik qator: kattaroq, teng --- */
+.lesson-acts.three .lesson-act { padding: 12px 6px 11px; font-size: 12px; }
+.lesson-acts.three .lesson-act > span:first-child { font-size: 21px; }
+
 /* --- pastki dok: yumshoqroq, aniqroq --- */
 .tg-tabbar {
   border-radius: 24px !important;

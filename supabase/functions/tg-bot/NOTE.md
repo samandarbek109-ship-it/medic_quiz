@@ -40,3 +40,31 @@ funksiya esa `x-telegram-bot-api-secret-token` ni kutib **403** qaytargan →
 - Loader endi runtime'ni bazadagi zaxira nusxadan ham oladi (`app_settings.bot_runtime`) —
   GitHub uzilsa ham bot ishlaydi.
 - Brend sozlamalari (setMyName/Description) 6 soatda bir marta uriniladi — Telegram 429 limiti to'planmaydi.
+
+## Kanal dasturi (2026-12-30): diniy mazmunsiz, arab tili darsligi
+
+Ustoz so‘rovi: «kanalimni diniy so‘zlarsiz zo‘r qilib yuritsin».
+Shu sabab kunlik kontent butunlay qayta yozildi — endi faqat TIL:
+
+| Blok | Mazmun | Soni |
+|---|---|---|
+| `BANK_WORDS` | so‘z + transkripsiya + tarjima + misol gap | 71 |
+| `BANK_PHRASES` | kundalik iboralar (salomlashish, bozor, yo‘l, shifokor) | 28 |
+| `BANK_GRAMMAR` | micro-qoidalar (ال، izofa, zamonlar, predloglar…) | 14 |
+| `BANK_TESTS` | 4 variantli savollar + izoh | 15 |
+
+Kontent **bazada** (main.ts) — internet/AI shart emas, post bir zumda tayyor bo‘ladi.
+
+**Jadval (pg_cron):**
+- `tg-dars-ertalab` (jobid 2) — `0 5 * * *` UTC = 10:00 Toshkent → `?cron=kunlik`
+- `tg-savol-kechqurun` (jobid 3) — `0 15 * * *` UTC = 20:00 Toshkent → `?cron=kunlik&slot=savol`
+
+**Qo‘lda:**
+- `/kunlik` — dars posti (so‘z + 2 ibora + grammatika + vazifa)
+- `/kunlik savol` — test posti (javob `tg-spoiler` bilan yopilgan)
+- `/kunlik soz | ibora | grammatika` — faqat shu blok
+- `/post 1 | matn` — o‘z matni; `/yoz mavzu` — AI yozadi (diniy mazmun yozish taqiqlangan)
+
+**Ko‘rish (kanalga yubormasdan):** `GET /functions/v1/tg-bot?preview=kunlik` (yoki `savol|soz|ibora|grammatika`).
+
+**Muhim:** loader FAQAT oddiy GET'ni ushlaydi; `cron`, `boot`, `reload`, `hook`, `preview` — runtime'ga o‘tadi.

@@ -70,7 +70,7 @@ async function lessonPush(me: any, body: any) {
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
 
   const { data: lesson } = await sb.from('lessons')
-    .select('id,title,video_url,pdf_url,order_index').eq('id', lessonId).maybeSingle();
+    .select('id,title,video_url,page_url,pdf_url,order_index').eq('id', lessonId).maybeSingle();
   if (!lesson) throw new HttpError(404, 'Dars topilmadi');
 
   const [{ data: note }, { data: links }] = await Promise.all([
@@ -93,7 +93,21 @@ async function lessonPush(me: any, body: any) {
     (hasTest ? '\n\n📝 <b>Test:</b> ilovada shu dars ichida (📝 Test tugmasi)' : '') +
     (pdf ? `\n\n📄 <b>Kitob:</b> ${pdf}` : '');
 
-  const kb = { inline_keyboard: [[{ text: '📖 Darsni ilovada ochish', web_app: { url: APP } }]] };
+  const page = String(lesson.page_url ?? '').trim();
+  const FN = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
+  const pageLink = page ? `${FN}/tg-file?lesson=${lessonId}&kind=page` : '';
+  const videoLink = video
+    ? /^https?:/i.test(video) ? video : `${FN}/tg-file?lesson=${lessonId}&kind=video`
+    : '';
+  const row: any[] = [];
+  if (videoLink) row.push({ text: '🎬 Video', url: videoLink });
+  if (pageLink) row.push({ text: '📄 Sahifa', url: pageLink });
+  const kb = {
+    inline_keyboard: [
+      ...(row.length ? [row] : []),
+      [{ text: '📖 Darsni ilovada ochish', url: APP }],
+    ],
+  };
   let sent = 0;
 
   for (const c of chats) {
@@ -128,6 +142,19 @@ async function lessonPush(me: any, body: any) {
       });
       ok = !!r3?.ok;
     }
+    if (page) {
+      const src = page.startsWith('tg:') ? page.slice(3) : page;
+      const capPage = cutText(`📄 <b>Sahifa</b> · ${lesson.title}\n<a href="${pageLink}">kattalashtirib ochish ↗</a>`, 900);
+      const ph = await tgApi('sendPhoto', {
+        chat_id: c.chat_id, photo: src, caption: capPage, parse_mode: 'HTML',
+      });
+      if (!ph?.ok) {
+        await tgApi('sendDocument', {
+          chat_id: c.chat_id, document: src, caption: capPage, parse_mode: 'HTML',
+        });
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
     if (pdf) {
       await tgApi('sendDocument', {
         chat_id: c.chat_id,
@@ -145,7 +172,7 @@ async function lessonPush(me: any, body: any) {
     meta: { chats: chats.length, sent },
   }).then(() => {}, () => {});
 
-  return { sent, chats: chats.length, video: !!video, pdf: !!pdf, rules: !!rules };
+  return { sent, chats: chats.length, video: !!video, page: !!page, pdf: !!pdf, rules: !!rules };
 }
 
 Deno.serve(async (req) => {
