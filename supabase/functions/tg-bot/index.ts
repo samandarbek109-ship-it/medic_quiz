@@ -247,6 +247,37 @@ async function findLesson(no: number): Promise<any | null> {
 }
 
 /** dars raqami yoki "<kitob>-<dars>" bo'yicha testlar ro'yxati */
+
+/** videoni izohidagi dars raqami bo'yicha biriktirish: «3-dars», «/video 3», «3» */
+async function attachFromClip(msg: any, chatId: number, allowed: boolean): Promise<boolean> {
+  if (!allowed) return false;
+  const clip = msg.video
+    ?? (msg.document && /video\//.test(String(msg.document.mime_type ?? '')) ? msg.document : null);
+  if (!clip?.file_id) return false;
+  const cap = String(msg.caption ?? '').trim();
+  if (!cap) return false;
+  const m = cap.match(/\/video\s*(\d{1,2})/i)
+    ?? cap.match(/(\d{1,2})\s*[-\s]?\s*(dars|дарс)/i)
+    ?? cap.match(/^(\d{1,2})$/);
+  if (!m) return false;
+  const no = Number(m[1]);
+  const lesson = await findLesson(no);
+  const replyTo = { reply_to_message_id: msg.message_id, allow_sending_without_reply: true };
+  if (!lesson) {
+    await api('sendMessage', { chat_id: chatId, text: `${no}-dars topilmadi.`, ...replyTo });
+    return true;
+  }
+  await sb.from('lessons').update({ video_url: `tg:${clip.file_id}` }).eq('id', lesson.id);
+  logEvt(chatId, 'video_set', `${lesson.title} · file_id`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>${lesson.title}</b> — video biriktirildi.\nTekshirish: <code>/dars ${no}</code>`,
+    parse_mode: 'HTML',
+    ...replyTo,
+  });
+  return true;
+}
+
 async function testIdsFor(dars: number, bookNo = 0): Promise<string[]> {
   if (!dars) return [];
   if (bookNo) {
