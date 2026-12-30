@@ -101,7 +101,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 43;
+const APP_V = 44;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -115,7 +115,6 @@ function Shell() {
   });
   const [viewOpen, setViewOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [meOpen, setMeOpen] = useState(false);
   const setView = (v: 'admin' | 'teacher' | 'student' | null) => {
     setViewAs(v);
     try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* ignore */ }
@@ -248,73 +247,74 @@ function Shell() {
 
   // pastki panel — faqat eng muhim 4 ta yo'nalish (qolganlari shu bo'limlar ichida)
   const tabs: Tab[] = blocked
-    ? [{ to: '/chat', icon: 'chat', name: 'Chat' }, { to: '/finance', icon: 'wallet', name: 'Moliya' }]
+    ? [{ to: '/chat', icon: 'chat', name: 'Guruhlar' }, { to: '/finance', icon: 'wallet', name: 'To‘lov' }]
     : role === 'student'
       ? [
           { to: '/', icon: 'book', name: 'Darslar' },
-          { to: '/chat', icon: 'chat', name: 'Chat' },
-          { to: '/agent', icon: 'spark', name: 'AI' },
-          { to: '/results', icon: 'chart', name: 'Natija' },
+          { to: '/chat', icon: 'chat', name: 'Guruhlar' },
+          { to: '/results', icon: 'chart', name: 'Reyting' },
         ]
       : role === 'teacher'
         ? [
             { to: '/', icon: 'person', name: 'Panel' },
-            { to: '/games', icon: 'grid', name: 'O‘yinlar' },
-            { to: '/chat', icon: 'chat', name: 'Chat' },
-            { to: '/agent', icon: 'spark', name: 'AI' },
-            { to: '/finance', icon: 'wallet', name: 'Moliya' },
+            { to: '/chat', icon: 'chat', name: 'Guruhlar' },
+            { to: '/results', icon: 'chart', name: 'Reyting' },
           ]
         : [
             { to: '/', icon: 'grid', name: 'Admin' },
-            { to: '/games', icon: 'star' as keyof typeof I, name: 'O‘yinlar' },
-            { to: '/chat', icon: 'chat', name: 'Chat' },
-            { to: '/agent', icon: 'spark', name: 'AI' },
-            { to: '/teacher', icon: 'person', name: 'Ustoz' },
+            { to: '/chat', icon: 'chat', name: 'Guruhlar' },
+            { to: '/results', icon: 'chart', name: 'Reyting' },
           ];
 
-  /* ☰ menyu — barcha qo'shimcha funksiyalar shu yerda (pastda faqat 4 ta asosiy bo'lim qoladi) */
+  /* avatar → barcha qo'shimcha funksiyalar ustun (ro'yxat) ko'rinishida */
   const menuItems = [
     { to: '/', icon: '📖', name: 'Darslar' },
     { to: '/tests', icon: '📝', name: 'Testlar' },
+    { to: '/results', icon: '🏆', name: 'Reyting' },
+    { to: '/chat', icon: '💬', name: 'Guruhlar (chat)' },
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
-    { to: '/results', icon: '🏆', name: 'Natijalar' },
-    { to: '/chat', icon: '💬', name: 'Guruh chati' },
-    { to: '/agent', icon: '🧠', name: 'AI ustoz' },
+    { to: '/agent', icon: '🧠', name: 'Sun’iy intellekt ustoz' },
     { to: '/games', icon: '🎮', name: 'O‘yinlar' },
-    { to: '/finance', icon: '💳', name: 'To‘lov' },
+    { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
     ...(role === 'teacher' || role === 'admin' ? [{ to: '/teacher', icon: '👨‍🏫', name: 'Ustoz paneli' }] : []),
     ...(role === 'admin' ? [{ to: '/admin', icon: '🛡', name: 'Admin panel' }] : []),
   ];
 
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
-      {/* sarlavha: chapda ☰ (qo'shimcha funksiyalar), o'ngda profil rasmi + sozlamalar */}
-      <header className="tg-header sticky top-0 z-30 flex items-center gap-2 px-3 h-[54px]">
-        <button className="hamb" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="bo‘limlar">
-          <span /><span /><span />
-        </button>
-        <div className="flex-1 min-w-0 text-center">
-          <p className="text-[14.5px] font-semibold leading-tight truncate">Arab tili · o‘quv platformasi</p>
-          <p className="text-[11px] text-tg-hint leading-tight truncate">
-            {blocked ? 'obuna tugagan' : role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
-            {viewAs ? ' · sinov ko‘rinishi' : ''}
-          </p>
-        </div>
-        <button className="profile-btn" onClick={() => { setMeOpen(true); haptic('light'); }} aria-label="profil va sozlamalar">
+      {/* yuqori chap burchakda faqat profil rasmi — bosilsa funksiyalar ustuni ochiladi */}
+      <header className="tg-header sticky top-0 z-30 flex items-center px-3 h-[56px]">
+        <button className="profile-btn" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="profil va bo‘limlar">
           <img
             src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
-            className="avatar w-8 h-8" alt="" loading="lazy" decoding="async"
+            className="avatar w-10 h-10" alt="" loading="lazy" decoding="async"
           />
           <span className={`profile-dot ${blocked ? 'bad' : 'ok'}`} />
         </button>
       </header>
 
-      {/* ☰ qo'shimcha funksiyalar oynasi */}
+      {/* funksiyalar ustuni (profil + ro'yxat) */}
       {menuOpen && (
         <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setMenuOpen(false)}>
           <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="act-handle" />
-            <p className="seen-title">Barcha bo‘limlar</p>
+            <div className="flex items-center gap-3 mb-3">
+              <img src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
+                className="avatar w-11 h-11" alt="" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold truncate">{profile?.first_name} {profile?.last_name}</p>
+                <p className="text-[12px] text-tg-hint truncate">
+                  {profile?.username ? `@${profile.username} · ` : ''}
+                  {role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+                </p>
+              </div>
+              {realRole === 'admin' && (
+                <button className="view-chip" onClick={() => { setMenuOpen(false); setViewOpen(true); haptic('light'); }}>
+                  <span>👁</span><span className="view-chip-tx">{viewAs ? VIEW_LABEL[viewAs] : 'Ko‘rinish'}</span>
+                </button>
+              )}
+            </div>
+            <p className="seen-title">Bo‘limlar</p>
             <div className="msg-acts">
               {menuItems.map((it) => (
                 <button key={it.to + it.name} className={`msg-act ${loc.pathname === it.to ? 'on' : ''}`}
@@ -326,47 +326,6 @@ function Shell() {
               ))}
             </div>
             <button className="act-close" onClick={() => setMenuOpen(false)}>Yopish</button>
-          </div>
-        </div>
-      )}
-
-      {/* profil rasmi → sozlamalar */}
-      {meOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setMeOpen(false)}>
-          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="act-handle" />
-            <div className="flex items-center gap-3 mb-3">
-              <img src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
-                className="avatar w-12 h-12" alt="" />
-              <div className="min-w-0">
-                <p className="text-[15px] font-semibold truncate">{profile?.first_name} {profile?.last_name}</p>
-                <p className="text-[12px] text-tg-hint truncate">
-                  {profile?.username ? `@${profile.username} · ` : ''}
-                  {role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
-                </p>
-              </div>
-            </div>
-            <div className="msg-acts">
-              {realRole === 'admin' && (
-                <button className="msg-act" onClick={() => { setMeOpen(false); setViewOpen(true); haptic('light'); }}>
-                  <span className="msg-act-ic">👁</span>
-                  <span className="flex-1 text-left">Ko‘rinishni sinash</span>
-                  <span className="text-[11.5px] text-tg-hint">{viewAs ? VIEW_LABEL[viewAs] : 'admin'}</span>
-                </button>
-              )}
-              <button className="msg-act" onClick={() => { setMeOpen(false); haptic('light'); nav('/finance'); }}>
-                <span className="msg-act-ic">💳</span><span className="flex-1 text-left">To‘lov va obuna</span>
-              </button>
-              <button className="msg-act" onClick={() => { setMeOpen(false); haptic('light'); nav('/results'); }}>
-                <span className="msg-act-ic">📊</span><span className="flex-1 text-left">Natijalarim</span>
-              </button>
-              <div className="msg-act" style={{ opacity: .75 }}>
-                <span className="msg-act-ic">ℹ️</span>
-                <span className="flex-1 text-left">Ilova versiyasi</span>
-                <span className="text-[11.5px] text-tg-hint">v{APP_V}</span>
-              </div>
-            </div>
-            <button className="act-close" onClick={() => setMeOpen(false)}>Yopish</button>
           </div>
         </div>
       )}

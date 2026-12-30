@@ -24,8 +24,26 @@ export default function StudentResults() {
   const board = data.leaderboard?.[cat] ?? { top: [], my_score: 0, my_rank: null };
   const pct = data.total ? Math.round((data.completed / data.total) * 100) : 0;
 
+  const myRank = board.my_rank;
+  const myScore = Math.round(board.my_score ?? 0);
+  const total = board.top?.length ? Math.max(board.top.length, myRank ?? 0) : 0;
+
   return (
     <div className="space-y-3">
+      {/* haqiqiy o'rin: nechanchi o'rindaligi darhol ko'rinadi */}
+      <div className={`rank-hero ${myRank && myRank <= 3 ? 'top3' : ''}`}>
+        <div className="flex-1 min-w-0">
+          <p className="text-[11.5px] text-white/80">Reytingdagi o‘rningiz</p>
+          <p className="text-[26px] font-bold leading-tight text-white">
+            {myRank ? `${myRank}-o‘rin` : 'hali yo‘q'}
+          </p>
+          <p className="text-[11.5px] text-white/80">
+            {myScore} ball{total ? ` · jami ${total} o‘quvchi` : ''}
+          </p>
+        </div>
+        <div className="rank-medal">{myRank === 1 ? '🥇' : myRank === 2 ? '🥈' : myRank === 3 ? '🥉' : myRank ? '🏅' : '🎯'}</div>
+      </div>
+
       <Leaderboard compact />
 
       <div className="card p-4">
@@ -56,7 +74,7 @@ export default function StudentResults() {
         {board.top.length === 0 && <p className="text-xs text-tg-hint py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
         <div className="space-y-1">
           {board.top.map((r: any, i: number) => (
-            <div key={r.student_id} className={`flex items-center gap-2 py-1.5 px-2 rounded-lg ${r.profiles?.id === undefined && false ? '' : ''} ${board.my_rank === i + 1 ? 'tint-btn' : ''}`}>
+            <div key={r.student_id} className={`rank-row flex items-center gap-2 py-1.5 px-2 rounded-lg ${board.my_rank === i + 1 ? 'me tint-btn' : ''}`}>
               <span className="w-5 text-xs text-tg-hint">{i + 1}</span>
               <img src={avatarUrl(r.profiles?.first_name, r.profiles?.photo_url)} alt="" className="w-7 h-7 rounded-full" />
               <span className="flex-1 text-sm truncate">{r.profiles?.first_name} {r.profiles?.last_name}</span>

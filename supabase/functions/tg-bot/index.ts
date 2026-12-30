@@ -142,6 +142,7 @@ async function boot() {
         { command: 'natija', description: 'Chat reytingi' },
         { command: 'javoblar', description: 'Kim qaysi javobni belgiladi' },
         { command: 'dars', description: 'Video dars + qoida + kitob' },
+        { command: 'video', description: 'Darsga video qo‘shish (ustoz)' },
         { command: 'tuz', description: 'AI test tuzish (ustoz)' },
         { command: 'sorovnoma', description: 'So‘rovnoma (kanalda ham)' },
         { command: 'qoida', description: 'Dars qoidalari' },
@@ -386,6 +387,7 @@ async function maybeFinishRun(chatId: number, questionId: string) {
     const lastId = ids[ids.length - 1];
     if (done.has(lastId) || done.size >= ids.length) {
       await sb.from('quiz_runs').update({ reported: true }).eq('id', (r as any).id);
+      await sendPollBreakdown(chatId, ids);
       await sendScore(chatId, 0, true, ids);
     }
     break;
@@ -422,9 +424,61 @@ async function sendScore(chatId: number, lessonNo = 0, final = false, onlyIds?: 
     parse_mode: 'HTML',
   });
   logEvt(chatId, 'score', `${final ? 'final' : 'on-demand'} · ${list.length} o‘quvchi`);
+  if (final && list.length >= 2) await praiseTop(chatId, list);
 }
 
 /* ---------------- kim qaysi javobni belgiladi ---------------- */
+/** qaysi variantni nechta odam belgiladi — telegram so'rovnomasi ko'rinishida */
+async function sendPollBreakdown(chatId: number, questionIds: string[]) {
+  const ids = questionIds.slice(0, 5);
+  if (!ids.length) return;
+  const [{ data: qs }, { data: ans }] = await Promise.all([
+    sb.from('questions').select('id,body,options,correct_index').in('id', ids).limit(6),
+    sb.from('quiz_answers').select('question_id,choice,is_correct').eq('chat_id', chatId).in('question_id', ids).limit(4000),
+  ]);
+  const byId = new Map<string, any>((qs ?? []).map((q: any) => [String(q.id), q]));
+  const parts: string[] = [];
+  for (const qid of ids) {
+    const q = byId.get(qid);
+    if (!q) continue;
+    const picks = (ans ?? []).filter((a: any) => String(a.question_id) === qid && a.choice != null);
+    if (!picks.length) continue;
+    const total = picks.length;
+    const opts: string[] = q.options ?? [];
+    const right = Number(q.correct_index ?? 0);
+    const rows = opts.map((opt: string, i: number) => {
+      const n = picks.filter((p: any) => Number(p.choice) === i).length;
+      const pct = Math.round((n / total) * 100);
+      const filled = Math.max(0, Math.min(10, Math.round(pct / 10)));
+      const bar = '▇'.repeat(filled) + '░'.repeat(10 - filled);
+      return `${i === right ? '✅' : '▫️'} ${LETTER[i]}) ${cut(opt, 22)} — <b>${n}</b> kishi (${pct}%)\n<code>${bar}</code>`;
+    }).join('\n');
+    parts.push(`<b>${cut(String(q.body ?? ''), 90)}</b>\n${rows}`);
+  }
+  if (!parts.length) return;
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🗳 <b>Kim qaysi variantni belgiladi</b>\n\n${parts.join('\n\n')}`,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  logEvt(chatId, 'poll_breakdown', `${ids.length} savol`);
+}
+
+/** eng faol o'quvchilarni maqtash */
+async function praiseTop(chatId: number, list: { name: string; ok: number; all: number }[]) {
+  if (!list.length) return;
+  const top = list.slice(0, 3);
+  const lines = top.map((r, i) => `${['🥇', '🥈', '🥉'][i]} <b>${cut(r.name, 26)}</b> — ${r.ok}/${r.all}`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `👏 <b>Barakalla!</b>\n\n${lines.join('\n')}\n\n` +
+      'Eng faol o‘quvchilar — shunday davom eting! Qolganlar ham peshqadamlar qatoriga qo‘shiling 💪',
+    parse_mode: 'HTML',
+  });
+}
+
 async function sendWho(chatId: number, lessonNo: number) {
   const lesson = lessonNo ? await findLesson(lessonNo) : null;
   let query = sb.from('quiz_answers')
@@ -466,11 +520,13 @@ async function sendWho(chatId: number, lessonNo: number) {
 }
 
 /* ---------------- /dars N — video dars + qoida + kitobni chatga yuborish ---------------- */
+const isYt = (u: string) => /youtu\.be|youtube\.com/i.test(u);
+
 async function sendLesson(chatId: number, arg: string) {
   const no = Number(String(arg).replace(/[^\d]/g, '')) || 1;
-  const { data: lesson } = await sb.from('lessons')
-    .select('id,title,order_index,video_url,pdf_url').order('order_index').limit(200)
-    .then((r: any) => ({ data: (r.data ?? []).find((l: any) => Number(l.order_index) === no) ?? null }));
+  const { data: all } = await sb.from('lessons')
+    .select('id,title,order_index,video_url,pdf_url').order('order_index').limit(200);
+  const lesson: any = (all ?? []).find((l: any) => Number(l.order_index) === no) ?? null;
   if (!lesson) {
     await api('sendMessage', { chat_id: chatId, text: 'Dars topilmadi. Misol: <code>/dars 3</code>', parse_mode: 'HTML' });
     return;
@@ -484,23 +540,72 @@ async function sendLesson(chatId: number, arg: string) {
     + ((links ?? []).length ? '\n\n📝 Test: ilovada shu dars ichida' : '')
     + (pdf ? `\n\n📄 Kitob: ${pdf}` : '');
 
-  let ok = false;
-  if (video) {
+  let sentVideo = false;
+  if (video && !isYt(video)) {
+    // to'g'ridan-to'g'ri mp4 fayl — Telegram o'zi yuklaydi
     const r: any = await api('sendVideo', {
       chat_id: chatId, video, caption: `📚 <b>${lesson.title}</b>`, parse_mode: 'HTML',
       supports_streaming: true, reply_markup: kb(),
     });
-    ok = !!r?.ok;
+    sentVideo = !!r?.ok;
+  } else if (video) {
+    // YouTube — ko'rinish (preview) bilan havola yuboriladi
+    const r: any = await api('sendMessage', {
+      chat_id: chatId,
+      text: cut(`📚 <b>${lesson.title}</b>\n\n🎥 <b>Video dars</b>\n${video}${tail}`, 3900),
+      parse_mode: 'HTML', disable_web_page_preview: false, reply_markup: kb(),
+    });
+    sentVideo = !!r?.ok;
   }
-  if (!ok) {
+  if (!sentVideo) {
     await api('sendMessage', {
       chat_id: chatId,
-      text: cut(`📚 <b>${lesson.title}</b>${video ? `\n\n🎥 ${video}` : ''}${tail}`, 3900),
+      text: cut(`📚 <b>${lesson.title}</b>${tail || '\n\nBu dars hozircha matn bilan.'}`
+        + (video ? '' : '\n\n<i>Video hali qo‘shilmagan — ustoz tez orada qo‘shadi.</i>'), 3900),
       parse_mode: 'HTML', reply_markup: kb(),
     });
   }
   if (pdf) await api('sendDocument', { chat_id: chatId, document: pdf, caption: `📄 ${cut(lesson.title, 80)}`, parse_mode: 'HTML' });
-  logEvt(chatId, 'lesson_push', `${lesson.title}`);
+  logEvt(chatId, 'lesson_push', `${lesson.title}${video ? '' : ' (video yo‘q)'}`);
+}
+
+/* ---------------- /video N havola · /kitob N havola — darsga media biriktirish ---------------- */
+async function attachMedia(chatId: number, rest: string, prof: any, kind: 'video' | 'pdf') {
+  if (!['admin', 'teacher'].includes(String(prof?.role ?? ''))) {
+    await api('sendMessage', { chat_id: chatId, text: 'Faqat ustoz/admin media qo‘shadi.' });
+    return;
+  }
+  const m = rest.match(/(\d{1,2})\D+\s*(https?:\/\/\S+)/i);
+  if (!m) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: kind === 'video'
+        ? 'Misol: <code>/video 3 https://youtu.be/XXXX</code>'
+        : 'Misol: <code>/kitob 3 https://.../kitob.pdf</code>',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  const no = Number(m[1]);
+  const url = m[2];
+  const { data: all } = await sb.from('lessons').select('id,title,order_index').order('order_index').limit(200);
+  const lesson: any = (all ?? []).find((l: any) => Number(l.order_index) === no) ?? null;
+  if (!lesson) {
+    await api('sendMessage', { chat_id: chatId, text: 'Bunday dars topilmadi.' });
+    return;
+  }
+  const patch = kind === 'video' ? { video_url: url } : { pdf_url: url };
+  const { error } = await sb.from('lessons').update(patch).eq('id', lesson.id);
+  if (error) {
+    await api('sendMessage', { chat_id: chatId, text: `Saqlanmadi: ${cut(error.message, 120)}` });
+    return;
+  }
+  logEvt(chatId, kind === 'video' ? 'video_set' : 'pdf_set', `${lesson.title} · ${url.slice(0, 60)}`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>${lesson.title}</b> — ${kind === 'video' ? 'video' : 'kitob'} biriktirildi.\nTekshirish: <code>/dars ${no}</code>`,
+    parse_mode: 'HTML',
+  });
 }
 
 /* ---------------- /tuz mavzu 5 — AI test tuzadi va darhol boshlaydi ---------------- */
@@ -954,6 +1059,7 @@ const HELP = (admin: boolean) =>
   '/test 4 5 — 4-darsdan 5 savol\n' +
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
   '/dars 3 — 3-dars: video + qoida + kitob\n' +
+  '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
   '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
   '/natija — chat reytingi (masalan /natija 4)\n' +
   '/javoblar — kim qaysi javobni belgiladi\n' +
@@ -1135,7 +1241,15 @@ Deno.serve(async (req) => {
       const mentioned = uname ? text.toLowerCase().includes('@' + uname.toLowerCase()) : false;
       const isCmd = text.startsWith('/');
       const repliedToBot = !!msg.reply_to_message?.from?.is_bot;
-      if (!isCmd && !mentioned && !repliedToBot) return new Response('ok');
+      /* oddiy gapdan ham tushunish: «test ber», «reyting qani», «qoida ayt» */
+      const low = text.toLowerCase();
+      const plainQuery = !isCmd && !mentioned && !repliedToBot && text.length <= 70;
+      const intent = !plainQuery ? '' :
+        /(test|savol|sinov|quiz)/.test(low) ? 'test' :
+        /(reyting|natija|ball|o.?rin|kim oldinda)/.test(low) ? 'natija' :
+        /(qoida|izoh|tushuntir)/.test(low) ? 'qoida' :
+        /(dars|video|kitob)/.test(low) ? 'dars' : '';
+      if (!isCmd && !mentioned && !repliedToBot && !intent) return new Response('ok');
       if ((msg.photo || msg.document) && !isCmd) return new Response('ok');
 
       const cmd = isCmd ? text.split(/[\s@]/)[0].toLowerCase() : '';
@@ -1144,7 +1258,29 @@ Deno.serve(async (req) => {
       const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
+      if (intent && !cmd) {
+        const num = Number((text.match(/(\d{1,2})/) ?? [])[1] ?? 0);
+        if (intent === 'test') {
+          if (!canControl && !isStaff) {
+            await api('sendMessage', { chat_id: chatId, text: 'Testni ustoz boshlaydi. Hozirgi natija: /natija' });
+          } else {
+            await runQuiz(chatId, num ? [String(num), '5'] : []);
+          }
+          return new Response('ok');
+        }
+        if (intent === 'natija') { await sendScore(chatId, num || 0); return new Response('ok'); }
+        if (intent === 'qoida') {
+          const lesson = await findLesson(num || 1);
+          if (lesson) await sendLesson(chatId, String(num || 1));
+          else await api('sendMessage', { chat_id: chatId, text: 'Dars raqamini yozing: /qoida 4' });
+          return new Response('ok');
+        }
+        if (intent === 'dars') { await sendLesson(chatId, String(num || 1)); return new Response('ok'); }
+      }
+
       if (cmd && (await ownerCommand(cmd, rest, msg, prof))) return new Response('ok');
+      if (cmd === '/video') { await attachMedia(chatId, rest, prof, 'video'); return new Response('ok'); }
+      if (cmd === '/kitob') { await attachMedia(chatId, rest, prof, 'pdf'); return new Response('ok'); }
       if (cmd === '/dars') { await sendLesson(chatId, rest); return new Response('ok'); }
       if (cmd === '/tuz') { await makeQuiz(chatId, fromId, rest, prof); return new Response('ok'); }
 
@@ -1289,6 +1425,8 @@ Deno.serve(async (req) => {
 
     if (cmd && (await ownerCommand(cmd, rest, msg, prof))) return new Response('ok');
     if (cmd === '/dars') { await sendLesson(chatId, rest); return new Response('ok'); }
+    if (cmd === '/video') { await attachMedia(chatId, rest, prof, 'video'); return new Response('ok'); }
+    if (cmd === '/kitob') { await attachMedia(chatId, rest, prof, 'pdf'); return new Response('ok'); }
     if (cmd === '/tuz') { await makeQuiz(chatId, fromId, rest, prof); return new Response('ok'); }
     if (cmd === '/test' || cmd === '/quiz') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/natija' || cmd === '/reyting') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
