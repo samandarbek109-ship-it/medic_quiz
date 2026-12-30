@@ -85,6 +85,10 @@ function UsersTab() {
     try { await call('subscription_set', { userId: u.id, days }); notifyHaptic('success'); popup(`+${days} kun`); users.reload(); }
     catch (e: any) { popup(e.message); }
   }
+  async function setPlan(u: any, plan: string) {
+    try { await call('subscription_set', { userId: u.id, days: 0, plan }); notifyHaptic('success'); popup(`Tarif: ${plan.toUpperCase()}`); users.reload(); }
+    catch (e: any) { popup(e.message); }
+  }
   async function dm(u: any) {
     try { await call('chat_dm_open', { userId: u.id }); haptic(); nav('/chat'); }
     catch (e: any) { notifyHaptic('error'); popup(e.message); }
@@ -124,6 +128,7 @@ function UsersTab() {
               <div className="text-right text-[10px]">
                 <span className={`chip ${u.role === 'admin' ? 'tint-btn text-tg-accent' : u.role === 'teacher' ? 'tint-ok text-ok' : 'bg-tg-surface'}`}>{u.role}</span>
                 {u.is_blocked && <p className="text-bad mt-1">blok</p>}
+                {['teacher', 'admin'].includes(String(u.role)) && <p className="text-[9px] uppercase tracking-wider text-tg-hint mt-1">{u.plan ?? 'free'}</p>}
               </div>
             </div>
             <p className={`text-[11px] ${expired ? 'text-bad' : 'text-tg-hint'}`}>Obuna: {fmtDate(u.subscription_end)}</p>
@@ -138,6 +143,13 @@ function UsersTab() {
                     {u.is_blocked ? 'blokdan chiqarish' : 'bloklash'}
                   </button>
                   <button onClick={() => extend(u, 30)} className="px-2 py-1 rounded-lg bg-tg-surface">+30 kun</button>
+                  {['teacher', 'admin'].includes(String(u.role)) && (
+                    <select value={u.plan ?? 'free'} onChange={(e) => setPlan(u, e.target.value)}
+                      className="bg-tg-surface rounded-lg px-2 py-1">
+                      <option value="free">free</option><option value="start">start</option>
+                      <option value="pro">pro</option><option value="business">business</option>
+                    </select>
+                  )}
                   <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent">💬 yozish</button>
                 </>
               )}

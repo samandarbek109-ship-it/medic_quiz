@@ -8,6 +8,7 @@ import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import Leaderboard from '../components/Leaderboard';
 import Games from './Games';
+import PlanCard from '../components/PlanCard';
 
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
@@ -45,6 +46,7 @@ export default function TeacherPanel() {
 
   return (
     <div className="space-y-3">
+      <PlanCard />
       {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
       {sec === 'games' && <Games />}
       {sec !== 'games' && tab === 'queue' && <QueueTab q={queue} />}
