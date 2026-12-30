@@ -307,7 +307,7 @@ function Shell() {
     { to: '/youtube', icon: '▶️', name: 'YouTube darslari' },
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
     ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
-    ...(role === 'student' ? [] : [{ to: '/finance', icon: '💳', name: 'To‘lov va obuna' }]),
+    { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
   ];
 
   return (

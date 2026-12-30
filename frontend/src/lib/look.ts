@@ -195,6 +195,17 @@ function save(l: Look) {
   }
 }
 
+
+/** #rrggbb → rgba(r,g,b,a) — WebView'larda ham ishonchli (color-mix'siz) */
+function rgba(hex: string, a: number): string {
+  const h = String(hex).trim();
+  const m = h.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return `rgba(0,0,0,${a})`;
+  const v = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  const n = parseInt(v, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 /** tanlangan uslub + fon + o'lchamni qo'llash */
 export function applyLook(l: Look = getLook()) {
   const root = document.documentElement;
@@ -240,13 +251,13 @@ export function applyLook(l: Look = getLook()) {
     l.bg === 'madina' ? `url("${import.meta.env.BASE_URL}bg-madina.jpg")`
       : l.bg === 'photo' && l.photo ? `url("${l.photo}")` : 'none';
   const solid = l.bg === 'white' ? '#ffffff' : l.bg === 'black' ? '#000000' : 'transparent';
-  const scrimA = th.pal['--tg-bg'];
+  const base = th.pal['--tg-bg'] || '#000';
   root.style.setProperty('--look-img', img);
   root.style.setProperty('--look-solid', solid);
   root.style.setProperty(
     '--look-scrim',
     on && img !== 'none'
-      ? `linear-gradient(180deg, color-mix(in srgb, ${scrimA} 66%, transparent), color-mix(in srgb, ${scrimA} 90%, transparent))`
+      ? `linear-gradient(180deg, ${rgba(base, 0.62)}, ${rgba(base, 0.88)})`
       : 'none',
   );
 
