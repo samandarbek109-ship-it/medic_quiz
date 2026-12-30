@@ -115,6 +115,8 @@ export default function StudentLive() {
   const { data, loading, error, reload } = useApi<any[]>(guest ? null : 'live_list');
   const [active, setActive] = useState<{ id: string; startedAt: number } | null>(null);
   const [room, setRoom] = useState<{ url: string; title: string } | null>(null);
+  // Meet/Zoom brauzerda ochilmaydigan holatlar uchun tanlov oynasi
+  const [chooser, setChooser] = useState<{ url: string; title: string; provider: string; id?: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -139,8 +141,8 @@ export default function StudentLive() {
         haptic('medium');
         setRoom({ url, title: s.title });
       } else {
-        popup(provider === 'zoom' ? 'Zoom ochilmoqda…' : provider === 'meet' ? 'Google Meet ochilmoqda…' : 'Havola ochilmoqda…');
-        openLink(url);
+        haptic('medium');
+        setChooser({ url, title: s.title, provider, id: s.id });
       }
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
@@ -177,6 +179,40 @@ export default function StudentLive() {
   return (
     <div className="space-y-3">
       {room && <RoomFrame url={room.url} title={room.title} onClose={() => setRoom(null)} />}
+
+      {/* Meet / Zoom: tashqi brauzer ishlamasa — ilova ichidagi xona */}
+      {chooser && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/45" onClick={() => setChooser(null)}>
+          <div className="w-full bg-tg-sec rounded-t-3xl p-4 sheet-in" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-grip" />
+            <p className="text-[15px] font-semibold">Darsga qanday kirasiz?</p>
+            <p className="text-[12px] text-tg-hint mt-0.5 mb-3">
+              {chooser.provider === 'zoom' ? 'Zoom' : 'Google Meet'} ba’zi qurilmalarda Telegram ichida ochilmaydi.
+              Ilova ichidagi xonada ham qatnashishingiz mumkin.
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={() => {
+                  const id = String(chooser.id ?? 'x').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
+                  setChooser(null);
+                  haptic('medium');
+                  setRoom({ url: `https://meet.jit.si/mq-${id}`, title: chooser.title });
+                }}
+                className="btn-primary w-full py-3 text-[14px]">
+                🎥 Ilova ichida kirish (tavsiya)
+              </button>
+              <button onClick={() => { const u = chooser.url; setChooser(null); openLink(u); }}
+                className="btn-ghost w-full py-3 text-[14px]">
+                ↗ {chooser.provider === 'zoom' ? 'Zoom' : 'Google Meet'}’da ochish
+              </button>
+              <button onClick={() => { const u = chooser.url; setChooser(null); copyLink(u); }}
+                className="btn-ghost w-full py-3 text-[14px]">
+                ⧉ Havolani nusxalash
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {next && (
         <div className="live-hero">
@@ -234,7 +270,7 @@ export default function StudentLive() {
                 <p className="text-[12px] text-ok">🔴 Darsda: {inRoom} daqiqa</p>
                 <div className="flex gap-2">
                   {url && (
-                    <button onClick={() => (p === 'jitsi' ? setRoom({ url, title: s.title }) : openLink(url))}
+                    <button onClick={() => (p === 'jitsi' ? setRoom({ url, title: s.title }) : setChooser({ url, title: s.title, provider: p, id: s.id }))}
                       className="btn-ghost flex-1 h-11 text-[13px] font-medium">Xonani ochish</button>
                   )}
                   <button onClick={() => copyLink(url)} className="icon-btn" aria-label="havolani nusxalash" title="Nusxalash">

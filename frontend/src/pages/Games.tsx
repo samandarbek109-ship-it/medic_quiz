@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getWebApp, haptic } from '../lib/telegram';
-import { fixUrl } from '../lib/api';
+import { fixUrl, call } from '../lib/api';
 
 type Game = {
   id: string; title: string; desc: string; url: string; tag: string; topic: string; arabic: string; cls: string; embed: boolean;
@@ -42,10 +42,15 @@ function openIn(url: string) {
 export default function Games() {
   const nav = useNavigate();
   const [frame, setFrame] = useState<{ url: string; title: string } | null>(null);
+  const [earned, setEarned] = useState<Record<string, number>>({});
   const total = GROUPS.reduce((s, g) => s + g.games.length, 0);
 
   const play = (g: Game) => {
     haptic('medium');
+    // har bir o'yindan kuniga bir marta +2 ball (reytingga qo'shiladi)
+    call<any>('card_swipe', { cardId: `game:${g.id}` })
+      .then((r) => { if (r?.awarded) setEarned((v) => ({ ...v, [g.id]: r.awarded })); })
+      .catch(() => { /* jim */ });
     const url = fixUrl(g.url);
     if (g.embed) setFrame({ url, title: g.title });
     else openIn(url);
@@ -81,6 +86,7 @@ export default function Games() {
                   <span className="game-card-meta">
                     <span className="game-pill">{g.tag}</span>
                     <span className="text-[10.5px] text-tg-hint">{g.topic}</span>
+                    {earned[g.id] ? <span className="game-plus">+{earned[g.id]} ball</span> : null}
                   </span>
                 </span>
                 <span className="game-card-play">▶</span>
@@ -91,7 +97,7 @@ export default function Games() {
       ))}
 
       <p className="text-[11px] text-tg-hint text-center px-4 pt-1">
-        O‘yinlar Telegram ichida ochiladi — ilovadan chiqmaysiz.
+        Har bir o‘yin uchun kuniga +2 ball — reytingda ko‘rinadi · O‘yinlar Telegram ichida ochiladi
       </p>
 
       {frame && (
