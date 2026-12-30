@@ -486,7 +486,16 @@ export default function StudentLessons() {
         </button>
       )}
 
-      {!guest && <YouTubeLessons />}
+      {!guest && (
+        <YouTubeLessons
+          onOpenLesson={(no: number) => {
+            const list = lessons ?? [];
+            const target = (no > 0 ? list[no - 1] : null) ?? list[0];
+            if (target) { setOpenId(target.id); haptic(); }
+            else popup('Bu video uchun dars hali qo‘shilmagan');
+          }}
+        />
+      )}
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 

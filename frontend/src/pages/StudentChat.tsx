@@ -538,12 +538,45 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
     if (el.srcObject !== stream) el.srcObject = stream;
     el.muted = false;
     el.volume = 1;
-    const p = el.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => { setAudioOk(true); setNeedTap(false); })
-        .catch(() => { weakAudio(id, stream); setNeedTap(true); });
-    }
+    const tryPlay = (attempt: number) => {
+      const p = el!.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => { setAudioOk(true); setNeedTap(false); })
+          .catch(() => {
+            weakAudio(id, stream);
+            setNeedTap(true);
+            // Telegram/iOS: birinchi bosishgacha bloklanadi — bir necha marta qayta urinamiz
+            if (attempt < 6) setTimeout(() => tryPlay(attempt + 1), 700);
+          });
+      }
+    };
+    tryPlay(0);
   };
+
+  /** WebView'da ovozni ochish: birinchi tegishda avtomatik yoqiladi */
+  useEffect(() => {
+    let used = false;
+    const unlock = () => {
+      if (used) return;
+      used = true;
+      try { getCtx()?.resume?.(); } catch { /* ignore */ }
+      sinks.current.forEach((el) => {
+        el.muted = false;
+        el.volume = 1;
+        el.play().then(() => { setAudioOk(true); setNeedTap(false); }).catch(() => { /* jim */ });
+      });
+      info.current.forEach((peer) => { if (peer.stream) weakAudio(peer.id, peer.stream); });
+    };
+    document.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    document.addEventListener('touchend', unlock, { once: true, capture: true });
+    document.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      document.removeEventListener('pointerdown', unlock, true);
+      document.removeEventListener('touchend', unlock, true);
+      document.removeEventListener('keydown', unlock);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Ovozni majburan yoqish — foydalanuvchi bosganda (Telegram WebView talabi) */
   const resumeAudio = () => {
@@ -683,6 +716,10 @@ function useGroupCall(roomId: string | null, me: any, onJoinSeen: (p: any) => vo
       };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'failed') { closePeer(id); return; }
+        if (pc.connectionState === 'connected') {
+          const peer = info.current.get(id);
+          if (peer?.stream) wireSink(id, peer.stream);
+        }
         let live = 0, pending = 0, failed = 0;
         pcs.current.forEach((p) => {
           if (p.connectionState === 'connected') live += 1;
@@ -1902,7 +1939,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
                   <span className="block text-[11.5px] text-tg-hint truncate">
                     {p.username ? `@${p.username} · ` : ''}
                     {p.role === 'admin' ? 'admin' : p.role === 'teacher' ? 'ustoz' : 'o‘quvchi'}
-                    {p.online ? ' · onlayn' : ` · ${timeAgo(p.lastSeen)}`}
+                    {p.online ? ' · hozir onlayn' : p.lastSeen ? ` · oxirgi faollik: ${timeAgo(p.lastSeen)}` : ' · hech qachon kirmagan'}
                   </span>
                 </span>
               </div>

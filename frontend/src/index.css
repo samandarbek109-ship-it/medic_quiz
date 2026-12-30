@@ -1867,3 +1867,41 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
   background: var(--aura-grad-2);
 }
 .avatar-initials.sm { width: 26px; height: 26px; border-radius: 9px; font-size: 11.5px; }
+
+/* ============================================================
+   v37: tiniqroq dizayn, tezroq render
+   ============================================================ */
+:root {
+  --aura-shadow: 0 10px 24px -20px rgba(9, 18, 40, .55);
+}
+.card { border-radius: 20px; }
+.list { border-radius: 20px; overflow: hidden; }
+.list-row { padding: 11px 12px; }
+.chat-list-row { padding: 11px 12px; border-radius: 20px; }
+.chat-list-row:active, .list-row:active, .game-card:active { transform: scale(.988); }
+
+/* o'yin kartalari va jadvallar uchun ham yengil render */
+.game-card, .board-row, .msg-act { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+
+/* tiniqroq matn: hint yozuvlari biroz quyuqroq */
+.text-tg-hint { color: var(--tg-hint); }
+.bubble-in, .bubble-out { border-radius: 18px; }
+.bubble { line-height: 1.45; }
+
+/* sarlavha va tabbar: tekis, tez */
+.tg-tabbar { box-shadow: 0 -6px 20px -18px rgba(9, 18, 40, .6); }
+.tg-tab.is-active span { font-weight: 600; }
+
+/* ball belgisi (o'yinlarda) */
+.game-plus {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #1fa876;
+  background: rgba(36, 197, 139, .14);
+}
+
+/* sektsiyalar sarlavhasi */
+.sec-title { font-size: 13.5px; font-weight: 600; padding: 0 2px; }
+.sec-hint { font-size: 11px; color: var(--tg-hint); }
