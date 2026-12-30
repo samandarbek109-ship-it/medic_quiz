@@ -1944,6 +1944,7 @@ async function dailyPost(force = false, onlyChat?: number, slot = 'kunlik', kind
       reply_markup: kbFor(Number(c.chat_id)),
     });
     if (r?.ok) sent += 1;
+    else logEvt(Number(c.chat_id), 'daily_fail', cut(`${c.title}: ${JSON.stringify(r)}`, 160), false);
     await sleep(500);
   }
   logEvt(null, 'daily_post', `${key} ${sent}/${targets.length}`);
