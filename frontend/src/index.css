@@ -2528,6 +2528,8 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
 }
 .tile-ai .tile-ico { background: linear-gradient(140deg, rgba(61, 111, 245, .16), rgba(123, 92, 246, .22)); }
 .tile-game .tile-ico { background: linear-gradient(140deg, rgba(244, 161, 58, .2), rgba(244, 92, 156, .18)); }
+.tile-yt { grid-column: 1 / -1; }
+.tile-yt .tile-ico { background: linear-gradient(140deg, rgba(239, 68, 68, .16), rgba(244, 92, 156, .18)); }
 .tile-t { font-size: 13.5px; font-weight: 650; letter-spacing: -.012em; color: var(--tg-text); }
 .tile-s { font-size: 11px; line-height: 1.3; color: var(--tg-hint); }
 
