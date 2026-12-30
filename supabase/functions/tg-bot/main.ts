@@ -154,31 +154,34 @@ let booted = false;
 async function boot() {
   if (booted) return;
   booted = true;
-  await Promise.all([
+  const [nm, sd, dd, mb, mc] = await Promise.all([
     api('setMyName', { name: BRAND.name }),
-    setProfilePhoto(),
     api('setMyShortDescription', { short_description: BRAND.short }),
     api('setMyDescription', { description: BRAND.desc }),
     api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Ochish', web_app: { url: APP } } }),
     api('setMyCommands', {
       commands: [
         { command: 'start', description: 'Ilova va yordam' },
-        { command: 'test', description: 'Interaktiv test (tugmali)' },
+        { command: 'dars', description: 'Video dars + sahifa + qoida + kitob' },
+        { command: 'holat', description: 'Darsda nima bor: video/sahifa/qoida/kitob' },
+        { command: 'test', description: 'Haqiqiy quiz (guruhda)' },
+        { command: 'reyting', description: 'Ilovadagi reyting guruhga' },
         { command: 'natija', description: 'Chat reytingi' },
         { command: 'javoblar', description: 'Kim qaysi javobni belgiladi' },
-        { command: 'dars', description: 'Video dars + qoida + kitob' },
-        { command: 'holat', description: 'Darsda nima bor: video/sahifa/qoida/kitob' },
-        { command: 'video', description: 'Darsga video qo‘shish (ustoz)' },
+        { command: 'qoida', description: 'Dars qoidalari' },
+        { command: 'kitob', description: 'Dars kitobini biriktirish (ustoz)' },
+        { command: 'video', description: 'Darsga video biriktirish (ustoz)' },
         { command: 'tuz', description: 'AI test tuzish (ustoz)' },
         { command: 'sorovnoma', description: 'So‘rovnoma (kanalda ham)' },
-        { command: 'qoida', description: 'Dars qoidalari' },
         { command: 'ai', description: 'AI ustozga savol' },
         { command: 'guruhlar', description: 'Bot turgan chatlar' },
         { command: 'debug', description: 'Diagnostika (admin)' },
       ],
     }),
-    bootOwnerCommands(),
   ]);
+  const rx = [nm, sd, dd, mb, mc].map((r: any) => (r?.ok ? 'ok' : cut(String(r?.description ?? 'xato'), 40))).join(' | ');
+  logEvt(null, 'bot_brand', `name/short/desc/menu/cmd: ${rx}`, [nm, sd, dd, mb, mc].every((r: any) => r?.ok));
+  await Promise.all([bootOwnerCommands(), setProfilePhoto()]);
   if (BOT && SB_URL) {
     await api('setWebhook', {
       url: `${FN}/tg-bot`,
