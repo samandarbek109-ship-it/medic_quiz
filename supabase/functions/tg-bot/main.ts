@@ -845,7 +845,19 @@ async function sendLesson(chatId: number, arg: string) {
 
   /* 2) sahifa — rasm/PDF ko‘rinishida, Telegram ichida ochiladi */
   await sleep(250);
-  if (page) await sendSahifa(chatId, page, lessonRef);
+  if (page) {
+    await sendSahifa(chatId, page, lessonRef);
+  } else {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text:
+        `📄 <b>Sahifa</b> hali yuklanmagan.\n` +
+        `<i>Kanalga sahifa rasmini</i> <code>${lessonRef.order_index}-dars</code> <i>izohi bilan tashlasangiz — shu yerga birikadi.</i>`,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: kbFor(chatId),
+    });
+  }
 
   /* 3) qoida */
   await sleep(250);
@@ -2343,9 +2355,11 @@ export default async function handle(req: Request): Promise<Response> {
       const mentioned = uname ? text.toLowerCase().includes('@' + uname.toLowerCase()) : false;
       const isCmd = text.startsWith('/');
       const repliedToBot = !!msg.reply_to_message?.from?.is_bot;
-      /* oddiy gapdan ham tushunish: «test ber», «reyting qani», «qoida ayt» */
-      const low = text.toLowerCase();
-      const plainQuery = !isCmd && !mentioned && !repliedToBot && text.length <= 70;
+      /* oddiy gap, @mention yoki botga reply — uchalasidan ham niyat aniqlanadi:
+         «@bot 6-dars havolalari», «test ber», «reyting qani», «qoida ayt» */
+      const qtext = mentioned && uname ? text.replace(new RegExp(`@${uname}`, 'gi'), '').trim() : text;
+      const low = qtext.toLowerCase();
+      const plainQuery = !isCmd && qtext.length <= 160 && (mentioned || repliedToBot || text.length <= 70);
       const intent = !plainQuery ? '' :
         /(test|savol|sinov|quiz)/.test(low) ? 'test' :
         /(reyting|reytingim|ball|o.?rin|kim oldinda|peshqadam)/.test(low) ? 'reyting' :
@@ -2365,7 +2379,7 @@ export default async function handle(req: Request): Promise<Response> {
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
       if (intent && !cmd) {
-        const num = Number((text.match(/(\d{1,2})/) ?? [])[1] ?? 0);
+        const num = Number((qtext.match(/(\d{1,2})/) ?? [])[1] ?? 0);
         if (intent === 'test') {
           if (!canControl && !isStaff) {
             await api('sendMessage', { chat_id: chatId, text: 'Testni ustoz boshlaydi. Hozirgi natija: /natija' });
