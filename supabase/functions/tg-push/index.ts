@@ -94,6 +94,7 @@ async function lessonPush(me: any, body: any) {
     (pdf ? `\n\n📄 <b>Kitob:</b> ${pdf}` : '');
 
   const page = String(lesson.page_url ?? '').trim();
+  const videoSrc = video.startsWith('tg:') ? video.slice(3) : video;
   const FN = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
   const pageLink = page ? `${FN}/tg-file?lesson=${lessonId}&kind=page` : '';
   const videoLink = video
@@ -115,8 +116,8 @@ async function lessonPush(me: any, body: any) {
     if (video) {
       const r = await tgApi('sendVideo', {
         chat_id: c.chat_id,
-        video,
-        caption: cutText(`${head}\n🎥 Video dars`, 1000),
+        video: videoSrc,
+        caption: cutText(`${head}\n🎥 Video dars  ·  📄 Sahifa`, 1000),
         parse_mode: 'HTML',
         supports_streaming: true,
         reply_markup: kb,
