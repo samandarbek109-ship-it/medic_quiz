@@ -199,9 +199,11 @@ export default function Agent() {
       {staff && (
         <div className="bot-hints">
           <p className="text-[11.5px] font-semibold text-tg-hint">🤖 Bot buyruqlari (guruhda ham ishlaydi)</p>
-          <p><code>/test 4 5</code> — 4-darsdan 5 interaktiv quiz savol</p>
-          <p><code>/sorovnoma Savol | Ha | Yo‘q</code> — jonli so‘rovnoma</p>
+          <p><code>/test 4 5</code> — 4-darsdan 5 savol, tugmani bosib javob beriladi</p>
+          <p><code>/natija</code> — guruh reytingi (masalan <code>/natija 4</code>)</p>
+          <p><code>/sorovnoma Savol | Ha | Yo‘q</code> — tugmali so‘rovnoma (kanalda ham)</p>
           <p><code>/qoida 4</code> — 4-dars qoidalari</p>
+          <p><code>/debug</code> — bot nega ishlamayapti: holatni ko‘rsatadi</p>
           <p><code>/buyruq barcha guruhlarga: …</code> — bosh agentga buyruq</p>
           <p><code>/elon | matn</code> — hamma guruhlarga e’lon</p>
         </div>
