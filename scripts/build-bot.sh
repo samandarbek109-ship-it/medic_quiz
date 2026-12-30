@@ -7,11 +7,13 @@ cd "$(dirname "$0")/.."
 cp supabase/functions/tg-bot/main.ts frontend/tmp-main.build.ts
 cp supabase/functions/tg-bot/book.ts frontend/tmp-book.build.ts
 cp supabase/functions/tg-bot/seed.ts frontend/tmp-seed.build.ts
+cp supabase/functions/tg-bot/lessons.ts frontend/tmp-lessons.build.ts
 python3 - <<'PY'
 p = 'frontend/tmp-main.build.ts'
 s = open(p).read().replace("from 'npm:@supabase/supabase-js@2'", "from '@supabase/supabase-js'", 1)
 s = s.replace("from './book.ts'", "from './tmp-book.build.ts'")
 s = s.replace("from './seed.ts'", "from './tmp-seed.build.ts'")
+s = s.replace("from './lessons.ts'", "from './tmp-lessons.build.ts'")
 open(p, 'w').write(s)
 PY
 (cd frontend && ./node_modules/.bin/esbuild ./tmp-main.build.ts --bundle --format=esm \
