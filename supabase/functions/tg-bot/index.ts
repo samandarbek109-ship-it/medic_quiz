@@ -1,20 +1,35 @@
-// Supabase Edge Function: tg-bot
-// Telegram bot webhook:
-//  · /start → Mini App tugmasi, chek (to'lov rasmi) → ustoz/admin
-//  · shaxsiy chatda AI ustoz
-//  · GURUHLARDA: faqat buyruq yoki @mention bo'lsa javob beradi (chalkashlik yo'q)
-//  · botni boshqa guruhlarga qo'shsa — o'sha guruhlarni boshqaradi (/guruhlar, /elon)
+// Supabase Edge Function: tg-bot (v9)
+// Telegram bot webhook — guruh va kanallarni to'laqonli boshqarish.
+//
+// Guruh / kanal:
+//   /test [dars] [son]   → BOSIB BELGILAYDIGAN (inline tugmali) interaktiv test
+//   /natija [dars]       → guruh reytingi (quiz_answers asosida)
+//   /sorovnoma savol | v1 | v2 → tugmali so'rovnoma (kanalda ham ishlaydi)
+//   /qoida N             → N-dars qoidalari
+//   /adminga matn        → ustozga xabar
+//   /guruhlar            → bot turgan chatlar (guruh + kanal)
+//   /debug               → diagnostika (nega ishlamayapti — ko'rsatadi)
+//   /buyruq matn         → bosh agent (faqat admin)
+//   /elon [nom] | matn   → Telegram chatlari + ilova guruhlariga e'lon (faqat admin)
+//   /chiqar              → bot chatdan chiqadi (faqat admin)
+//   /ai savol            → AI ustoz
+//
+// Shaxsiy chat: /start, /test, /natija, /chek, /hulosa, /ai, /guruhlar, /buyruq, /elon
+//
+// MUHIM: har ishga tushishda webhook allowed_updates bilan qayta o'rnatiladi —
+// guruh/kanal yangilanishlari (message, channel_post, my_chat_member,
+// callback_query, poll_answer) yetib kelmasa bot "guruhni boshqarolmaydi".
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
 const SECRET = Deno.env.get('TG_WEBHOOK_SECRET') ?? '';
-const FN = `${Deno.env.get('SUPABASE_URL')}/functions/v1`;
-const sb = createClient(
-  Deno.env.get('SUPABASE_URL')!,
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-  { auth: { persistSession: false } },
-);
+const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const FN = `${SB_URL}/functions/v1`;
+
+const sb = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { persistSession: false },
+});
 
 const api = (method: string, payload: unknown) =>
   fetch(`https://api.telegram.org/bot${BOT}/${method}`, {
@@ -22,6 +37,17 @@ const api = (method: string, payload: unknown) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   }).then((r) => r.json().catch(() => null)).catch(() => null);
+
+/** Har bir muhim qadamni bazaga yozamiz — "yuborildi" degan gap tekshiriladigan bo'lsin. */
+const logEvt = (chatId: number | string | null, kind: string, detail: string, ok = true) => {
+  sb.from('bot_events')
+    .insert({ chat_id: Number(chatId) || null, kind, detail: String(detail).slice(0, 600), ok })
+    .then(() => {}, () => {});
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const fmtSom = (n: number) => n.toLocaleString('uz-UZ').replace(/,/g, ' ');
 
 /** tg-ai funksiyasini chaqirish */
 async function ai(action: 'chat' | 'summary', payload: Record<string, unknown>): Promise<string | null> {
@@ -37,7 +63,7 @@ async function ai(action: 'chat' | 'summary', payload: Record<string, unknown>):
   } catch { return null; }
 }
 
-/** tg-agent funksiyasi (bosh agent, ilova guruhlariga tarqatish) */
+/** tg-agent funksiyasi (bosh agent, dars qoidalari, ilova guruhlari) */
 async function agentCall(action: string, payload: Record<string, unknown>): Promise<any> {
   try {
     const r = await fetch(`${FN}/tg-agent`, {
@@ -52,57 +78,311 @@ async function agentCall(action: string, payload: Record<string, unknown>): Prom
 
 const kb = () => ({ inline_keyboard: [[{ text: '📖 Ilovani ochish', web_app: { url: APP } }]] });
 
-/* brend: bot profili va tavsifi */
+/* ---------------- brend + webhook ---------------- */
 const BRAND = {
   name: 'Arab tili — o‘quv platformasi',
-  short: 'Arab tilini o‘rganish: darslar, testlar, jonli darslar, guruh va ovozli chat',
+  short: 'Darslar, testlar, jonli darslar, guruh chati',
   desc:
-    'Arab tilini o‘rganish uchun zamonaviy platforma 📖\n\n' +
-    '• Darslar va bo‘limlar bo‘yicha bosqichma-bosqich o‘qish\n' +
-    '• Testlar, natijalar va yulduzlar\n' +
-    '• Jonli darslar va yozib olingan darslar\n' +
-    '• Guruh chati, ovozli va video chat — Telegramdagi kabi\n\n' +
-    'Boshlash uchun pastdagi «Ilovani ochish» tugmasini bosing.',
+    'Arab tili platformasi 📖\n\n' +
+    '• Darslar va testlar\n' +
+    '• Guruhda BOSIB BELGILAYDIGAN interaktiv quiz\n' +
+    '• Jonli darslar\n\n' +
+    '«Ilovani ochish» tugmasini bosing.',
 };
-let branded = false;
-async function brand() {
-  if (branded) return;
-  branded = true;
+
+const ALLOWED_UPDATES = [
+  'message',
+  'edited_message',
+  'channel_post',
+  'edited_channel_post',
+  'my_chat_member',
+  'callback_query',
+  'poll_answer',
+];
+
+let booted = false;
+async function boot() {
+  if (booted) return;
+  booted = true;
   await Promise.all([
     api('setMyName', { name: BRAND.name }),
     api('setMyShortDescription', { short_description: BRAND.short }),
     api('setMyDescription', { description: BRAND.desc }),
     api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Ochish', web_app: { url: APP } } }),
+    api('setMyCommands', {
+      commands: [
+        { command: 'start', description: 'Ilova va yordam' },
+        { command: 'test', description: 'Interaktiv test (tugmali)' },
+        { command: 'natija', description: 'Chat reytingi' },
+        { command: 'sorovnoma', description: 'So‘rovnoma' },
+        { command: 'qoida', description: 'Dars qoidalari' },
+        { command: 'ai', description: 'AI ustozga savol' },
+        { command: 'guruhlar', description: 'Bot turgan chatlar' },
+        { command: 'adminga', description: 'Ustozga xabar' },
+        { command: 'buyruq', description: 'Bosh agent (admin)' },
+        { command: 'debug', description: 'Diagnostika (admin)' },
+      ],
+    }),
   ]);
+  if (BOT && SB_URL) {
+    await api('setWebhook', {
+      url: `${FN}/tg-bot`,
+      ...(SECRET ? { secret_token: SECRET } : {}),
+      allowed_updates: ALLOWED_UPDATES,
+    });
+  }
 }
 
+/* ---------------- rollar ---------------- */
 async function staffIds(): Promise<number[]> {
-  const { data } = await sb.from('profiles').select('telegram_id,role').in('role', ['teacher', 'admin']).eq('is_blocked', false);
+  const { data } = await sb.from('profiles')
+    .select('telegram_id').in('role', ['teacher', 'admin']).eq('is_blocked', false);
   return (data ?? []).map((r: any) => Number(r.telegram_id)).filter(Boolean);
 }
 
-function fmtSom(n: number) {
-  return n.toLocaleString('uz-UZ').replace(/,/g, ' ');
+async function profileOf(telegramId: number): Promise<any | null> {
+  if (!telegramId) return null;
+  const { data } = await sb.from('profiles')
+    .select('id,telegram_id,first_name,role,is_blocked').eq('telegram_id', telegramId).maybeSingle();
+  return data ?? null;
 }
 
-/* ---------------- guruhlarni eslab qolish ---------------- */
-async function rememberGroup(chat: any, addedBy?: number) {
-  if (!chat?.id || !['group', 'supergroup'].includes(String(chat.type))) return;
+/* ---------------- chatlarni eslab qolish ---------------- */
+async function chatRow(chatId: number): Promise<any | null> {
+  const { data } = await sb.from('bot_groups').select('chat_id,title,kind,added_by').eq('chat_id', chatId).maybeSingle();
+  return data ?? null;
+}
+
+async function rememberChat(chat: any, addedBy?: number) {
+  if (!chat?.id) return;
+  const type = String(chat.type ?? 'group');
+  if (!['group', 'supergroup', 'channel'].includes(type)) return;
   await sb.from('bot_groups').upsert({
     chat_id: chat.id,
-    title: chat.title ?? 'Guruh',
+    title: chat.title ?? chat.username ?? 'Chat',
+    kind: type === 'channel' ? 'channel' : 'group',
     added_by: addedBy ?? null,
     last_seen_at: new Date().toISOString(),
   }, { onConflict: 'chat_id' });
 }
 
-async function forgetGroup(chatId: number) {
-  await sb.from('bot_groups').delete().eq('chat_id', chatId);
+const forgetChat = (chatId: number) => sb.from('bot_groups').delete().eq('chat_id', chatId);
+
+async function myChats(): Promise<any[]> {
+  const { data } = await sb.from('bot_groups').select('chat_id,title,kind').order('created_at');
+  return data ?? [];
 }
 
-async function myGroups(): Promise<any[]> {
-  const { data } = await sb.from('bot_groups').select('chat_id,title').order('created_at');
-  return data ?? [];
+/** Telegramda shu chatda admin/egasi bo'lsa — boshqaruvga ruxsat */
+async function isChatAdmin(chatId: number, userId: number): Promise<boolean> {
+  if (!chatId || !userId) return false;
+  const r: any = await api('getChatMember', { chat_id: chatId, user_id: userId });
+  return ['creator', 'administrator'].includes(String(r?.result?.status ?? ''));
+}
+
+/* ---------------- interaktiv test (tugmali) ---------------- */
+const LETTER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+async function sendQuizButton(chatId: number, q: any, prefix: string): Promise<boolean> {
+  const opts: string[] = (q.options ?? []).map((o: any) => cut(String(o), 60)).slice(0, 8);
+  if (opts.length < 2) return false;
+  const rows = opts.map((o, i) => ({
+    text: `${LETTER[i]}) ${o}`,
+    callback_data: `q|${q.id}|${i}`,
+  }));
+  const r: any = await api('sendMessage', {
+    chat_id: chatId,
+    text: `${prefix}<b>${cut(String(q.body ?? 'Savol'), 250)}</b>\n\n<i>Javobni tugmadan tanlang</i>`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: rows.map((x) => [x]) },
+  });
+  logEvt(chatId, 'quiz_send', `${prefix}${cut(String(q.body ?? ''), 80)}`, !!r?.ok);
+  return !!r?.ok;
+}
+
+async function findLesson(no: number): Promise<any | null> {
+  const { data: lessons } = await sb.from('lessons').select('id,title,order_index').order('order_index');
+  const list = lessons ?? [];
+  if (!no) return null;
+  return list.find((l: any) => Number(l.order_index) === no)
+    ?? list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title)))
+    ?? null;
+}
+
+async function runQuiz(chatId: number, args: string[]) {
+  const nums = args.map((a) => Number(String(a).replace(/[^\d]/g, ''))).filter((n) => !!n);
+  const lessonNo = nums.length ? nums[0] : 0;
+  const count = Math.min(Math.max(nums.length > 1 ? nums[1] : 3, 1), 8);
+
+  const { data: lessons } = await sb.from('lessons').select('id,title,order_index').order('order_index');
+  const all = lessons ?? [];
+  if (!all.length) {
+    await api('sendMessage', { chat_id: chatId, text: 'Bazada darslar topilmadi.' });
+    logEvt(chatId, 'quiz', 'darslar yo`q', false);
+    return;
+  }
+  const lesson = lessonNo ? await findLesson(lessonNo) : null;
+  const ids = lesson ? [lesson.id] : all.map((l: any) => l.id);
+
+  const { data: tests } = await sb.from('tests')
+    .select('id,lesson_id,questions(id,body,options,correct_index)')
+    .in('lesson_id', ids).eq('is_active', true);
+
+  const pool: any[] = [];
+  for (const t of tests ?? []) {
+    for (const q of ((t as any).questions ?? [])) {
+      if (Array.isArray(q.options) && q.options.length >= 2) pool.push({ ...q, lesson_id: t.lesson_id });
+    }
+  }
+  if (!pool.length) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `Bu darsda savollar yo‘q. Ilovada test qo‘shilgach shu yerda o‘tkazaman.\n\n/sorovnoma savol | v1 | v2 — o‘rniga so‘rovnoma qilamiz.`,
+    });
+    logEvt(chatId, 'quiz', 'savol yo‘q (dars ' + String(lessonNo || 'aralash') + ')', false);
+    return;
+  }
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const chosen = pool.slice(0, count);
+
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `📝 <b>Interaktiv test</b> — ${lesson ? lesson.title : 'aralash'}\n` +
+      `${chosen.length} ta savol · tugmani bosing, javob darhol tekshiriladi.\nNatijalar: /natija`,
+    parse_mode: 'HTML',
+  });
+  logEvt(chatId, 'quiz_start', `${lesson ? lesson.title : 'aralash'} · ${chosen.length} savol`);
+
+  let n = 0;
+  for (const q of chosen) {
+    n += 1;
+    await sendQuizButton(chatId, q, `${n}. `);
+    await sleep(300);
+  }
+}
+
+async function onQuizAnswer(cq: any, qId: string, idxRaw: string) {
+  const chatId = Number(cq?.message?.chat?.id ?? 0);
+  const idx = Number(idxRaw);
+  const { data: q } = await sb.from('questions')
+    .select('id,body,options,correct_index,test_id,tests(lesson_id)')
+    .eq('id', qId).maybeSingle();
+  if (!q) {
+    await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'Savol topilmadi', show_alert: true });
+    return;
+  }
+  const correct = Number((q as any).correct_index ?? 0);
+  const ok = idx === correct;
+  const right = String(((q as any).options ?? [])[correct] ?? '');
+  const uid = Number(cq.from?.id ?? 0);
+  const name = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(' ') || cq.from?.username || 'A’zo';
+
+  await sb.from('quiz_answers').upsert({
+    chat_id: chatId,
+    user_id: uid,
+    name,
+    question_id: q.id,
+    lesson_id: (q as any).tests?.lesson_id ?? null,
+    is_correct: ok,
+  }, { onConflict: 'chat_id,user_id,question_id' });
+
+  await api('answerCallbackQuery', {
+    callback_query_id: cq.id,
+    text: ok ? `✅ To‘g‘ri! ${right}` : `❌ Noto‘g‘ri. To‘g‘ri javob: ${right}`,
+    show_alert: !ok,
+  });
+  logEvt(chatId, 'quiz_answer', `${name}: ${ok ? 'to`g`ri' : 'xato'}`, ok);
+}
+
+async function sendScore(chatId: number, lessonNo = 0) {
+  const lesson = lessonNo ? await findLesson(lessonNo) : null;
+  let q = sb.from('quiz_answers').select('user_id,name,is_correct').eq('chat_id', chatId).limit(5000);
+  if (lesson) q = q.eq('lesson_id', lesson.id);
+  const { data } = await q;
+
+  const agg = new Map<string, { name: string; ok: number; all: number }>();
+  for (const a of data ?? []) {
+    const key = String(a.user_id);
+    const row = agg.get(key) ?? { name: a.name ?? 'A’zo', ok: 0, all: 0 };
+    row.all += 1;
+    if (a.is_correct) row.ok += 1;
+    row.name = a.name ?? row.name;
+    agg.set(key, row);
+  }
+  const list = [...agg.values()].sort((a, b) => b.ok - a.ok || a.all - b.all).slice(0, 10);
+  if (!list.length) {
+    await api('sendMessage', { chat_id: chatId, text: 'Hali hech kim test yechmadi. /test bilan boshlaymiz!' });
+    return;
+  }
+  const body = list.map((r, i) =>
+    `${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`} ${r.name} — ${r.ok}/${r.all}`).join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🏆 <b>Natijalar</b>${lesson ? ` · ${lesson.title}` : ''}\n\n${body}`,
+    parse_mode: 'HTML',
+  });
+}
+
+/* ---------------- so'rovnoma (tugmali, kanalda ham) ---------------- */
+async function runPoll(chatId: number, raw: string, fromId: number) {
+  const parts = raw.split('|').map((x) => x.trim()).filter(Boolean);
+  const question = cut(parts[0] ?? 'Savol', 250);
+  const options = parts.slice(1, 11).map((o) => cut(o, 60));
+  if (options.length < 2) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: 'Misol: <code>/sorovnoma Bugungi dars foydalimi? | Ha | Yo‘q</code>',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  const { data: run } = await sb.from('tg_polls')
+    .insert({ chat_id: chatId, question, options, created_by: fromId || null })
+    .select('id').maybeSingle();
+  if (!run?.id) {
+    await api('sendMessage', { chat_id: chatId, text: 'So‘rovnoma saqlanmadi, keyinroq urinib ko‘ring.' });
+    logEvt(chatId, 'poll', 'insert failed', false);
+    return;
+  }
+  const r: any = await api('sendMessage', {
+    chat_id: chatId,
+    text: `🗳 <b>${question}</b>\n\n<i>Javobni tugmadan tanlang</i>`,
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: options.map((o, i) => [{ text: `${LETTER[i]}) ${o}`, callback_data: `v|${run.id}|${i}` }]),
+    },
+  });
+  logEvt(chatId, 'poll_send', question, !!r?.ok);
+}
+
+async function onVote(cq: any, pollId: string, idxRaw: string) {
+  const idx = Number(idxRaw);
+  const uid = Number(cq.from?.id ?? 0);
+  const chatId = Number(cq?.message?.chat?.id ?? 0);
+  const name = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(' ') || 'A’zo';
+  const { data: poll } = await sb.from('tg_polls').select('id,question,options').eq('id', pollId).maybeSingle();
+  if (!poll) {
+    await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'So‘rovnoma topilmadi', show_alert: true });
+    return;
+  }
+  const { error } = await sb.from('tg_poll_votes')
+    .upsert({ poll_id: pollId, chat_id: chatId, user_id: uid, name, choice: idx }, { onConflict: 'poll_id,user_id' });
+  const { data: votes } = await sb.from('tg_poll_votes').select('choice').eq('poll_id', pollId);
+  const counts = new Map<number, number>();
+  for (const v of votes ?? []) counts.set(Number(v.choice), (counts.get(Number(v.choice)) ?? 0) + 1);
+  const total = (votes ?? []).length;
+  const opts: string[] = poll.options ?? [];
+  const best = opts.map((o, i) => `${LETTER[i]}) ${counts.get(i) ?? 0}`).join(' · ');
+  await api('answerCallbackQuery', {
+    callback_query_id: cq.id,
+    text: error ? 'Ovoz saqlanmadi, qayta bosing' : `✅ Ovoz qabul qilindi (${total} ovoz)\n${best}`,
+    show_alert: false,
+  });
+  logEvt(chatId, 'poll_vote', `${name}: ${opts[idx] ?? idx}`, !error);
 }
 
 /* ---------------- to'lov cheki ---------------- */
@@ -135,6 +415,7 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
       reply_markup: { inline_keyboard: [[{ text: '✅ To‘lovlarni tasdiqlash', web_app: { url: APP } }]] },
     });
   }));
+  logEvt(chatId, 'receipt', `${name} · ${amount}`, true);
 
   try {
     if (who?.id) {
@@ -144,7 +425,7 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
         const f = await api('getFile', { file_id: fileId });
         const filePath = f?.result?.file_path;
         if (filePath) {
-          const bin = await fetch(`https://api.telegram.org/file/bot${BOT}/${filePath}`);
+          const bin = await fetch(`https://api.telegram.org/bot${BOT}/${filePath}`);
           if (bin.ok) {
             const bytes = new Uint8Array(await bin.arrayBuffer());
             const ext = filePath.split('.').pop() || 'jpg';
@@ -179,6 +460,44 @@ async function myUsername(): Promise<string> {
   return meUsername;
 }
 
+/* ---------------- yordam / diagnostika ---------------- */
+const HELP = (admin: boolean) =>
+  '🤖 <b>AI Ustoz</b>\n\n' +
+  '/test — interaktiv test (tugmali)\n' +
+  '/test 4 5 — 4-darsdan 5 savol\n' +
+  '/natija — chat reytingi (masalan /natija 4)\n' +
+  '/sorovnoma savol | v1 | v2 — so‘rovnoma\n' +
+  '/qoida 4 — 4-dars qoidalari\n' +
+  '/ai savol — savolingizga javob\n' +
+  '/adminga matn — ustozga xabar\n' +
+  '/guruhlar — bot turgan chatlar\n' +
+  (admin
+    ? '\n<b>Admin:</b>\n/buyruq matn — bosh agentga buyruq\n/elon [nom] | matn — hamma chatga e’lon\n/chiqar — bot chatdan chiqadi\n/debug — diagnostika\n'
+    : '');
+
+async function debugInfo(chatId: number, fromId: number, chatType: string): Promise<string> {
+  const me: any = await api('getMe', {});
+  const member: any = await api('getChatMember', { chat_id: chatId, user_id: fromId });
+  const botMember: any = await api('getChatMember', { chat_id: chatId, user_id: me?.result?.id ?? 0 });
+  const hook: any = await api('getWebhookInfo', {});
+  const row = await chatRow(chatId);
+  const prof = await profileOf(fromId);
+  const { count } = await sb.from('quiz_answers').select('id', { count: 'exact', head: true }).eq('chat_id', chatId);
+  return (
+    `🩺 <b>Diagnostika</b>\n\n` +
+    `👤 Siz: ${prof?.role ?? 'profil yo‘q'} · Telegram: ${member?.result?.status ?? '?'}\n` +
+    `🤖 Bot: ${me?.result?.username ?? '?'} · bu chatda: ${botMember?.result?.status ?? '?'}\n` +
+    `💬 Chat: ${chatType} · ${row?.title ?? 'bazada yo‘q'} (${row?.kind ?? '—'})\n` +
+    `🔐 Maxfiylik (guruhlarda hamma xabarni ko‘rish): ${me?.result?.can_read_all_group_messages ? 'ochiq' : 'yopiq (buyruqlar baribir keladi)'}\n` +
+    `🔗 Webhook: ${hook?.result?.url ? 'o‘rnatilgan' : 'YO‘Q'}\n` +
+    `⏳ Navbatda: ${hook?.result?.pending_update_count ?? 0}\n` +
+    `📎 allowed_updates: ${(hook?.result?.allowed_updates ?? []).join(', ') || '—'}\n` +
+    `❗ Oxirgi xato: ${hook?.result?.last_error_message ?? '—'}\n` +
+    `📝 Bu chatda yechilgan test javoblari: ${count ?? 0}`
+  );
+}
+
+/* ---------------- asosiy handler ---------------- */
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('ok');
   if (SECRET && req.headers.get('x-telegram-bot-api-secret-token') !== SECRET) {
@@ -187,78 +506,236 @@ Deno.serve(async (req) => {
   let update: any = {};
   try { update = await req.json(); } catch { return new Response('ok'); }
 
-  // 1) bot guruhga qo'shildi / chiqarildi
-  const mc = update.my_chat_member;
-  if (mc?.chat) {
-    const status = String(mc.new_chat_member?.status ?? '');
-    if (['member', 'administrator'].includes(status)) {
-      await rememberGroup(mc.chat, mc.from?.id);
-      await api('sendMessage', {
-        chat_id: mc.chat.id,
-        text: 'Assalomu alaykum! 🤖 Men <b>AI Ustoz</b> — bu guruhni boshqaraman.\n\n' +
-          '/ai savol — sun’iy intellekt javobi\n/guruhlar — qaysi guruhlardagi botlar ro‘yxati\n' +
-          '/adminga — ustoz bilan bog‘lanish\n\n<i>Buyruqlarsiz xabarlarga aralashmayman.</i>',
-        parse_mode: 'HTML',
-      });
-    } else if (['left', 'kicked'].includes(status)) {
-      await forgetGroup(mc.chat.id);
+  await boot();
+
+  /* 0) inline tugma bosildi */
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const [kind, a, b] = String(cq?.data ?? '').split('|');
+    try {
+      if (kind === 'q' && a && b !== undefined) await onQuizAnswer(cq, a, b);
+      else if (kind === 'v' && a && b !== undefined) await onVote(cq, a, b);
+      else await api('answerCallbackQuery', { callback_query_id: cq.id });
+    } catch {
+      await api('answerCallbackQuery', { callback_query_id: cq.id });
     }
     return new Response('ok');
   }
 
+  /* 1) bot chatga qo'shildi / chiqarildi */
+  const mc = update.my_chat_member;
+  if (mc?.chat) {
+    const status = String(mc.new_chat_member?.status ?? '');
+    if (['member', 'administrator'].includes(status)) {
+      await rememberChat(mc.chat, mc.from?.id);
+      logEvt(mc.chat.id, 'join', `${mc.chat.title ?? ''} · ${status}`);
+      await api('sendMessage', {
+        chat_id: mc.chat.id,
+        text:
+          'Assalomu alaykum! 🤖 Men <b>AI Ustoz</b> — bu chatni boshqaraman.\n\n' +
+          '/test 1 5 — BOSIB BELGILAYDIGAN test (tugmali)\n' +
+          '/sorovnoma savol | v1 | v2 — so‘rovnoma\n' +
+          '/natija — reyting · /qoida 4 — dars qoidalari\n' +
+          '/ai savol — savolga javob · /guruhlar — chatlar ro‘yxati\n\n' +
+          '<i>Buyruqsiz xabarlarga aralashmayman.</i>',
+        parse_mode: 'HTML',
+      });
+    } else if (['left', 'kicked'].includes(status)) {
+      await forgetChat(mc.chat.id);
+      logEvt(mc.chat.id, 'leave', status);
+    }
+    return new Response('ok');
+  }
+
+  /* 2) kanal posti (kanalda faqat adminlar yoza oladi) */
+  const post = update.channel_post ?? update.edited_channel_post;
+  if (post?.chat?.id) {
+    const chatId = post.chat.id;
+    const text = String(post.text ?? '').trim();
+    if (!text.startsWith('/')) return new Response('ok');
+    await rememberChat(post.chat, post.from?.id);
+    const cmd = text.split(/[\s@]/)[0].toLowerCase();
+    const rest = text.replace(/^\/\w+(@\w+)?\s*/, '').trim();
+    const row = await chatRow(chatId);
+    const ownerRole = row?.added_by ? String((await profileOf(Number(row.added_by)))?.role ?? '') : '';
+    const adminOk = ownerRole === 'admin' || ownerRole === 'teacher';
+    logEvt(chatId, 'channel_cmd', `${cmd} ${rest}`.trim());
+
+    if (cmd === '/test') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
+    if (cmd === '/sorovnoma') { await runPoll(chatId, rest, Number(row?.added_by ?? 0)); return new Response('ok'); }
+    if (cmd === '/natija') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
+    if (cmd === '/qoida') {
+      const lesson = await findLesson(Number(rest) || 1);
+      const note = lesson ? await agentCall('lesson_note', { telegramId: Number(row?.added_by ?? 0), lessonId: lesson.id }) : null;
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: note?.body ? `📖 <b>${lesson.title}</b>\n\n${cut(String(note.body), 3500)}` : 'Bu dars uchun qoidalar hali qo‘shilmagan.',
+        parse_mode: 'HTML',
+      });
+      return new Response('ok');
+    }
+    if (cmd === '/guruhlar') {
+      const chats = await myChats();
+      const body = chats.map((c: any, i: number) => `${i + 1}. ${c.kind === 'channel' ? '📢' : '👥'} ${c.title}`).join('\n') || 'Hozircha chat yo‘q';
+      await api('sendMessage', { chat_id: chatId, text: `📋 <b>Bot turgan chatlar</b>\n\n${body}`, parse_mode: 'HTML' });
+      return new Response('ok');
+    }
+    if (cmd === '/start' || cmd === '/help') {
+      await api('sendMessage', { chat_id: chatId, text: HELP(adminOk), parse_mode: 'HTML' });
+      return new Response('ok');
+    }
+    if (cmd === '/elon') {
+      if (!adminOk) { await api('sendMessage', { chat_id: chatId, text: 'E’lonni faqat admin yuboradi.' }); return new Response('ok'); }
+      const body = rest.replace(/^[^|]*\|/, '').trim() || rest;
+      const chats = await myChats();
+      let sent = 0;
+      for (const c of chats) {
+        const r: any = await api('sendMessage', { chat_id: c.chat_id, text: `📢 ${body}`, parse_mode: 'HTML' });
+        if (r?.ok) sent += 1;
+      }
+      await api('sendMessage', { chat_id: chatId, text: `📤 Yuborildi: ${sent}/${chats.length} chat` });
+      return new Response('ok');
+    }
+    if (cmd === '/debug') { await api('sendMessage', { chat_id: chatId, text: await debugInfo(chatId, 0, 'channel'), parse_mode: 'HTML' }); return new Response('ok'); }
+    if (cmd === '/chiqar') { await forgetChat(chatId); await api('leaveChat', { chat_id: chatId }); return new Response('ok'); }
+
+    await api('sendMessage', { chat_id: chatId, text: 'Buyruqni tanimadim. /help — ro‘yxat.' });
+    return new Response('ok');
+  }
+
+  /* 3) guruh / shaxsiy chat */
   const msg = update.message ?? update.edited_message;
   if (!msg?.chat?.id) return new Response('ok');
-  const chatId = msg.chat.id;
+  const chatId = Number(msg.chat.id);
   const chatType = String(msg.chat.type ?? 'private');
   const isGroup = chatType === 'group' || chatType === 'supergroup';
   const text = String(msg.text ?? '').trim();
+  const fromId = Number(msg.from?.id ?? 0);
+  const prof = await profileOf(fromId);
+  const isStaff = ['admin', 'teacher'].includes(String(prof?.role ?? ''));
 
-  await brand();
-  if (isGroup) await rememberGroup(msg.chat, msg.from?.id);
+  if (isGroup) await rememberChat(msg.chat, fromId);
 
   try {
-    // 2) guruhlarda: faqat buyruq yoki @mention (chalkashlik bo'lmasin)
+    /* guruhda: faqat buyruq, @mention yoki botga reply */
     if (isGroup) {
       const uname = await myUsername();
       const mentioned = uname ? text.toLowerCase().includes('@' + uname.toLowerCase()) : false;
       const isCmd = text.startsWith('/');
       const repliedToBot = !!msg.reply_to_message?.from?.is_bot;
       if (!isCmd && !mentioned && !repliedToBot) return new Response('ok');
-      if (msg.photo || msg.document) return new Response('ok'); // guruhdagi rasmlar — chek emas
+      if ((msg.photo || msg.document) && !isCmd) return new Response('ok');
 
-      const clean = text.replace(new RegExp(`@${uname}`, 'gi'), '').replace(/^\/\w+(@\w+)?\s*/, '').trim();
-      const cmd = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : '';
+      const cmd = isCmd ? text.split(/[\s@]/)[0].toLowerCase() : '';
+      const rest = isCmd ? text.replace(/^\/\w+(@\w+)?\s*/, '').trim() : text.replace(new RegExp(`@${uname}`, 'gi'), '').trim();
+      const tgAdmin = await isChatAdmin(chatId, fromId);
+      const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
+      logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
       if (cmd === '/start' || cmd === '/help') {
+        await api('sendMessage', { chat_id: chatId, text: HELP(canControl), parse_mode: 'HTML' });
+        return new Response('ok');
+      }
+      if (cmd === '/debug') {
         await api('sendMessage', {
           chat_id: chatId,
-          text: '🤖 <b>AI Ustoz</b> shu guruhda.\n\n/ai savol — javob beraman\n/guruhlar — bot turgan guruhlar\n/adminga matn — ustozga yuboraman',
+          text: canControl ? await debugInfo(chatId, fromId, chatType) : 'Diagnostika faqat admin uchun.',
           parse_mode: 'HTML',
         });
         return new Response('ok');
       }
+      if (cmd === '/test' || cmd === '/quiz') {
+        if (!canControl && !isStaff) {
+          await api('sendMessage', { chat_id: chatId, text: 'Testni faqat ustoz/admin boshlaydi.' });
+          return new Response('ok');
+        }
+        await runQuiz(chatId, rest.split(/\s+/).filter(Boolean));
+        return new Response('ok');
+      }
+      if (cmd === '/natija' || cmd === '/reyting') {
+        await sendScore(chatId, Number(rest) || 0);
+        return new Response('ok');
+      }
+      if (cmd === '/sorovnoma') {
+        if (!canControl && !isStaff) {
+          await api('sendMessage', { chat_id: chatId, text: 'So‘rovnomani faqat ustoz/admin boshlaydi.' });
+          return new Response('ok');
+        }
+        await runPoll(chatId, rest, fromId);
+        return new Response('ok');
+      }
+      if (cmd === '/qoida') {
+        const lesson = await findLesson(Number(rest) || 1);
+        if (!lesson) { await api('sendMessage', { chat_id: chatId, text: 'Dars raqamini yozing: /qoida 4' }); return new Response('ok'); }
+        const note = await agentCall('lesson_note', { telegramId: fromId, lessonId: lesson.id });
+        await api('sendMessage', {
+          chat_id: chatId,
+          text: note?.body
+            ? `📖 <b>${lesson.title}</b>\n\n${cut(String(note.body), 3500)}`
+            : `${lesson.title} uchun qoidalar hali qo‘shilmagan. Ilovadagi darsda ko‘rish mumkin.`,
+          parse_mode: 'HTML',
+          reply_markup: kb(),
+        });
+        return new Response('ok');
+      }
       if (cmd === '/guruhlar') {
-        const groups = await myGroups();
-        const body = groups.map((g: any, i: number) => `${i + 1}. ${g.title}`).join('\n') || 'Hozircha guruh yo‘q';
-        await api('sendMessage', { chat_id: chatId, text: `📋 <b>Bot turgan guruhlar</b>\n\n${body}`, parse_mode: 'HTML' });
+        const chats = await myChats();
+        const body = chats.map((c: any, i: number) => `${i + 1}. ${c.kind === 'channel' ? '📢' : '👥'} ${c.title}`).join('\n') || 'Hozircha chat yo‘q';
+        await api('sendMessage', { chat_id: chatId, text: `📋 <b>Bot turgan chatlar</b>\n\n${body}`, parse_mode: 'HTML' });
         return new Response('ok');
       }
       if (cmd === '/adminga') {
         const staff = await staffIds();
         await Promise.all(staff.map((id) => api('sendMessage', {
           chat_id: id,
-          text: `📨 <b>${msg.chat.title ?? 'Guruh'}</b>\n👤 ${msg.from?.first_name ?? 'A’zo'}: ${clean || '(matn yo‘q)'}`,
+          text: `📨 <b>${msg.chat.title ?? 'Guruh'}</b>\n👤 ${msg.from?.first_name ?? 'A’zo'}: ${rest || '(matn yo‘q)'}`,
           parse_mode: 'HTML',
         })));
         await api('sendMessage', { chat_id: chatId, text: '✅ Ustozga yuborildi.' });
         return new Response('ok');
       }
-      // /ai yoki mention → AI javob
+      if (cmd === '/buyruq' || cmd === '/agent') {
+        if (String(prof?.role ?? '') !== 'admin') {
+          await api('sendMessage', { chat_id: chatId, text: 'Bu buyruq faqat admin uchun.' });
+          return new Response('ok');
+        }
+        if (!rest) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/buyruq barcha guruhlarga: ertaga dars 20:00 da</code>', parse_mode: 'HTML' }); return new Response('ok'); }
+        await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+        const res = await agentCall('agent_cmd', { telegramId: fromId, text: rest });
+        await api('sendMessage', { chat_id: chatId, text: cut(String(res?.answer ?? 'Bosh agent javob bermadi — buyruqni aniqroq yozing.'), 3800) });
+        return new Response('ok');
+      }
+      if (cmd === '/elon') {
+        if (!canControl) { await api('sendMessage', { chat_id: chatId, text: 'E’lonni faqat admin yuboradi.' }); return new Response('ok'); }
+        const body = rest.includes('|') ? rest.split('|').slice(1).join('|').trim() : rest;
+        const chats = await myChats();
+        let sent = 0;
+        for (const c of chats) {
+          const r: any = await api('sendMessage', { chat_id: c.chat_id, text: `📢 ${body}`, parse_mode: 'HTML' });
+          if (r?.ok) sent += 1;
+        }
+        const appRes = await agentCall('agent_cmd', { telegramId: fromId, text: `barcha guruhlarga: ${body}` });
+        await api('sendMessage', {
+          chat_id: chatId,
+          text: `📤 <b>Yuborildi</b>\n\n• Telegram chatlari: ${sent}/${chats.length}\n• Ilova guruhlari: ${appRes?.answer ? 'bosh agent bajardi' : '—'}`,
+          parse_mode: 'HTML',
+        });
+        return new Response('ok');
+      }
+      if (cmd === '/chiqar') {
+        if (!canControl) { await api('sendMessage', { chat_id: chatId, text: 'Faqat admin.' }); return new Response('ok'); }
+        await api('sendMessage', { chat_id: chatId, text: 'Xo‘p, chatdan chiqdim. Qayta qo‘shsangiz yana boshqaraman 👋' });
+        await forgetChat(chatId);
+        await api('leaveChat', { chat_id: chatId });
+        return new Response('ok');
+      }
+
+      // buyruq emas → AI javob
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
-      const answer = await ai('chat', { telegramId: msg.from?.id ?? chatId, name: msg.from?.first_name, text: clean || 'Salom' });
+      const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: rest || 'Salom' });
       await api('sendMessage', {
         chat_id: chatId,
-        text: answer ? answer.slice(0, 3500) : 'Hozir javob bera olmadim — birozdan keyin urinib ko‘ring.',
+        text: answer ? cut(answer, 3500) : 'Hozir javob bera olmadim — birozdan keyin urinib ko‘ring.',
         reply_to_message_id: msg.message_id,
         allow_sending_without_reply: true,
         disable_web_page_preview: true,
@@ -266,79 +743,73 @@ Deno.serve(async (req) => {
       return new Response('ok');
     }
 
-    // 3) shaxsiy chat
-
-    // rasm / hujjat = to'lov cheki
+    /* ---- shaxsiy chat ---- */
     if (msg.photo || msg.document) {
-      const { data: who } = await sb.from('profiles')
-        .select('id,first_name,last_name,role,telegram_id')
-        .eq('telegram_id', msg.from?.id ?? chatId).maybeSingle();
-      const done = await handleReceipt(msg, chatId, who);
+      const done = await handleReceipt(msg, chatId, prof);
       if (done) return new Response('ok');
     }
 
-    const { data: me } = await sb.from('profiles')
-      .select('id,role,first_name').eq('telegram_id', msg.from?.id ?? chatId).maybeSingle();
-    const isStaff = ['admin', 'teacher'].includes(String(me?.role ?? ''));
+    const cmd = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : '';
+    const rest = text.replace(/^\/\w+(@\w+)?\s*/, '').trim();
 
-    if (text.startsWith('/start')) {
+    if (cmd === '/start') {
       await api('sendMessage', {
         chat_id: chatId,
         text:
           'Assalomu alaykum! 📖\n<b>Arab tili — o‘quv platformasi</b>\n\n' +
-          'Darslar, testlar, jonli darslar, guruh chati va ovozli chat — hammasi shu ilovada.\n\n' +
+          'Darslar, testlar, jonli darslar, guruh chati — hammasi shu ilovada.\n\n' +
           '💳 <b>To‘lov qildingizmi?</b> Chek rasmini shu chatga yuboring — ustozga darhol boradi.\n\n' +
-          '🤖 <b>AI ustoz:</b> /ai savol deb yozing (yoki shunchaki savol bering).\n' +
-          '📋 <b>Guruhlar:</b> /guruhlar — bot boshqarayotgan guruhlar.\n\n' +
+          '🤖 <b>AI ustoz:</b> /ai savol deb yozing.\n' +
+          '📝 <b>Interaktiv test:</b> /test 1 3 — tugmani bosib javob berasiz.\n\n' +
           'Pastdagi tugma orqali kiring 👇',
         parse_mode: 'HTML', reply_markup: kb(),
       });
       return new Response('ok');
     }
 
-    if (text.startsWith('/guruhlar')) {
-      const groups = await myGroups();
-      const body = groups.map((g: any, i: number) => `${i + 1}. ${g.title}`).join('\n') || 'Hozircha guruh yo‘q';
+    if (cmd === '/test' || cmd === '/quiz') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
+    if (cmd === '/natija' || cmd === '/reyting') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
+    if (cmd === '/sorovnoma') { await runPoll(chatId, rest, fromId); return new Response('ok'); }
+    if (cmd === '/debug') {
+      await api('sendMessage', { chat_id: chatId, text: await debugInfo(chatId, fromId, chatType), parse_mode: 'HTML' });
+      return new Response('ok');
+    }
+    if (cmd === '/guruhlar') {
+      const chats = await myChats();
+      const body = chats.map((c: any, i: number) => `${i + 1}. ${c.kind === 'channel' ? '📢' : '👥'} ${c.title}`).join('\n') || 'Hozircha chat yo‘q';
       await api('sendMessage', {
         chat_id: chatId,
-        text: `📋 <b>Bot boshqarayotgan guruhlar</b>\n\n${body}\n\n` +
-          (isStaff ? 'Guruhga xabar: <code>/elon guruh nomi | matn</code>' : ''),
+        text: `📋 <b>Bot boshqarayotgan chatlar</b>\n\n${body}\n\n` +
+          (isStaff ? 'E’lon: <code>/elon nom | matn</code> · Test: <code>/test 4 5</code>' : ''),
         parse_mode: 'HTML',
       });
       return new Response('ok');
     }
-
-    // /elon — ustoz: ilova guruhlari + bot turgan guruhlarga tarqatadi
-    if (isStaff && /^\/elon\b/.test(text)) {
-      const rest = text.replace(/^\/elon\s*/, '').trim();
-      const [maybeName, ...tail] = rest.split('|');
-      const hasTarget = tail.length > 0;
-      const target = hasTarget ? maybeName.trim() : 'all';
-      const body = (hasTarget ? tail.join('|') : rest).trim();
-      if (!body) {
-        await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/elon | Ertaga dars 20:00 da</code> yoki <code>/elon 1-guruh | Ertaga dars</code>', parse_mode: 'HTML' });
-        return new Response('ok');
-      }
-      // 1) bot turgan tashqi guruhlar
-      const groups = await myGroups();
-      const targets = target === 'all' ? groups : groups.filter((g: any) => String(g.title).toLowerCase().includes(target.toLowerCase()));
+    if (isStaff && cmd === '/buyruq') {
+      if (!rest) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/buyruq barcha guruhlarga: ertaga dars 20:00 da</code>', parse_mode: 'HTML' }); return new Response('ok'); }
+      await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+      const res = await agentCall('agent_cmd', { telegramId: fromId, text: rest });
+      await api('sendMessage', { chat_id: chatId, text: cut(String(res?.answer ?? 'Bosh agent javob bermadi — buyruqni aniqroq yozing.'), 3800) });
+      return new Response('ok');
+    }
+    if (isStaff && cmd === '/elon') {
+      const body = rest.includes('|') ? rest.split('|').slice(1).join('|').trim() : rest;
+      if (!body) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/elon | Ertaga dars 20:00 da</code>', parse_mode: 'HTML' }); return new Response('ok'); }
+      const chats = await myChats();
       let sent = 0;
-      for (const g of targets) {
-        const r = await api('sendMessage', { chat_id: g.chat_id, text: `📢 ${body}`, parse_mode: 'HTML' });
+      for (const c of chats) {
+        const r: any = await api('sendMessage', { chat_id: c.chat_id, text: `📢 ${body}`, parse_mode: 'HTML' });
         if (r?.ok) sent += 1;
       }
-      // 2) ilova guruhlari (bosh agent orqali)
-      const appRes = await agentCall('agent_cmd', { telegramId: msg.from?.id, text: `barcha guruhlarga: ${body}` });
+      const appRes = await agentCall('agent_cmd', { telegramId: fromId, text: `barcha guruhlarga: ${body}` });
       await api('sendMessage', {
         chat_id: chatId,
-        text: `📤 <b>Yuborildi</b>\n\n• Telegram guruhlari: ${sent}/${targets.length}\n` +
-          `• Ilova guruhlari: ${appRes?.answer ? 'bosh agent bajardi' : '—'}\n\n${appRes?.answer ?? ''}`,
+        text: `📤 <b>Yuborildi</b>\n\n• Telegram chatlari: ${sent}/${chats.length}\n• Ilova guruhlari: ${appRes?.answer ? 'bosh agent bajardi' : '—'}\n\n${cut(String(appRes?.answer ?? ''), 1200)}`,
         parse_mode: 'HTML',
       });
       return new Response('ok');
     }
-
-    if (text.startsWith('/chek')) {
+    if (cmd === '/chek') {
       await api('sendMessage', {
         chat_id: chatId,
         text: '🧾 To‘lov chekining rasmini shu chatga yuboring — ustoz/admin uni rasm bilan birga ko‘radi.',
@@ -346,10 +817,9 @@ Deno.serve(async (req) => {
       });
       return new Response('ok');
     }
-
-    if (text.startsWith('/hulosa') || text.startsWith('/xulosa')) {
+    if (cmd === '/hulosa' || cmd === '/xulosa') {
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
-      const sum = await ai('summary', { telegramId: msg.from?.id ?? chatId });
+      const sum = await ai('summary', { telegramId: fromId || chatId });
       await api('sendMessage', {
         chat_id: chatId,
         text: sum ? `📊 <b>Suhbat xulosasi</b>\n\n${sum}` : 'Xulosa tayyorlanmadi — keyinroq urinib ko‘ring.',
@@ -357,27 +827,18 @@ Deno.serve(async (req) => {
       });
       return new Response('ok');
     }
-
-    if (text.startsWith('/help')) {
-      await api('sendMessage', {
-        chat_id: chatId,
-        text:
-          'Buyruqlar:\n/start — ilovani ochish\n/chek — to‘lov chekini yuborish\n' +
-          '/hulosa — suhbat xulosasi\n/guruhlar — bot turgan guruhlar\n' +
-          (isStaff ? '/elon | matn — barcha guruhlarga e’lon\n/elon guruh nomi | matn — tanlangan guruhga\n' : '') +
-          '/help — yordam\n\n🤖 /ai savol — sun’iy intellekt ustoz.',
-        reply_markup: kb(),
-      });
+    if (cmd === '/help') {
+      await api('sendMessage', { chat_id: chatId, text: HELP(isStaff), parse_mode: 'HTML', reply_markup: kb() });
       return new Response('ok');
     }
 
-    if (text.startsWith('/ai') || text.length > 1) {
+    if (cmd === '/ai' || text.length > 1) {
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
-      const q = text.replace(/^\/ai\s*/, '');
-      const answer = await ai('chat', { telegramId: msg.from?.id ?? chatId, name: msg.from?.first_name, text: q || text });
+      const q = cmd === '/ai' ? rest : text;
+      const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: q || text });
       await api('sendMessage', {
         chat_id: chatId,
-        text: answer ? answer.slice(0, 3800) : 'Kechirasiz, hozir javob bera olmadim. Birozdan keyin urinib ko‘ring.',
+        text: answer ? cut(answer, 3800) : 'Kechirasiz, hozir javob bera olmadim. Birozdan keyin urinib ko‘ring.',
         disable_web_page_preview: true,
         reply_markup: { inline_keyboard: [[{ text: '📖 Ilovani ochish', web_app: { url: APP } }]] },
       });
@@ -389,6 +850,8 @@ Deno.serve(async (req) => {
       text: 'Savolingizni yozing yoki ilovani ochish uchun tugmani bosing 👇',
       reply_markup: kb(),
     });
-  } catch (_e) { /* jim */ }
+  } catch (e) {
+    logEvt(chatId, 'error', String(e), false);
+  }
   return new Response('ok');
 });
