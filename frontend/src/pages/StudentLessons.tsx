@@ -5,6 +5,7 @@ import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
+import AdBanner from '../components/Ads';
 import { BookRule } from './Book';
 import { bookPageNo, pageForLesson } from '../lib/book';
 
@@ -742,6 +743,8 @@ export default function StudentLessons() {
         )}
       </section>
 
+      {!guest && <AdBanner />}
+
       {!guest && (
         <div className="home-tiles">
           <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
@@ -753,6 +756,11 @@ export default function StudentLessons() {
             <span className="tile-ico">🎮</span>
             <span className="tile-t">So‘z o‘yini</span>
             <span className="tile-s">Lug‘atni mustahkamlash</span>
+          </button>
+          <button className="tile tile-yt" onClick={() => { haptic('light'); nav('/youtube'); }}>
+            <span className="tile-ico">▶️</span>
+            <span className="tile-t">YouTube darslari</span>
+            <span className="tile-s">Barcha video darslar bir joyda</span>
           </button>
         </div>
       )}
