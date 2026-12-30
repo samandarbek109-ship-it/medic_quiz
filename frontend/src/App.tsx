@@ -99,7 +99,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 40;
+const APP_V = 41;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -319,8 +319,9 @@ function Shell() {
             <Route path="/tests" element={<Tests />} />
             <Route path="/lessons" element={<StudentLessons />} />
             <Route path="/recitation" element={<Recitation />} />
-            <Route path="/teacher" element={<TeacherPanel />} />
-            <Route path="/admin" element={<AdminPanel />} />
+            {/* ustoz/admin paneli faqat shu rolga — o‘quvchi uchun umuman yo‘q */}
+            <Route path="/teacher" element={role === 'teacher' || role === 'admin' ? <TeacherPanel /> : <Navigate to="/" replace />} />
+            <Route path="/admin" element={role === 'admin' ? <AdminPanel /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
           </Boundary>

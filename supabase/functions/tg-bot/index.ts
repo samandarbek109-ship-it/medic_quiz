@@ -100,6 +100,32 @@ const ALLOWED_UPDATES = [
   'poll_answer',
 ];
 
+/** Egasi uchun alohida buyruqlar menyusi — o'quvchilar buni ko'rmaydi */
+async function bootOwnerCommands() {
+  try {
+    const { data } = await sb.from('profiles').select('telegram_id')
+      .eq('role', 'admin').order('created_at').limit(1);
+    const ownerId = Number(data?.[0]?.telegram_id ?? 0);
+    if (!ownerId) return;
+    await api('setMyCommands', {
+      scope: { type: 'chat', chat_id: ownerId },
+      commands: [
+        { command: 'admin', description: 'Admin panelni ochish' },
+        { command: 'stats', description: 'Platforma statistikasi' },
+        { command: 'users', description: 'Foydalanuvchilarni qidirish' },
+        { command: 'ban', description: 'Foydalanuvchini bloklash' },
+        { command: 'unban', description: 'Blokdan chiqarish' },
+        { command: 'broadcast', description: 'Hammaga xabar' },
+        { command: 'settings', description: 'Ilova sozlamalari' },
+        { command: 'live', description: 'Bir tugmada jonli efir' },
+        { command: 'test', description: 'Interaktiv test' },
+        { command: 'natija', description: 'Chat reytingi' },
+        { command: 'javoblar', description: 'Kim nima belgiladi' },
+      ],
+    });
+  } catch { /* menyu — best effort */ }
+}
+
 let booted = false;
 async function boot() {
   if (booted) return;
@@ -111,6 +137,7 @@ async function boot() {
     api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Ochish', web_app: { url: APP } } }),
     api('setMyCommands', {
       commands: [
+        { command: 'start', description: 'Ilova va yordam' },
         { command: 'test', description: 'Interaktiv test (tugmali)' },
         { command: 'natija', description: 'Chat reytingi' },
         { command: 'javoblar', description: 'Kim qaysi javobni belgiladi' },
@@ -119,9 +146,9 @@ async function boot() {
         { command: 'ai', description: 'AI ustozga savol' },
         { command: 'guruhlar', description: 'Bot turgan chatlar' },
         { command: 'debug', description: 'Diagnostika (admin)' },
-        { command: 'start', description: 'Ilova va yordam' },
       ],
     }),
+    bootOwnerCommands(),
   ]);
   if (BOT && SB_URL) {
     await api('setWebhook', {
@@ -436,6 +463,220 @@ async function sendWho(chatId: number, lessonNo: number) {
   logEvt(chatId, 'who', `${qids.length} savol`);
 }
 
+/* ---------------- owner buyruqlari: /admin /stats /users /ban /unban /broadcast /settings /live ---------------- */
+async function resolveTarget(msg: any, rest: string): Promise<any | null> {
+  const replyId = Number(msg?.reply_to_message?.from?.id ?? 0);
+  const raw = rest.trim().replace(/^@/, '');
+  if (replyId && !/^\d{4,}$/.test(raw)) return profileOf(replyId);
+  if (!raw) return null;
+  if (/^\d{4,}$/.test(raw)) return profileOf(Number(raw));
+  const { data } = await sb.from('profiles')
+    .select('id,telegram_id,first_name,last_name,username,role,is_blocked')
+    .ilike('username', raw).limit(1);
+  return (data ?? [])[0] ?? null;
+}
+
+async function ownerStats(): Promise<string> {
+  const head = (t: string, f?: (q: any) => any) => {
+    let q = sb.from(t).select('id', { count: 'exact', head: true });
+    if (f) q = f(q);
+    return q.then((r: any) => Number(r?.count ?? 0), () => 0);
+  };
+  const [users, students, teachers, admins, blocked, lessons, tests, qs, answers, attempts, chats] = await Promise.all([
+    head('profiles'), head('profiles', (q) => q.eq('role', 'student')),
+    head('profiles', (q) => q.eq('role', 'teacher')), head('profiles', (q) => q.eq('role', 'admin')),
+    head('profiles', (q) => q.eq('is_blocked', true)),
+    head('lessons'), head('tests'), head('questions'), head('quiz_answers'), head('test_attempts'),
+    head('bot_groups'),
+  ]);
+  const { data: live } = await sb.from('live_sessions').select('id,title,is_live').eq('is_live', true).limit(3);
+  return (
+    '📊 <b>Statistika</b>\n\n' +
+    `👥 Foydalanuvchi: <b>${users}</b> (o‘quvchi ${students} · ustoz ${teachers} · admin ${admins})\n` +
+    `⛔ Bloklangan: ${blocked}\n` +
+    `📚 Darslar: ${lessons} · testlar: ${tests} · savollar: ${qs}\n` +
+    `✍️ Telegram javoblar: ${answers} · ilova urinishlari: ${attempts}\n` +
+    `💬 Bot chatlari: ${chats}\n` +
+    `🔴 Efir: ${(live ?? []).length ? (live ?? []).map((l: any) => l.title).join(', ') : 'hozir yo‘q'}`
+  );
+}
+
+async function ownerUsers(rest: string): Promise<string> {
+  let q = sb.from('profiles')
+    .select('telegram_id,first_name,last_name,username,role,is_blocked')
+    .order('created_at', { ascending: false }).limit(15);
+  const term = rest.trim();
+  if (term) {
+    if (/^\d{4,}$/.test(term)) q = q.eq('telegram_id', Number(term));
+    else q = q.or(`first_name.ilike.%${term}%,username.ilike.%${term}%`);
+  }
+  const { data } = await q;
+  if (!data?.length) return 'Topilmadi. Misol: <code>/users Ali</code> yoki <code>/users 123456789</code>';
+  const icon = (u: any) => (u.role === 'admin' ? '🛡' : u.role === 'teacher' ? '👨‍🏫' : '🎓');
+  return '👥 <b>Foydalanuvchilar</b> (oxirgi 15)\n\n' + (data ?? []).map((u: any) =>
+    `${icon(u)} ${[u.first_name, u.last_name].filter(Boolean).join(' ') || 'Nomsiz'}${u.username ? ` (@${u.username})` : ''}` +
+    `${u.is_blocked ? ' ⛔' : ''}\n   <code>${u.telegram_id}</code> · ${u.role}`).join('\n');
+}
+
+async function ownerBan(msg: any, rest: string, prof: any, ban: boolean): Promise<string> {
+  const target = await resolveTarget(msg, rest);
+  if (!target) return 'Kimni? Javob qilib <code>/ban</code> yozing yoki <code>/ban 123456789</code>';
+  if (String(target.role) === 'admin') return 'Adminni bloklab bo‘lmaydi.';
+  await sb.from('profiles').update({ is_blocked: ban, updated_at: new Date().toISOString() })
+    .eq('telegram_id', target.telegram_id);
+  await sb.from('audit_logs').insert({
+    actor_id: prof?.id ?? null, action: ban ? 'user_banned' : 'user_unbanned',
+    entity: 'profile', entity_id: String(target.telegram_id), meta: {},
+  }).then(() => {}, () => {});
+  await api('sendMessage', {
+    chat_id: target.telegram_id,
+    text: ban
+      ? '⛔ Hisobingiz vaqtincha bloklandi. Ustoz bilan bog‘laning: /adminga'
+      : '✅ Hisobingiz qayta ochildi. Ilovaga kirishingiz mumkin.',
+  }).then(() => {}, () => {});
+  const name = [target.first_name, target.last_name].filter(Boolean).join(' ') || target.telegram_id;
+  return `${ban ? '⛔ Bloklandi' : '✅ Ochilidi'}: <b>${name}</b>`;
+}
+
+async function ownerBroadcast(rest: string): Promise<string> {
+  const body = rest.trim();
+  if (!body) return 'Misol: <code>/broadcast Ertaga soat 20:00 da jonli dars</code>';
+  const { data: users } = await sb.from('profiles')
+    .select('telegram_id').eq('is_blocked', false).gt('telegram_id', 0).limit(3000);
+  const chats = await myChats();
+  let sentU = 0;
+  for (const u of users ?? []) {
+    const r: any = await api('sendMessage', { chat_id: u.telegram_id, text: body, parse_mode: 'HTML' });
+    if (r?.ok) sentU += 1;
+    await sleep(35);
+  }
+  let sentG = 0;
+  for (const c of chats) {
+    const r: any = await api('sendMessage', { chat_id: c.chat_id, text: body, parse_mode: 'HTML' });
+    if (r?.ok) sentG += 1;
+    await sleep(35);
+  }
+  await sb.from('bot_events').insert({ kind: 'broadcast', detail: body.slice(0, 200), ok: true }).then(() => {}, () => {});
+  return `📣 <b>Yuborildi</b>\n\n• Shaxsiy chatlar: ${sentU}/${(users ?? []).length}\n• Guruh/kanallar: ${sentG}/${chats.length}`;
+}
+
+async function ownerSettings(rest: string): Promise<string> {
+  const raw = rest.trim();
+  if (raw.includes('=') || raw.includes('|')) {
+    const [k, ...tail] = raw.split(/[=|]/);
+    const key = k.trim();
+    const val = tail.join('|').trim();
+    if (!key) return 'Kalit kerak: <code>/settings welcome | Salom!</code>';
+    await sb.from('app_settings').upsert({ key, value: val }, { onConflict: 'key' });
+    return `✅ <b>${key}</b> = ${cut(val, 200)}`;
+  }
+  const { data } = await sb.from('app_settings').select('key,value').order('key').limit(30);
+  if (!data?.length) return 'Sozlamalar bo‘sh. Misol: <code>/settings welcome | Salom!</code>';
+  return '⚙️ <b>Sozlamalar</b>\n\n' + (data ?? []).map((r: any) =>
+    `• <code>${r.key}</code> = ${cut(typeof r.value === 'string' ? r.value : JSON.stringify(r.value), 80)}`).join('\n') +
+    '\n\nO‘zgartirish: <code>/settings kalit = qiymat</code>';
+}
+
+async function ownerLive(rest: string, prof: any): Promise<string> {
+  const arg = rest.trim();
+  const low = arg.toLowerCase();
+  const { data: cur } = await sb.from('live_sessions')
+    .select('id,title,is_live,room_url').eq('is_live', true).limit(3);
+
+  if (low.startsWith('tugat') || low.startsWith('stop') || low.startsWith('yop')) {
+    if (!cur?.length) return 'Hozir efir yo‘q.';
+    let n = 0;
+    for (const l of cur) {
+      await sb.from('live_sessions').update({ is_live: false }).eq('id', l.id);
+      n += 1;
+    }
+    for (const c of await myChats()) {
+      await api('sendMessage', { chat_id: c.chat_id, text: '⏹ <b>Jonli efir tugadi.</b> Keyingi darsda ko‘rishguncha!', parse_mode: 'HTML' });
+    }
+    logEvt(null, 'live_stop', `${n} session`);
+    return `⏹ ${n} ta efir tugatildi.`;
+  }
+
+  if (cur?.length && (low === '' || low === 'holat' || low === 'status')) {
+    return '🔴 <b>Hozirgi efir</b>\n\n' + cur.map((l: any) => `• ${l.title}`).join('\n');
+  }
+
+  const title = arg && low !== 'holat' && low !== 'status' ? cut(arg, 90) : cut(`Jonli dars · ${new Date().toLocaleDateString('uz-UZ')}`, 90);
+  const room = `https://meet.jit.si/mq-live-${Date.now().toString(36)}`;
+  const { data: groups } = await sb.from('groups').select('id,name').limit(5);
+  const groupId = (groups ?? [])[0]?.id ?? null;
+  const { data: ins, error } = await sb.from('live_sessions').insert({
+    title,
+    group_id: groupId,
+    starts_at: new Date().toISOString(),
+    duration_min: 60,
+    provider: 'jitsi',
+    room_url: room,
+    is_live: true,
+  }).select('id').maybeSingle();
+  if (error) return `Efir ochilmadi: ${cut(error.message, 160)}`;
+
+  let sent = 0;
+  if (groupId) {
+    const { data: members } = await sb.from('group_members').select('profiles(telegram_id)').eq('group_id', groupId).limit(2000);
+    for (const m of members ?? []) {
+      const tid = Number((m as any).profiles?.telegram_id ?? 0);
+      if (!tid) continue;
+      const r: any = await api('sendMessage', {
+        chat_id: tid,
+        text: `🔴 <b>Jonli efir boshlandi!</b>\n\n📚 ${title}\n\nIlovaga kirib «Jonli dars» → «Darsga kirish» tugmasini bosing.`,
+        parse_mode: 'HTML',
+        reply_markup: kb(),
+      });
+      if (r?.ok) sent += 1;
+      await sleep(35);
+    }
+  }
+  for (const c of await myChats()) {
+    await api('sendMessage', {
+      chat_id: c.chat_id,
+      text: `🔴 <b>Jonli efir boshlandi!</b>\n\n📚 ${title}\n\n👇 Efirga qo‘shilish uchun ilovani oching:`,
+      parse_mode: 'HTML',
+      reply_markup: kb(),
+    });
+  }
+  logEvt(null, 'live_start', `${title}`);
+  return `🔴 <b>Efir boshlandi</b>\n\n📚 ${title}\n👥 Xabar: ${sent} o‘quvchi + guruhlar\n\nTugatish: <code>/live tugat</code>`;
+}
+
+/** owner buyruqlari — true qaytsa boshqa handler ishlamaydi */
+async function ownerCommand(cmd: string, rest: string, msg: any, prof: any): Promise<boolean> {
+  const isOwnerCmd = ['/admin', '/stats', '/users', '/ban', '/unban', '/broadcast', '/settings', '/live'].includes(cmd);
+  if (!isOwnerCmd) return false;
+  const chatId = Number(msg.chat.id);
+  if (String(prof?.role ?? '') !== 'admin') {
+    await api('sendMessage', { chat_id: chatId, text: '⛔ Bu buyruq faqat platforma egasi (admin) uchun.' });
+    logEvt(chatId, 'owner_denied', cmd);
+    return true;
+  }
+  await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+  if (cmd === '/admin') {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🛡 <b>Admin panel</b>\n\nDarslar, testlar, o‘quvchilar, to‘lovlar va jonli darslar — hammasi ilovada.',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: [[{ text: '🛡 Admin panelni ochish', web_app: { url: APP } }]] },
+    });
+    return true;
+  }
+  let out = '';
+  if (cmd === '/stats') out = await ownerStats();
+  else if (cmd === '/users') out = await ownerUsers(rest);
+  else if (cmd === '/ban') out = await ownerBan(msg, rest, prof, true);
+  else if (cmd === '/unban') out = await ownerBan(msg, rest, prof, false);
+  else if (cmd === '/broadcast') out = await ownerBroadcast(rest);
+  else if (cmd === '/settings') out = await ownerSettings(rest);
+  else if (cmd === '/live') out = await ownerLive(rest, prof);
+  await api('sendMessage', { chat_id: chatId, text: cut(out, 3900), parse_mode: 'HTML', disable_web_page_preview: true });
+  logEvt(chatId, 'owner_cmd', `${cmd} ${cut(rest, 40)}`);
+  return true;
+}
+
 /* ---------------- so'rovnoma (tugmali, kanalda ham) ---------------- */
 async function runPoll(chatId: number, raw: string, fromId: number) {
   const parts = raw.split('|').map((x) => x.trim()).filter(Boolean);
@@ -583,7 +824,15 @@ const HELP = (admin: boolean) =>
   '/adminga matn — ustozga xabar\n' +
   '/guruhlar — bot turgan chatlar\n' +
   (admin
-    ? '\n<b>Admin:</b>\n/buyruq matn — bosh agentga buyruq\n/elon [nom] | matn — hamma chatga e’lon\n/chiqar — bot chatdan chiqadi\n/debug — diagnostika\n'
+    ? '\n<b>Egasi uchun:</b>\n' +
+      '/admin — admin panelni ochish\n' +
+      '/stats — statistika\n' +
+      '/users Ali — foydalanuvchi qidirish\n' +
+      '/ban · /unban — bloklash / ochish (javob qilib yoki ID bilan)\n' +
+      '/broadcast matn — hamma o‘quvchi va guruhga xabar\n' +
+      '/settings — sozlamalar, /settings kalit = qiymat\n' +
+      '/live [nom] — bir tugmada jonli efir · /live tugat\n' +
+      '/buyruq matn — bosh agentga buyruq\n/elon [nom] | matn — e’lon\n/debug — diagnostika\n'
     : '');
 
 async function debugInfo(chatId: number, fromId: number, chatType: string): Promise<string> {
@@ -726,6 +975,17 @@ Deno.serve(async (req) => {
   const fromId = Number(msg.from?.id ?? 0);
   const prof = await profileOf(fromId);
   const isStaff = ['admin', 'teacher'].includes(String(prof?.role ?? ''));
+  /* bloklangan foydalanuvchi botdan ham foydalana olmaydi */
+  if (prof?.is_blocked && String(prof.role) !== 'admin') {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: chatId < 0
+        ? '⛔ Bu foydalanuvchi bloklangan.'
+        : '⛔ Hisobingiz bloklangan. Ustoz bilan bog‘laning — /adminga yozing.',
+      ...(chatId === fromId ? { reply_markup: kb() } : { reply_to_message_id: msg.message_id, allow_sending_without_reply: true }),
+    });
+    return new Response('ok');
+  }
 
   if (isGroup) await rememberChat(msg.chat, fromId);
 
@@ -744,6 +1004,8 @@ Deno.serve(async (req) => {
       const tgAdmin = await isChatAdmin(chatId, fromId);
       const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
+
+      if (cmd && (await ownerCommand(cmd, rest, msg, prof))) return new Response('ok');
 
       if (cmd === '/start' || cmd === '/help') {
         await api('sendMessage', { chat_id: chatId, text: HELP(canControl), parse_mode: 'HTML' });
@@ -884,6 +1146,7 @@ Deno.serve(async (req) => {
       return new Response('ok');
     }
 
+    if (cmd && (await ownerCommand(cmd, rest, msg, prof))) return new Response('ok');
     if (cmd === '/test' || cmd === '/quiz') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/natija' || cmd === '/reyting') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
     if (cmd === '/javoblar' || cmd === '/kim') { await sendWho(chatId, Number(rest) || 0); return new Response('ok'); }
