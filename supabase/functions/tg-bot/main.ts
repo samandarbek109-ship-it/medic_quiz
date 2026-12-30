@@ -151,9 +151,26 @@ async function bootOwnerCommands() {
 }
 
 let booted = false;
+
+/** brend sozlamalari yaqinda qo'llanganmi? (Telegram limiti) */
+async function brandFresh(): Promise<boolean> {
+  try {
+    const { data } = await sb.from('bot_events')
+      .select('created_at').eq('kind', 'bot_brand').eq('ok', true)
+      .order('created_at', { ascending: false }).limit(1);
+    const at = (data?.[0] as any)?.created_at;
+    return !!at && Date.now() - new Date(at).getTime() < 6 * 3600 * 1000;
+  } catch { return false; }
+}
+
 async function boot() {
   if (booted) return;
   booted = true;
+  if (await brandFresh()) {
+    await bootOwnerCommands();
+    registerWebhook();
+    return;
+  }
   const [nm, sd, dd, mb, mc] = await Promise.all([
     api('setMyName', { name: BRAND.name }),
     api('setMyShortDescription', { short_description: BRAND.short }),
@@ -182,13 +199,17 @@ async function boot() {
   const rx = [nm, sd, dd, mb, mc].map((r: any) => (r?.ok ? 'ok' : cut(String(r?.description ?? 'xato'), 40))).join(' | ');
   logEvt(null, 'bot_brand', `name/short/desc/menu/cmd: ${rx}`, [nm, sd, dd, mb, mc].every((r: any) => r?.ok));
   await Promise.all([bootOwnerCommands(), setProfilePhoto()]);
-  if (BOT && SB_URL) {
-    await api('setWebhook', {
-      url: `${FN}/tg-bot`,
-      ...(SECRET ? { secret_token: SECRET } : {}),
-      allowed_updates: ALLOWED_UPDATES,
-    });
-  }
+  registerWebhook();
+}
+
+/** webhook'ni har doim kerakli allowed_updates bilan qayta o'rnatadi */
+function registerWebhook() {
+  if (!BOT || !SB_URL) return;
+  api('setWebhook', {
+    url: `${FN}/tg-bot`,
+    ...(SECRET ? { secret_token: SECRET } : {}),
+    allowed_updates: ALLOWED_UPDATES,
+  });
 }
 
 /* ---------------- rollar ---------------- */
@@ -753,9 +774,11 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
   /* 2) sahifa (kitob sahifasining rasmi) */
+  await sleep(250);
   if (page) await sendSahifa(chatId, page, lessonRef);
 
   /* 3) qoida */
+  await sleep(250);
   if (rules) {
     await api('sendMessage', {
       chat_id: chatId,
@@ -771,6 +794,7 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
   /* 4) kitob (PDF) */
+  await sleep(250);
   if (pdf) {
     const doc = tgFile(pdf);
     const r: any = await api('sendDocument', {
@@ -783,6 +807,7 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
   /* 5) ilova tugmasi */
+  await sleep(200);
   await api('sendMessage', {
     chat_id: chatId,
     text: `📝 Test va flehkardlar shu dars ichida — ilovada davom eting.`,
