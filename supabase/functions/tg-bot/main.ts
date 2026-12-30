@@ -2059,6 +2059,12 @@ export default async function handle(req: Request): Promise<Response> {
         { headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
       );
     }
+    if (reqUrl.searchParams.get('preview') !== null) {
+      const p = await buildDailyPost(reqUrl.searchParams.get('preview') ?? '');
+      return new Response(p?.text ?? 'kontent yo‘q', {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
     if (reqUrl.searchParams.get('cron') === 'kunlik') {
       const slot = reqUrl.searchParams.get('slot') === 'savol' ? 'savol' : 'kunlik';
       const res = await dailyPost(false, undefined, slot);
