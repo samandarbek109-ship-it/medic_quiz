@@ -2,6 +2,8 @@ import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from '
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
 import { call, hasBackend, avatarUrl } from './lib/api';
+import { AudioDock } from './components/AudioRoom';
+import { peek } from './lib/cache';
 
 // Sahifalar lazy — birinchi ochilish tez bo'lishi uchun (code splitting)
 const StudentLessons = lazy(() => import('./pages/StudentLessons'));
@@ -99,7 +101,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 41;
+const APP_V = 42;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -199,6 +201,22 @@ function Shell() {
     return () => clearInterval(t);
   }, [profile]);
 
+  /* 🔴 jonli efir indikatori — keshdan darhol, keyin 90 soniyada bir yangilanadi */
+  const [liveNow, setLiveNow] = useState<any>(() => {
+    const rows = peek<any[]>('live_list', {}, 3600_000) ?? [];
+    return rows.find((r: any) => r.is_live) ?? null;
+  });
+  useEffect(() => {
+    if (!isInTelegram() || !hasBackend) return;
+    let dead = false;
+    const pull = () => call<any[]>('live_list').then((rows) => {
+      if (!dead) setLiveNow((rows ?? []).find((r: any) => r.is_live) ?? null);
+    }).catch(() => {});
+    const t = setTimeout(pull, 1200);
+    const iv = setInterval(pull, 90000);
+    return () => { dead = true; clearTimeout(t); clearInterval(iv); };
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-full px-4 pt-6">
@@ -223,6 +241,7 @@ function Shell() {
   const role: 'admin' | 'teacher' | 'student' = realRole === 'admin' && viewAs ? viewAs : realRole;
   const blocked = !!profile?.is_blocked;
   const isChat = loc.pathname === '/chat';
+
 
   // pastki panel — faqat eng muhim 4 ta yo'nalish (qolganlari shu bo'limlar ichida)
   const tabs: Tab[] = blocked
@@ -276,6 +295,14 @@ function Shell() {
         )}
         <span className={`w-2 h-2 rounded-full ${blocked ? 'bg-bad' : 'bg-ok'}`} />
       </header>
+
+      {liveNow && loc.pathname !== '/live' && (
+        <NavLink to="/live" className="live-banner" onClick={() => haptic('light')}>
+          <span className="live-dot" />
+          <span className="flex-1 min-w-0 truncate">Jonli efir: {liveNow.title}</span>
+          <span className="text-tg-accent">qo‘shilish →</span>
+        </NavLink>
+      )}
 
       {/* --- rejim tanlash: admin / o‘qituvchi / o‘quvchi --- */}
       {viewOpen && (
@@ -335,6 +362,9 @@ function Shell() {
           <span>⟳</span> Yangi versiya — yangilash
         </button>
       )}
+
+      {/* jonli ovoz xonasi + mini-pleyer (sahifa almashsa ham davom etadi) */}
+      <AudioDock />
 
       {/* Telegram pastki tabbar */}
       <nav className="tg-tabbar fixed bottom-0 left-0 right-0 z-30">

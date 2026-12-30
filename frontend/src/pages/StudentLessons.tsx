@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { call, guestCatalog, fmtDate } from '../lib/api';
+import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
@@ -51,6 +52,9 @@ function VideoBox({ url, onProgress }: { url?: string | null; onProgress?: (p: n
 }
 
 /* ---------------- dars testi (quiz) ---------------- */
+/** har savolga beriladigan vaqt (soniya) — 0 = taymersiz */
+const PER_Q = 60;
+
 function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatalog: () => void }) {
   const [data, setData] = useState<any>(null);
   const [idx, setIdx] = useState(0);
@@ -59,13 +63,43 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [setId, setSetId] = useState<string | null>(null);
+  const [left, setLeft] = useState(PER_Q);
 
+  /* kesh bo'lsa — sahifa DARHOL ko'rinadi, tarmoq esa fonda yangilaydi */
   const load = useCallback((which?: string | null) => {
-    setData(null); setErr(null); setRes(null); setIdx(0); setAns([]);
-    call<any>('lesson_quiz', { lessonId, ...(which ? { testId: which } : {}) })
-      .then(setData).catch((e) => setErr(e.message));
+    const payload = { lessonId, ...(which ? { testId: which } : {}) };
+    const cached = peek<any>('lesson_quiz', payload);
+    setErr(null); setRes(null); setIdx(0); setAns([]); setLeft(PER_Q);
+    setData(cached ?? null);
+    cachedCall<any>('lesson_quiz', payload)
+      .then((d) => setData(d))
+      .catch((e) => { if (!cached) setErr(e.message); });
   }, [lessonId]);
   useEffect(() => { load(setId); }, [load, setId]);
+
+  /* taymer: savol ochilganda 60 soniya */
+  useEffect(() => {
+    if (res) return;
+    setLeft(PER_Q);
+  }, [idx, res, setId]);
+
+  useEffect(() => {
+    if (res || left <= 0) return;
+    const t = setTimeout(() => setLeft((v) => v - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left, res]);
+
+  useEffect(() => {
+    if (left > 0 || res) return;
+    // vaqt tugadi — javob berilmagan bo'lsa avtomatik qulflanadi (hisoblanmaydi)
+    setAns((prev) => {
+      if (prev[idx] !== undefined) return prev;
+      notifyHaptic('warning');
+      const cp = [...prev];
+      cp[idx] = -1;
+      return cp;
+    });
+  }, [left, idx, res]);
 
   if (err) return <ErrorBox text={err} onRetry={() => load(setId)} />;
   if (!data) return <Spinner label="Test yuklanmoqda…" />;
@@ -161,6 +195,12 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
         <div className="h-1.5 bg-tg-surface rounded-full overflow-hidden mb-3">
           <div className="h-full bg-tg-btn transition-all" style={{ width: `${((idx + 1) / qs.length) * 100}%` }} />
         </div>
+        {picked === undefined && (
+          <div className={`quiz-timer ${left <= 10 ? 'hot' : ''}`}>
+            <span className="tabular">⏱ {left}s</span>
+            <span className="quiz-timer-bar"><i style={{ width: `${Math.max(0, Math.min(100, (left / PER_Q) * 100))}%` }} /></span>
+          </div>
+        )}
         <p className="text-[15.5px] font-semibold leading-snug">{q.body}</p>
         <div className="mt-3 space-y-2">
           {(q.options ?? []).map((opt: string, i: number) => {
@@ -182,7 +222,9 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
             );
           })}
         </div>
-        {picked !== undefined && (
+        {picked === -1 ? (
+          <p className="quiz-fb bad">⏱ Vaqt tugadi — to‘g‘ri javob: {String.fromCharCode(65 + correctIdx)}) {q.options?.[correctIdx] ?? ''}</p>
+        ) : picked !== undefined && (
           <p className={`quiz-fb ${picked === correctIdx ? 'ok' : 'bad'}`}>
             {picked === correctIdx
               ? '✅ To‘g‘ri!'
@@ -196,7 +238,7 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
           <button onClick={() => { setIdx((v) => v - 1); haptic('light'); }} className="btn-ghost flex-1 py-3">← Orqaga</button>
         )}
         {!last ? (
-          <button disabled={picked === undefined} onClick={() => { setIdx((v) => v + 1); haptic('light'); }}
+          <button disabled={picked === undefined} onClick={() => { setIdx((v) => v + 1); setLeft(PER_Q); haptic('light'); }}
             className="btn-primary flex-1 py-3 disabled:opacity-45">Keyingi →</button>
         ) : (
           <button disabled={busy || ans.filter((a) => a !== undefined).length < qs.length} onClick={submit}
@@ -407,6 +449,13 @@ export default function StudentLessons() {
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
   useEffect(() => { setWatched(0); setSpeed(1); }, [openId]);
+
+  /* tezlik: birinchi darsning testini bo'sh vaqtda oldindan yuklab qo'yamiz —
+     o'quvchi ochganda test bir zumda ko'rinadi */
+  useEffect(() => {
+    const first = (cat?.lessons ?? [])[0];
+    if (first?.id && !guest) prefetch('lesson_quiz', { lessonId: first.id });
+  }, [cat, guest]);
 
   async function complete() {
     if (!lesson) return;

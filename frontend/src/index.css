@@ -2018,3 +2018,74 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
   opacity: .6;
   letter-spacing: .04em;
 }
+
+/* ---------- jonli ovoz xonasi (mini-pleyer bilan) ---------- */
+.audio-full {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; flex-direction: column; background: #000;
+}
+.audio-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 12px; color: #fff;
+  background: linear-gradient(100deg, #12121a, #1d1b2b);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  padding-top: calc(11px + env(safe-area-inset-top, 0px));
+}
+.audio-head-btn {
+  width: 34px; height: 34px; border-radius: 11px; flex: none;
+  background: rgba(255, 255, 255, .12); color: #fff;
+  font-size: 15px; font-weight: 700; line-height: 1;
+  display: flex; align-items: center; justify-content: center;
+}
+.audio-head-btn.x { background: rgba(244, 92, 156, .22); color: #ffd7e6; }
+.audio-mini {
+  position: fixed; left: 10px; right: 10px; bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 66; display: flex; align-items: center; gap: 9px;
+  padding: 9px 11px; border-radius: 16px; color: #fff;
+  background: rgba(18, 18, 26, .94);
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .38);
+  backdrop-filter: blur(10px);
+  animation: audio-in .18s ease-out;
+}
+@keyframes audio-in { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.audio-mini-btn {
+  flex: none; height: 30px; padding: 0 11px; border-radius: 10px;
+  background: rgba(255, 255, 255, .14); color: #fff;
+  font-size: 11.5px; font-weight: 600;
+}
+.audio-mini-btn.x { background: rgba(244, 92, 156, .25); color: #ffd7e6; padding: 0 10px; }
+
+/* ---------- test taymeri ---------- */
+.quiz-timer {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11.5px; font-weight: 600; color: var(--tg-hint, #8b8b98);
+  margin-bottom: 6px;
+}
+.quiz-timer-bar { flex: 1; height: 4px; border-radius: 99px; background: rgba(127, 127, 140, .22); overflow: hidden; }
+.quiz-timer-bar > i { display: block; height: 100%; border-radius: 99px; background: #24c58b; transition: width .95s linear; }
+.quiz-timer.hot .quiz-timer-bar > i { background: #f4a13a; }
+.quiz-timer.dead .quiz-timer-bar > i { background: #f45c9c; }
+.quiz-timer.dead { color: #f45c9c; }
+
+/* ---------- jonli efir banneri ---------- */
+.live-banner {
+  display: flex; align-items: center; gap: 8px; margin: 0 12px 6px;
+  padding: 8px 12px; border-radius: 14px;
+  background: linear-gradient(100deg, rgba(244, 92, 156, .16), rgba(61, 111, 245, .16));
+  border: 1px solid rgba(244, 92, 156, .3);
+  font-size: 12px; font-weight: 600;
+}
+
+/* ---------- oddiy input/select (admin tezkor formalari) ---------- */
+.inp {
+  border-radius: 12px; padding: 0 12px;
+  background: var(--tg-surface, rgba(127, 127, 140, .12));
+  border: 1px solid rgba(127, 127, 140, .18);
+  font-size: 13.5px; color: inherit; outline: none;
+}
+.inp:focus { border-color: var(--tg-btn, #3d6ff5); }
+
+/* kichraytirilgan xona: iframe 1px oynada ishlab turadi (display:none audio'ni to'xtatadi) */
+.audio-hidden { position: fixed; width: 1px; height: 1px; bottom: 0; right: 0; opacity: 0; pointer-events: none; overflow: hidden; z-index: 60; }
+.audio-iframe-hidden { width: 1px; height: 1px; border: 0; }

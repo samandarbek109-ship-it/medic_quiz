@@ -3,6 +3,7 @@ import { call, fmtDateTime } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, getWebApp, haptic, notifyHaptic, popup } from '../lib/telegram';
 import { ProviderIcon, providerMeta, copyLink } from '../components/LiveProvider';
+import { openAudioRoom } from '../components/AudioRoom';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   present: { label: 'Keldi ✅', cls: 'tint-ok text-ok' },
@@ -113,6 +114,50 @@ function RoomFrame({ url, title, onClose }: { url: string; title: string; onClos
 export default function StudentLive() {
   const guest = !isInTelegram();
   const { data, loading, error, reload } = useApi<any[]>(guest ? null : 'live_list');
+  /* ustoz/admin: bir tugmada efir */
+  const [role, setRole] = useState('');
+  const [liveTitle, setLiveTitle] = useState('');
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [groups, setGroups] = useState<any[]>([]);
+  useEffect(() => {
+    if (guest) return;
+    call('me').then((r: any) => {
+      const rl = String(r?.profile?.role ?? '');
+      setRole(rl);
+      if (rl === 'admin' || rl === 'teacher') {
+        call('groups_list').then((g: any) => setGroups(Array.isArray(g) ? g : (g?.rows ?? []))).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [guest]);
+  const canRun = role === 'admin' || role === 'teacher';
+  const [groupId, setGroupId] = useState('');
+
+  async function startLive() {
+    if (liveBusy) return;
+    setLiveBusy(true);
+    try {
+      const gid = groupId || groups[0]?.id;
+      if (!gid) { popup('Avval guruh yaratilishi kerak'); return; }
+      const saved: any = await call('live_save', {
+        title: liveTitle.trim() || 'Jonli dars', groupId: gid, provider: 'jitsi', durationMin: 60,
+      });
+      await call('live_toggle', { sessionId: saved.id, isLive: true });
+      notifyHaptic('success');
+      popup('🔴 Efir boshlandi — o‘quvchilarga xabar yuborildi');
+      setLiveTitle('');
+      reload();
+      openAudioRoom({ url: roomUrlOf(saved), title: saved.title ?? 'Jonli dars', listenOnly: false });
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setLiveBusy(false); }
+  }
+
+  async function endLive(id: string) {
+    try {
+      await call('live_toggle', { sessionId: id, isLive: false });
+      notifyHaptic('success'); popup('Efir tugatildi');
+      reload();
+    } catch (e: any) { popup(e.message); }
+  }
   const [active, setActive] = useState<{ id: string; startedAt: number } | null>(null);
   const [room, setRoom] = useState<{ url: string; title: string } | null>(null);
   // Meet/Zoom brauzerda ochilmaydigan holatlar uchun tanlov oynasi
@@ -174,10 +219,44 @@ export default function StudentLive() {
   if (guest) return <Empty text="Jonli darslar Telegram orqali ochiladi" />;
   if (loading) return <Spinner />;
   if (error) return <ErrorBox text={error} onRetry={reload} />;
-  if (!sessions.length) return <Empty text="Jonli darslar rejalashtirilmagan" />;
+
+  const quickLive = canRun ? (
+      <div className="card p-3.5 space-y-2">
+        <p className="text-[13px] font-semibold">🔴 Bir tugmada jonli efir</p>
+        <p className="text-[11.5px] text-tg-hint -mt-1">
+          Boshlanganda o‘quvchilarga bot orqali xabar boradi, ovoz xonasi darhol ochiladi.
+        </p>
+        <input
+          value={liveTitle}
+          onChange={(e) => setLiveTitle(e.target.value)}
+          placeholder="Dars nomi (masalan: 5-dars takrorlash)"
+          className="inp w-full h-11"
+        />
+        {groups.length > 1 && (
+          <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="inp w-full h-11">
+            {groups.map((g: any) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        )}
+        <button disabled={liveBusy} onClick={startLive}
+          className="btn-primary w-full h-12 rounded-2xl text-[14px] font-semibold disabled:opacity-50">
+          {liveBusy ? 'Ochilmoqda…' : '🔴 Efirni boshlash'}
+        </button>
+      </div>
+  ) : null;
+
+  if (!sessions.length) {
+    return (
+      <div className="space-y-3">
+        {quickLive}
+        <Empty text="Jonli darslar rejalashtirilmagan" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
+      {quickLive}
+
       {room && <RoomFrame url={room.url} title={room.title} onClose={() => setRoom(null)} />}
 
       {/* Meet / Zoom: tashqi brauzer ishlamasa — ilova ichidagi xona */}
@@ -258,7 +337,11 @@ export default function StudentLive() {
                   {now < start ? ` · ${countdown} daqiqadan keyin` : ''}
                 </p>
               </div>
-              {s.is_live ? (
+              {s.is_live && canRun ? (
+                <button onClick={() => endLive(s.id)} className="chip tint-bad text-bad text-[11px]">
+                  <span className="live-dot" /> tugatish
+                </button>
+              ) : s.is_live ? (
                 <span className="chip tint-bad text-bad text-[11px]"><span className="live-dot" /> jonli</span>
               ) : s.my_attendance?.status ? (
                 <span className={`chip ${STATUS[s.my_attendance.status]?.cls}`}>{STATUS[s.my_attendance.status]?.label}</span>
@@ -269,6 +352,10 @@ export default function StudentLive() {
               <div className="mt-2.5 space-y-2">
                 <p className="text-[12px] text-ok">🔴 Darsda: {inRoom} daqiqa</p>
                 <div className="flex gap-2">
+                  {url && p === 'jitsi' && (
+                    <button onClick={() => { haptic('medium'); openAudioRoom({ url, title: s.title, listenOnly: false }); }}
+                      className="btn-ghost flex-1 h-11 text-[13px] font-medium">🎧 Ovoz</button>
+                  )}
                   {url && (
                     <button onClick={() => (p === 'jitsi' ? setRoom({ url, title: s.title }) : setChooser({ url, title: s.title, provider: p, id: s.id }))}
                       className="btn-ghost flex-1 h-11 text-[13px] font-medium">Xonani ochish</button>
@@ -301,6 +388,18 @@ export default function StudentLive() {
                     : open ? (p === 'jitsi' ? 'Darsga kirish' : `${prov.label} ochish`)
                       : now > end ? 'Dars tugagan' : 'Kirish yopiq'}
                 </button>
+                {url && p === 'jitsi' && open && (
+                  <button disabled={busy === s.id}
+                    onClick={async () => {
+                      haptic('medium');
+                      try { await call('live_join', { sessionId: s.id }); } catch { /* davomat ixtiyoriy */ }
+                      openAudioRoom({ url, title: s.title, listenOnly: !canRun });
+                      reload();
+                    }}
+                    className="icon-btn" style={{ height: 48, width: 48 }} aria-label="faqat tinglash" title="🎧 Tinglash">
+                    🎧
+                  </button>
+                )}
                 {url && (
                   <button onClick={() => copyLink(url)} className="icon-btn" style={{ height: 48, width: 48 }} aria-label="nusxalash">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
