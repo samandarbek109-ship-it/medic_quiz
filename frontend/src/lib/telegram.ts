@@ -73,15 +73,38 @@ export function applyTelegramTheme(){
 }
 
 let themeBound = false;
+/** xavfsiz hudud (fullscreen'da notch / pastki chiziq) — CSS o'zgaruvchilari */
+export function applySafeArea(){
+  const wa: any = getWebApp();
+  if (!wa) return;
+  try {
+    const top = Number(wa.contentSafeAreaInset?.top ?? 0) + Number(wa.safeAreaInset?.top ?? 0);
+    const bottom = Number(wa.contentSafeAreaInset?.bottom ?? 0) + Number(wa.safeAreaInset?.bottom ?? 0);
+    const root = document.documentElement;
+    root.style.setProperty('--tg-safe-top', `${top}px`);
+    root.style.setProperty('--tg-safe-bottom', `${bottom}px`);
+    root.style.setProperty('--tg-fs', wa.isFullscreen ? '1' : '0');
+  } catch {}
+}
+
 export function initTelegram(){
-  const wa = getWebApp();
+  const wa: any = getWebApp();
   if (!wa) return null;
   try {
     wa.ready(); wa.expand();
-    (wa as any).disableVerticalSwipes?.();   // chat ichida scroll "sakramasin"
+    wa.disableVerticalSwipes?.();   // scroll paytida oyna yopilib ketmasin
+    /* to'liq ekran (Bot API 8+): baland ekran, notch hisobga olinadi */
+    if (typeof wa.requestFullscreen === 'function' && wa.isFullscreen === false) {
+      const p = wa.requestFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    applySafeArea();
     applyTelegramTheme();
     if (!themeBound) {
       wa.onEvent?.('themeChanged', applyTelegramTheme);
+      wa.onEvent?.('fullscreenChanged', applySafeArea);
+      wa.onEvent?.('safeAreaChanged', applySafeArea);
+      wa.onEvent?.('viewportChanged', applySafeArea);
       themeBound = true;
     }
   } catch {}

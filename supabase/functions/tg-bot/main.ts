@@ -92,7 +92,7 @@ const BRAND = {
     '🎥 Jonli darslar · guruh chati · AI ustoz\n\n' +
     '「Ilovani ochish」 tugmasini bosing yoki /dars 3 deb yozing.\n' +
     '☎️ +998 77 316 63 33',
-  photo: Deno.env.get('BOT_PHOTO_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/bot-avatar.png',
+  photo: Deno.env.get('BOT_PHOTO_URL') ?? 'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/frontend/public/bot-avatar.png',
 };
 
 const ALLOWED_UPDATES = [
