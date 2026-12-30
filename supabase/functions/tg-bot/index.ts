@@ -68,7 +68,7 @@ async function load(): Promise<Mod> {
 Deno.serve(async (req) => {
   const params = new URL(req.url).searchParams;
   if (params.has('reload')) { mod = null; loading = null; }
-  const passthrough = ['boot', 'reload', 'hook', 'cron'].some((k) => params.has(k));
+  const passthrough = ['boot', 'reload', 'hook', 'cron', 'preview'].some((k) => params.has(k));
   if (req.method === 'GET' && !passthrough) {
     try {
       const m = await load();
