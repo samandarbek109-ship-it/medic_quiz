@@ -101,3 +101,23 @@ dublikat foydalanuvchilar 0, `v_leaderboard` 8 qator.
 
 **Qolgan ish:** `tg-agent` funksiyasi qayta deploy qilinishi kerak (repo’da `finished_at` tuzatildi,
 deploy hali emas — hozir `created_at` ustuni qo‘shilgani uchun eski kod ham ishlaydi).
+
+## GitHub tomoni tuzatildi (2026-12-29)
+
+Muammo: `Deploy to GitHub Pages` har branch push'ida qizil bo'lardi —
+`Branch "arena/…" is not allowed to deploy to github-pages due to environment protection rules`
+(github-pages muhiti faqat `main`ga ruxsat beradi). `Deploy to Firebase` esa branch kodini
+jonli saytga chiqarardi.
+
+Nima qilindi:
+- `deploy-pages.yml` va `deploy-firebase.yml` — faqat `main` push'ida (yoki qo'lda
+  `workflow_dispatch`) ishlaydi; job ichida `if: github.ref == 'refs/heads/main'` qo'riqchisi
+  va `concurrency` bor.
+- Action versiyalari yangilandi: `checkout@v7`, `setup-node@v7`, `configure-pages@v6`,
+  `upload-pages-artifact@v5`, `deploy-pages@v5` → Node 20 deprecation ogohlantirishi yo'q.
+- Node 22 da build.
+- Yangi `ci.yml`: har PR va `main` push'ida `tsc --noEmit`, `vite build` va
+  `tg-bot/main.ts` sintaksis tekshiruvi (esbuild).
+
+Natija: `main`da Pages deploy ✓, Firebase ✓ (secret yo'q → skip), CI ✓; branch push'lari
+endi hech qanday deploy ishga tushirmaydi.
