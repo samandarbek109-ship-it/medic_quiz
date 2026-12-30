@@ -68,3 +68,15 @@ Kontent **bazada** (main.ts) — internet/AI shart emas, post bir zumda tayyor b
 **Ko‘rish (kanalga yubormasdan):** `GET /functions/v1/tg-bot?preview=kunlik` (yoki `savol|soz|ibora|grammatika`).
 
 **Muhim:** loader FAQAT oddiy GET'ni ushlaydi; `cron`, `boot`, `reload`, `hook`, `preview` — runtime'ga o‘tadi.
+
+## Dars paketi (2026-12-30): video + sahifa birga
+
+- `/dars N` (yoki guruhda «N-dars»): avval **video** — Telegram ichida ijro etiladi;
+  izohida `🎬 Video · 📄 Sahifa`; ostida 2 URL tugma (`🎬 Videoni ochish`, `📄 Sahifani ochish`).
+  Keyin **sahifa** rasm (yoki PDF) bo‘lib keladi + «kattalashtirib ochish ↗» havolasi.
+- Havolalar: `${FN}/tg-file?lesson=<id>&kind=video|page` (tg: file_id ni ham ochadi).
+- `tg-push` v3 (`lesson_push`): guruhga ham video + sahifa + PDF, tugmalar URL bilan.
+- Testni darsga bog‘lash: `/tuz 3-dars 5` → mavzu dars sarlavhasi + `lesson_notes` dan,
+  test `lesson_id` bilan saqlanadi va `lesson_tests` ga yoziladi.
+- Ilovada (StudentLessons.tsx) video ostida **faqat 3 tugma**: Test · Fleşkard · Natija.
+  Qoida — videoning tagida matn; PDF/vazifa/yakunlash Natija tabida.
