@@ -194,6 +194,7 @@ async function boot() {
         { command: 'holat', description: 'Darsda nima bor: video/sahifa/qoida/kitob' },
         { command: 'kanallar', description: 'Bot boshqarayotgan kanallar' },
         { command: 'post', description: 'Kanalga chiroyli post joylash' },
+        { command: 'yoz', description: 'AI post yozadi va kanalga joylaydi' },
         { command: 'kunlik', description: 'Kunlik oyat: arabcha + tarjima + hikmat' },
         { command: 'audio', description: 'Audio kitoblar: ro‘yxat va yuborish' },
         { command: 'test', description: 'Haqiqiy quiz (guruhda)' },
@@ -1367,6 +1368,7 @@ const HELP = (admin: boolean) =>
   '\n<b>Kanallar:</b>\n' +
   '/kanallar — bot boshqarayotgan kanallar\n' +
   '/post 1 | matn — kanalga chiroyli post (rasmga izoh qilib ham)\n' +
+  '/yoz mavzu — AI post yozadi va kanalga joylaydi\n' +
   '/kunlik — internetdan kunlik oyat (arabcha + tarjima + hikmat)\n' +
   '/audio — audio kitoblar ro‘yxati · /audio 3 — yuborish\n' +
   '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
@@ -1533,6 +1535,84 @@ async function publishPost(chatId: number, rest: string, prof: any, msg?: any) {
       : '❌ Joylanmadi — bot kanalda admin ekanini tekshiring (/debug).',
     parse_mode: 'HTML',
   });
+}
+
+/** /yoz mavzu — AI kanal uchun chiroyli post yozadi va joylaydi */
+async function writeAndPost(chatId: number, topic: string, prof: any) {
+  const isStaff = ['admin', 'teacher'].includes(String(prof?.role ?? ''));
+  const t = String(topic ?? '').trim();
+  if (!isStaff) {
+    await api('sendMessage', { chat_id: chatId, text: 'Postni faqat ustoz/admin yozdiradi.' });
+    return;
+  }
+  if (!t) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: 'Misol: <code>/yoz Al-Ajurrumiyya 1-qism taqdimoti</code>\nAI post yozadi va kanalga joylaydi.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+  const draft = await ai('chat', {
+    telegramId: 0,
+    name: 'Kanal',
+    text:
+      'Sen "Edupoint · Arab tili" telegram kanali uchun post yozasan. Uslub: iliq, savodli, ' +
+      'arab tili o‘rganuvchilarni ruhlantiruvchi. 120–180 so‘z, qisqa paragraflar, 3–5 emoji. ' +
+      'Faqat HTML teglari ishlat: <b>, <i>. Oxirida bitta savol ber. Sarlavha bilan boshla.\n\n' +
+      `Mavzu: ${t}`,
+  });
+  let text = String(draft ?? '').trim();
+  if (!text) { await api('sendMessage', { chat_id: chatId, text: 'AI post yozolmadi — keyinroq urinib ko‘ring.' }); return; }
+  text = text.replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/```[\s\S]*?```/g, '');
+  const body = beautify(cut(text, 3200));
+
+  if (chatId < 0) {
+    const r: any = await api('sendMessage', {
+      chat_id: chatId,
+      text: `${body}${BRAND_FOOT}`,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: kbFor(chatId),
+    });
+    logEvt(chatId, 'ai_post', `${r?.ok ? 'ok' : 'fail'} · ${cut(t, 50)}`, !!r?.ok);
+    return;
+  }
+
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✍️ <b>Post tayyor</b>\n\n${body}\n\nKanallarga joylansinmi?`,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  const res = await dailyPostPublish(body, chatId);
+  logEvt(chatId, 'ai_post', `${res} · ${cut(t, 50)}`);
+}
+
+/** tayyor matnni barcha kanallarga joylash */
+async function dailyPostPublish(body: string, reportChat: number): Promise<string> {
+  const chs = await managedChannels();
+  if (!chs.length) return 'kanal yo‘q';
+  let sent = 0;
+  for (const c of chs) {
+    const r: any = await api('sendMessage', {
+      chat_id: c.chat_id,
+      text: `${body}${BRAND_FOOT}`,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: kbFor(Number(c.chat_id)),
+    });
+    if (r?.ok) sent += 1;
+    await sleep(400);
+  }
+  if (reportChat) {
+    await api('sendMessage', {
+      chat_id: reportChat,
+      text: sent ? `✅ ${sent}/${chs.length} kanalga joylandi` : '❌ Joylanmadi — /debug ni tekshiring.',
+    });
+  }
+  return `${sent}/${chs.length}`;
 }
 
 /** kunlik post: internetdan oyat + AI tarjima/hikmat */
@@ -1828,6 +1908,7 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/dars') { await sendLesson(chatId, rest); return new Response('ok'); }
     if (cmd === '/holat') { await sendStatus(chatId, rest); return new Response('ok'); }
     if (cmd === '/post' || cmd === '/elon') { await publishPost(chatId, rest, { role: adminOk ? 'admin' : '' }); return new Response('ok'); }
+    if (cmd === '/yoz') { await writeAndPost(chatId, rest, { role: adminOk ? 'admin' : '' }); return new Response('ok'); }
     if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
     if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
     if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
@@ -1935,6 +2016,7 @@ export default async function handle(req: Request): Promise<Response> {
       if (cmd === '/tuz') { await makeQuiz(chatId, fromId, rest, prof); return new Response('ok'); }
 
       if (cmd === '/post') { await publishPost(chatId, rest, prof); return new Response('ok'); }
+      if (cmd === '/yoz') { await writeAndPost(chatId, rest, prof); return new Response('ok'); }
       if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
       if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
       if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
@@ -2161,6 +2243,7 @@ export default async function handle(req: Request): Promise<Response> {
       return new Response('ok');
     }
     if (cmd === '/post') { await publishPost(chatId, rest, prof, msg); return new Response('ok'); }
+    if (cmd === '/yoz') { await writeAndPost(chatId, rest, prof); return new Response('ok'); }
     if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
     if (cmd === '/kunlik') {
       const r = await dailyPost(true);
