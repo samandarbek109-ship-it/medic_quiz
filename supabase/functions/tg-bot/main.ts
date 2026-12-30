@@ -179,7 +179,7 @@ async function boot() {
   booted = true;
   if (await brandFresh()) {
     await bootOwnerCommands();
-    registerWebhook();
+    await registerWebhook();
     return;
   }
   const [nm, sd, dd, mb, mc] = await Promise.all([
@@ -218,15 +218,20 @@ async function boot() {
     bootOwnerCommands(),
     recentEvent('bot_photo', 24).then((fresh) => (fresh ? null : setProfilePhoto())),
   ]);
-  registerWebhook();
+  await registerWebhook();
 }
 
-/** webhook'ni har doim kerakli allowed_updates bilan qayta o'rnatadi */
-function registerWebhook() {
-  if (!BOT || !SB_URL) return;
-  api('setWebhook', {
+/** webhook'ni kerakli allowed_updates va secret bilan o'rnatadi.
+ *  MUHIM: secret bo'lmasa — umuman tegilmaydi (aks holda Telegram update'lari 403 bo'lib qoladi). */
+async function registerWebhook(): Promise<any> {
+  if (!BOT || !SB_URL) return null;
+  if (!SECRET) {
+    logEvt(null, 'webhook', 'secret yo‘q — o‘tkazib yuborildi', false);
+    return null;
+  }
+  return api('setWebhook', {
     url: `${FN}/tg-bot`,
-    ...(SECRET ? { secret_token: SECRET } : {}),
+    secret_token: SECRET,
     allowed_updates: ALLOWED_UPDATES,
   });
 }
@@ -1780,6 +1785,16 @@ export default async function handle(req: Request): Promise<Response> {
       return new Response(`boot ok · ${me?.result?.username ?? '?'} · ${(info?.result ?? []).length} buyruq`, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
+    }
+    if (reqUrl.searchParams.get('hook')) {
+      const r = await registerWebhook();
+      const info: any = await api('getWebhookInfo', {});
+      return new Response(
+        `hook: ${r?.ok ? 'ok' : cut(JSON.stringify(r?.description ?? r ?? 'noma’lum'), 200)}` +
+          ` · pending ${info?.result?.pending_update_count ?? '?'}` +
+          ` · last_err ${cut(String(info?.result?.last_error_message ?? '—'), 120)}`,
+        { headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
+      );
     }
     if (reqUrl.searchParams.get('cron') === 'kunlik') {
       const res = await dailyPost(false);
