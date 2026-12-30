@@ -2139,3 +2139,13 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
 .agent-bubble p { margin: 0 0 8px; }
 .agent-bubble p:last-child { margin-bottom: 0; }
 .agent-bubble ul, .agent-bubble ol { margin: 4px 0 8px 18px; }
+
+/* ---------- reyting kartasi ---------- */
+.rank-hero {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 20px;
+  background: linear-gradient(120deg, #3d6ff5, #7b5cf6 65%, #f45c9c);
+  box-shadow: 0 8px 24px rgba(61, 111, 245, .28);
+}
+.rank-hero.top3 { background: linear-gradient(120deg, #f4a13a, #f45c9c 60%, #7b5cf6); }
+.rank-medal { font-size: 34px; line-height: 1; }
+.rank-row.me { box-shadow: inset 0 0 0 1.5px rgba(61, 111, 245, .45); }
