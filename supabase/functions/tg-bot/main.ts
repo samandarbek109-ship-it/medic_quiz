@@ -21,7 +21,7 @@
 // callback_query, poll_answer) yetib kelmasa bot "guruhni boshqarolmaydi".
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v20';
+export const version = 'v22';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -196,7 +196,7 @@ async function boot() {
         { command: 'kanallar', description: 'Bot boshqarayotgan kanallar' },
         { command: 'post', description: 'Kanalga chiroyli post joylash' },
         { command: 'yoz', description: 'AI post yozadi va kanalga joylaydi' },
-        { command: 'kunlik', description: 'Kunlik oyat: arabcha + tarjima + hikmat' },
+        { command: 'kunlik', description: 'Kunlik dars: so‘z, ibora, grammatika, savol' },
         { command: 'audio', description: 'Audio kitoblar: ro‘yxat va yuborish' },
         { command: 'test', description: 'Haqiqiy quiz (guruhda)' },
         { command: 'reyting', description: 'Ilovadagi reyting guruhga' },
@@ -1375,7 +1375,8 @@ const HELP = (admin: boolean) =>
   '/kanallar — bot boshqarayotgan kanallar\n' +
   '/post 1 | matn — kanalga chiroyli post (rasmga izoh qilib ham)\n' +
   '/yoz mavzu — AI post yozadi va kanalga joylaydi\n' +
-  '/kunlik — internetdan kunlik oyat (arabcha + tarjima + hikmat)\n' +
+  '/kunlik — kanalga kunlik dars (so‘z + ibora + grammatika)\n' +
+    '/kunlik savol — kanalga kunlik test-savol\n' +
   '/audio — audio kitoblar ro‘yxati · /audio 3 — yuborish\n' +
   '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
   '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
@@ -1467,7 +1468,8 @@ async function sendChannelList(chatId: number) {
       `📋 <b>Bot boshqarayotgan kanallar</b>\n\n${body}\n\n` +
       '✍️ Post: <code>/post 1 | matn</code>\n' +
       '🖼 Rasm bilan: rasmga izoh yozib <code>/post 1 | matn</code>\n' +
-      '🕌 Kunlik oyat: <code>/kunlik</code>\n' +
+      '📘 Kunlik dars: <code>/kunlik</code>\n' +
+      '🧠 Kunlik savol: <code>/kunlik savol</code>\n' +
       '🎧 Audio kitoblar: <code>/audio</code>',
     parse_mode: 'HTML',
   });
@@ -1566,7 +1568,9 @@ async function writeAndPost(chatId: number, topic: string, prof: any) {
     text:
       'Sen "Edupoint · Arab tili" telegram kanali uchun post yozasan. Uslub: iliq, savodli, ' +
       'arab tili o‘rganuvchilarni ruhlantiruvchi. 120–180 so‘z, qisqa paragraflar, 3–5 emoji. ' +
-      'Faqat HTML teglari ishlat: <b>, <i>. Oxirida bitta savol ber. Sarlavha bilan boshla.\n\n' +
+      'Faqat HTML teglari ishlat: <b>, <i>. Oxirida bitta savol ber. Sarlavha bilan boshla. ' +
+      'QAT’IY: diniy mazmun (oyat, hadis, duo, va’z, hikmat) YOZMA — faqat til o‘rganish: so‘z, ' +
+      'ibora, talaffuz, grammatika, amaliy mashq.\n\n' +
       `Mavzu: ${t}`,
   });
   let text = String(draft ?? '').trim();
@@ -1621,57 +1625,314 @@ async function dailyPostPublish(body: string, reportChat: number): Promise<strin
   return `${sent}/${chs.length}`;
 }
 
-/** kunlik post: internetdan oyat + AI tarjima/hikmat */
-async function buildDailyPost(): Promise<{ text: string; audio: string } | null> {
-  const n = 1 + Math.floor(Math.random() * 6236);
-  const j: any = await fetch(`https://api.alquran.cloud/v1/ayah/${n}/ar.alafasy`)
-    .then((r) => r.json())
-    .catch(() => null);
-  const d = j?.data;
-  const ar = String(d?.text ?? '').trim();
-  if (!ar) return null;
-  const ref = `${d?.surah?.englishName ?? ''} ${d?.numberInSurah ?? ''}`.trim();
-  const aiRaw = await ai('chat', {
-    telegramId: 0,
-    name: 'Kanal',
-    text:
-      'Sen arab tili kanali uchun chiroyli post tayyorlayapsan. Quyidagi oyatni o‘zbek tilida ' +
-      'chiroyli, ravon tarjima qil va 2 jumlalik hikmat yoz. Faqat shu formatda javob ber:\n' +
-      'TARJIMA: <tarjima>\nHIKMAT: <hikmat>\n\n' +
-      `Oyat (${ref}): ${ar}`,
-  });
-  const t = String(aiRaw ?? '');
-  const tarjima = (t.match(/TARJIMA:\s*([\s\S]*?)(?:\n\s*HIKMAT:|$)/i)?.[1] ?? '').trim();
-  const hikmat = (t.match(/HIKMAT:\s*([\s\S]*)/i)?.[1] ?? '').trim();
-  const text = [
-    '🕌 <b>Kunlik oyat</b>',
+/* ---------------- kunlik dars kontenti (arab tili o'quv kanali uchun) ----------------
+ * Diniy mazmun YO'Q: faqat til — so'z, ibora, grammatika, talaffuz, savol-javob.
+ * Kontent bazada (shu faylda) saqlanadi → internet uzilsa ham post tayyor bo'ladi.
+ */
+
+type BankWord = { ar: string; tr: string; uz: string; ex: string; exUz: string; theme: string };
+
+const BANK_WORDS: BankWord[] = [
+  { ar: 'كِتَاب', tr: 'kitāb', uz: 'kitob', ex: 'هَذَا كِتَابٌ جَدِيدٌ', exUz: 'Bu yangi kitob', theme: 'Ta’lim' },
+  { ar: 'مَدْرَسَة', tr: 'madrasa', uz: 'maktab', ex: 'أَذْهَبُ إِلَى الْمَدْرَسَةِ صَبَاحًا', exUz: 'Men ertalab maktabga boraman', theme: 'Ta’lim' },
+  { ar: 'قَلَم', tr: 'qalam', uz: 'qalam', ex: 'أَكْتُبُ بِالْقَلَمِ', exUz: 'Men qalam bilan yozaman', theme: 'Ta’lim' },
+  { ar: 'دَرْس', tr: 'dars', uz: 'dars', ex: 'الدَّرْسُ الْيَوْمَ مُهِمٌّ', exUz: 'Bugungi dars muhim', theme: 'Ta’lim' },
+  { ar: 'كَلِمَة', tr: 'kalima', uz: 'so‘z', ex: 'هَذِهِ كَلِمَةٌ جَدِيدَةٌ', exUz: 'Bu yangi so‘z', theme: 'Ta’lim' },
+  { ar: 'جُمْلَة', tr: 'jumla', uz: 'gap', ex: 'اُكْتُبْ جُمْلَةً وَاحِدَةً', exUz: 'Bitta gap yoz', theme: 'Ta’lim' },
+  { ar: 'لُغَة', tr: 'lugha', uz: 'til', ex: 'اللُّغَةُ الْعَرَبِيَّةُ جَمِيلَةٌ', exUz: 'Arab tili chiroyli', theme: 'Ta’lim' },
+  { ar: 'سُؤَال', tr: 'su’āl', uz: 'savol', ex: 'عِنْدِي سُؤَالٌ صَغِيرٌ', exUz: 'Menda kichik savol bor', theme: 'Ta’lim' },
+  { ar: 'جَوَاب', tr: 'jawāb', uz: 'javob', ex: 'الْجَوَابُ صَحِيحٌ', exUz: 'Javob to‘g‘ri', theme: 'Ta’lim' },
+  { ar: 'أُسْتَاذ', tr: 'ustādh', uz: 'o‘qituvchi', ex: 'أُسْتَاذُنَا لَطِيفٌ', exUz: 'O‘qituvchimiz mehribon', theme: 'Ta’lim' },
+  { ar: 'طَالِب', tr: 'tālib', uz: 'talaba', ex: 'الطَّالِبُ يَقْرَأُ الْكِتَابَ', exUz: 'Talaba kitob o‘qiydi', theme: 'Ta’lim' },
+
+  { ar: 'بَيْت', tr: 'bayt', uz: 'uy', ex: 'بَيْتُنَا قَرِيبٌ مِنَ الْحَدِيقَةِ', exUz: 'Uyimiz bog‘ga yaqin', theme: 'Uy' },
+  { ar: 'بَاب', tr: 'bāb', uz: 'eshik', ex: 'الْبَابُ مَفْتُوحٌ', exUz: 'Eshik ochiq', theme: 'Uy' },
+  { ar: 'نَافِذَة', tr: 'nāfidha', uz: 'deraza', ex: 'النَّافِذَةُ نَظِيفَةٌ', exUz: 'Deraza toza', theme: 'Uy' },
+  { ar: 'مَكْتَب', tr: 'maktab', uz: 'yozuv stoli, ofis', ex: 'يَعْمَلُ فِي الْمَكْتَبِ', exUz: 'U ofisda ishlaydi', theme: 'Uy' },
+  { ar: 'كُرْسِيّ', tr: 'kursī', uz: 'stul', ex: 'الْكُرْسِيُّ خَشَبِيٌّ', exUz: 'Stul yog‘ochdan', theme: 'Uy' },
+  { ar: 'حَدِيقَة', tr: 'hadīqa', uz: 'bog‘', ex: 'نَلْعَبُ فِي الْحَدِيقَةِ', exUz: 'Biz bog‘da o‘ynaymiz', theme: 'Uy' },
+  { ar: 'مِفْتَاح', tr: 'miftāh', uz: 'kalit', ex: 'أَيْنَ الْمِفْتَاحُ؟', exUz: 'Kalit qayerda?', theme: 'Uy' },
+
+  { ar: 'مَاء', tr: 'mā’', uz: 'suv', ex: 'أَشْرَبُ الْمَاءَ كَثِيرًا', exUz: 'Men ko‘p suv ichaman', theme: 'Ovqat' },
+  { ar: 'خُبْز', tr: 'khubz', uz: 'non', ex: 'الْخُبْزُ طَازَجٌ', exUz: 'Non yangi', theme: 'Ovqat' },
+  { ar: 'طَعَام', tr: 'ta‘ām', uz: 'ovqat', ex: 'الطَّعَامُ لَذِيذٌ', exUz: 'Ovqat mazali', theme: 'Ovqat' },
+  { ar: 'شَاي', tr: 'shāy', uz: 'choy', ex: 'الشَّايُ سَاخِنٌ', exUz: 'Choy issiq', theme: 'Ovqat' },
+  { ar: 'قَهْوَة', tr: 'qahwa', uz: 'qahva', ex: 'الْقَهْوَةُ مُرَّةٌ قَلِيلًا', exUz: 'Qahva biroz achchiq', theme: 'Ovqat' },
+  { ar: 'فَاكِهَة', tr: 'fākiha', uz: 'meva', ex: 'الْفَاكِهَةُ مُفِيدَةٌ', exUz: 'Meva foydali', theme: 'Ovqat' },
+  { ar: 'مَطْعَم', tr: 'mat‘am', uz: 'restoran, oshxona', ex: 'نَأْكُلُ فِي الْمَطْعَمِ', exUz: 'Biz restoranda ovqatlanamiz', theme: 'Ovqat' },
+
+  { ar: 'وَقْت', tr: 'waqt', uz: 'vaqt', ex: 'الْوَقْتُ مِنَ الذَّهَبِ', exUz: 'Vaqt oltindan qimmat', theme: 'Vaqt' },
+  { ar: 'يَوْم', tr: 'yawm', uz: 'kun', ex: 'الْيَوْمُ جَمِيلٌ', exUz: 'Bugun chiroyli kun', theme: 'Vaqt' },
+  { ar: 'لَيْل', tr: 'layl', uz: 'tun', ex: 'اللَّيْلُ هَادِئٌ', exUz: 'Tun sokin', theme: 'Vaqt' },
+  { ar: 'صَبَاح', tr: 'sabāh', uz: 'tong, ertalab', ex: 'الصَّبَاحُ مُشْرِقٌ', exUz: 'Tong yorqin', theme: 'Vaqt' },
+  { ar: 'مَسَاء', tr: 'masā’', uz: 'kech, oqshom', ex: 'الْمَسَاءُ بَارِدٌ', exUz: 'Kech sovuq', theme: 'Vaqt' },
+  { ar: 'سَنَة', tr: 'sana', uz: 'yil', ex: 'هَذِهِ السَّنَةُ مُثْمِرَةٌ', exUz: 'Bu yil samarali', theme: 'Vaqt' },
+  { ar: 'شَهْر', tr: 'shahr', uz: 'oy (davr)', ex: 'الشَّهْرُ سَرِيعٌ', exUz: 'Oy tez o‘tadi', theme: 'Vaqt' },
+
+  { ar: 'صَدِيق', tr: 'sadīq', uz: 'do‘st', ex: 'صَدِيقِي مُجْتَهِدٌ', exUz: 'Do‘stim tirishqoq', theme: 'Odamlar' },
+  { ar: 'أُسْرَة', tr: 'usra', uz: 'oila', ex: 'أُسْرَتِي كَبِيرَةٌ', exUz: 'Oilam katta', theme: 'Odamlar' },
+  { ar: 'أَب', tr: 'ab', uz: 'ota', ex: 'أَبِي يَعْمَلُ كَثِيرًا', exUz: 'Otam ko‘p ishlaydi', theme: 'Odamlar' },
+  { ar: 'أُم', tr: 'um', uz: 'ona', ex: 'أُمِّي فِي الْبَيْتِ', exUz: 'Onam uyda', theme: 'Odamlar' },
+  { ar: 'أَخ', tr: 'akh', uz: 'aka, uka', ex: 'أَخِي طَالِبٌ', exUz: 'Akam talaba', theme: 'Odamlar' },
+  { ar: 'أُخْت', tr: 'ukht', uz: 'opa, singil', ex: 'أُخْتِي تَقْرَأُ كَثِيرًا', exUz: 'Singlim ko‘p o‘qiydi', theme: 'Odamlar' },
+  { ar: 'طَبِيب', tr: 'tabīb', uz: 'shifokor', ex: 'الطَّبِيبُ مَاهِرٌ', exUz: 'Shifokor mohir', theme: 'Odamlar' },
+
+  { ar: 'سُوق', tr: 'sūq', uz: 'bozor', ex: 'أَشْتَرِي مِنَ السُّوقِ', exUz: 'Men bozordan sotib olaman', theme: 'Shahar' },
+  { ar: 'مَال', tr: 'māl', uz: 'pul', ex: 'لَيْسَ عِنْدِي مَالٌ كَثِيرٌ', exUz: 'Menda ko‘p pul yo‘q', theme: 'Shahar' },
+  { ar: 'سِعْر', tr: 'si‘r', uz: 'narx', ex: 'مَا سِعْرُ هَذَا؟', exUz: 'Buning narxi qancha?', theme: 'Shahar' },
+  { ar: 'سَيَّارَة', tr: 'sayyāra', uz: 'mashina', ex: 'سَيَّارَتِي جَدِيدَةٌ', exUz: 'Mashinam yangi', theme: 'Shahar' },
+  { ar: 'مَطَار', tr: 'matār', uz: 'aeroport', ex: 'الْمَطَارُ بَعِيدٌ قَلِيلًا', exUz: 'Aeroport biroz uzoq', theme: 'Shahar' },
+  { ar: 'فُنْدُق', tr: 'funduq', uz: 'mehmonxona', ex: 'الْفُنْدُقُ نَظِيفٌ', exUz: 'Mehmonxona toza', theme: 'Shahar' },
+  { ar: 'مَدِينَة', tr: 'madīna', uz: 'shahar', ex: 'هَذِهِ الْمَدِينَةُ كَبِيرَةٌ', exUz: 'Bu shahar katta', theme: 'Shahar' },
+  { ar: 'شَارِع', tr: 'shāri‘', uz: 'ko‘cha', ex: 'الشَّارِعُ وَاسِعٌ', exUz: 'Ko‘cha keng', theme: 'Shahar' },
+
+  { ar: 'سَمَاء', tr: 'samā’', uz: 'osmon', ex: 'السَّمَاءُ صَافِيَةٌ', exUz: 'Osmon tiniq', theme: 'Tabiat' },
+  { ar: 'بَحْر', tr: 'bahr', uz: 'dengiz', ex: 'الْبَحْرُ أَزْرَقُ', exUz: 'Dengiz ko‘k', theme: 'Tabiat' },
+  { ar: 'جَبَل', tr: 'jabal', uz: 'tog‘', ex: 'الْجَبَلُ عَالٍ', exUz: 'Tog‘ baland', theme: 'Tabiat' },
+  { ar: 'مَطَر', tr: 'matar', uz: 'yomg‘ir', ex: 'الْمَطَرُ يَنْزِلُ بِغَزَارَةٍ', exUz: 'Yomg‘ir ko‘p yog‘moqda', theme: 'Tabiat' },
+  { ar: 'شَمْس', tr: 'shams', uz: 'quyosh', ex: 'الشَّمْسُ سَاطِعَةٌ', exUz: 'Quyosh charq urmoqda', theme: 'Tabiat' },
+  { ar: 'هَوَاء', tr: 'hawā’', uz: 'havo', ex: 'الْهَوَاءُ نَقِيٌّ هُنَا', exUz: 'Bu yerda havo toza', theme: 'Tabiat' },
+
+  { ar: 'جَمِيل', tr: 'jamīl', uz: 'chiroyli', ex: 'الْحَدِيقَةُ جَمِيلَةٌ', exUz: 'Bog‘ chiroyli', theme: 'Sifat' },
+  { ar: 'كَبِير', tr: 'kabīr', uz: 'katta', ex: 'هَذَا بَيْتٌ كَبِيرٌ', exUz: 'Bu katta uy', theme: 'Sifat' },
+  { ar: 'صَغِير', tr: 'saghīr', uz: 'kichik', ex: 'هَذَا كِتَابٌ صَغِيرٌ', exUz: 'Bu kichik kitob', theme: 'Sifat' },
+  { ar: 'سَهْل', tr: 'sahl', uz: 'oson', ex: 'الدَّرْسُ سَهْلٌ', exUz: 'Dars oson', theme: 'Sifat' },
+  { ar: 'صَعْب', tr: 'sa‘b', uz: 'qiyin', ex: 'السُّؤَالُ صَعْبٌ', exUz: 'Savol qiyin', theme: 'Sifat' },
+  { ar: 'سَرِيع', tr: 'sarī‘', uz: 'tez', ex: 'الْقِطَارُ سَرِيعٌ', exUz: 'Poyezd tez', theme: 'Sifat' },
+  { ar: 'هَادِئ', tr: 'hādi’', uz: 'sokin', ex: 'الْمَكَانُ هَادِئٌ', exUz: 'Joy sokin', theme: 'Sifat' },
+
+  { ar: 'يَكْتُبُ', tr: 'yaktub', uz: 'yozadi', ex: 'يَكْتُبُ الدَّرْسَ', exUz: 'U darsni yozadi', theme: 'Fe’l' },
+  { ar: 'يَقْرَأُ', tr: 'yaqra’', uz: 'o‘qiydi', ex: 'يَقْرَأُ الْكِتَابَ', exUz: 'U kitob o‘qiydi', theme: 'Fe’l' },
+  { ar: 'يَذْهَبُ', tr: 'yadhhab', uz: 'boradi', ex: 'يَذْهَبُ إِلَى الْعَمَلِ', exUz: 'U ishga boradi', theme: 'Fe’l' },
+  { ar: 'يَأْكُلُ', tr: 'ya’kul', uz: 'yeydi', ex: 'يَأْكُلُ الْفَاكِهَةَ', exUz: 'U meva yeydi', theme: 'Fe’l' },
+  { ar: 'يَتَكَلَّمُ', tr: 'yatakallam', uz: 'gapiradi', ex: 'يَتَكَلَّمُ بِالْعَرَبِيَّةِ', exUz: 'U arabchada gapiradi', theme: 'Fe’l' },
+  { ar: 'يَتَعَلَّمُ', tr: 'yata‘allam', uz: 'o‘rganadi', ex: 'يَتَعَلَّمُ اللُّغَةَ كُلَّ يَوْمٍ', exUz: 'U har kuni tilni o‘rganadi', theme: 'Fe’l' },
+  { ar: 'يُحِبُّ', tr: 'yuhibb', uz: 'yaxshi ko‘radi', ex: 'أُحِبُّ اللُّغَةَ الْعَرَبِيَّةَ', exUz: 'Men arab tilini yaxshi ko‘raman', theme: 'Fe’l' },
+
+  { ar: 'حَاسُوب', tr: 'hāsūb', uz: 'kompyuter', ex: 'الْحَاسُوبُ سَرِيعٌ', exUz: 'Kompyuter tez', theme: 'Texnika' },
+  { ar: 'هَاتِف', tr: 'hātif', uz: 'telefon', ex: 'هَاتِفِي جَدِيدٌ', exUz: 'Telefonim yangi', theme: 'Texnika' },
+  { ar: 'صُورَة', tr: 'sūra', uz: 'rasm', ex: 'هَذِهِ صُورَةٌ جَمِيلَةٌ', exUz: 'Bu chiroyli rasm', theme: 'Texnika' },
+  { ar: 'بَرْنَامَج', tr: 'barnāmaj', uz: 'dastur', ex: 'الْبَرْنَامَجُ مُفِيدٌ', exUz: 'Dastur foydali', theme: 'Texnika' },
+];
+
+type BankPhrase = { ar: string; tr: string; uz: string };
+
+const BANK_PHRASES: BankPhrase[] = [
+  { ar: 'مَرْحَبًا بِكَ', tr: 'marhaban bika', uz: 'Xush kelibsiz' },
+  { ar: 'كَيْفَ حَالُكَ؟', tr: 'kayfa hāluka', uz: 'Ishlaring qalay?' },
+  { ar: 'أَنَا بِخَيْرٍ، شُكْرًا', tr: 'ana bikhayr, shukran', uz: 'Yaxshiman, rahmat' },
+  { ar: 'مَا اسْمُكَ؟', tr: 'mā ismuka', uz: 'Isming nima?' },
+  { ar: 'اِسْمِي أَحْمَد', tr: 'ismī Ahmad', uz: 'Ismim Ahmad' },
+  { ar: 'مِنْ أَيْنَ أَنْتَ؟', tr: 'min ayna anta', uz: 'Qayerdansan?' },
+  { ar: 'أَنَا مِنْ أُوزْبَكِسْتَان', tr: 'ana min Ūzbekistān', uz: 'Men O‘zbekistondanman' },
+  { ar: 'كَمْ عُمْرُكَ؟', tr: 'kam ‘umruka', uz: 'Yoshing nechada?' },
+  { ar: 'أَتَكَلَّمُ قَلِيلًا مِنَ الْعَرَبِيَّةِ', tr: 'atakallam qalīlan min al-‘arabiyya', uz: 'Arabchada ozgina gapiraman' },
+  { ar: 'لَا أَفْهَمُ، أَعِدْ مِنْ فَضْلِكَ', tr: 'lā afham, a‘id min fadlika', uz: 'Tushunmadim, iltimos qaytaring' },
+  { ar: 'مَاذَا تَقْصِدُ؟', tr: 'mādhā taqsid', uz: 'Nima demoqchisiz?' },
+  { ar: 'كَيْفَ أَقُولُ هَذَا بِالْعَرَبِيَّةِ؟', tr: 'kayfa aqūl hādhā bil-‘arabiyya', uz: 'Buni arabchada qanday aytaman?' },
+  { ar: 'أَيْنَ الْمَطَارُ؟', tr: 'ayna al-matār', uz: 'Aeroport qayerda?' },
+  { ar: 'أَيْنَ الْحَمَّامُ؟', tr: 'ayna al-hammām', uz: 'Hojatxona qayerda?' },
+  { ar: 'كَمِ السِّعْرُ؟', tr: 'kam al-si‘r', uz: 'Narxi qancha?' },
+  { ar: 'هَذَا غَالٍ جِدًّا', tr: 'hādhā ghālin jiddan', uz: 'Bu juda qimmat' },
+  { ar: 'أُرِيدُ هَذَا، مِنْ فَضْلِكَ', tr: 'urīd hādhā, min fadlika', uz: 'Shu narsani xohlayman, iltimos' },
+  { ar: 'الْحِسَابُ مِنْ فَضْلِكَ', tr: 'al-hisāb min fadlika', uz: 'Hisobni keltiring, iltimos' },
+  { ar: 'هَلْ تَتَكَلَّمُ الْإِنْجِلِيزِيَّةَ؟', tr: 'hal tatakallam al-injlīziyya', uz: 'Inglizcha gapirasizmi?' },
+  { ar: 'أَنَا جَائِعٌ قَلِيلًا', tr: 'ana jā’i‘ qalīlan', uz: 'Men biroz ochman' },
+  { ar: 'أَنَا مُتْعَبٌ قَلِيلًا', tr: 'ana mut‘ab qalīlan', uz: 'Men biroz charchadim' },
+  { ar: 'لَا بَأْسَ', tr: 'lā ba’s', uz: 'Hechqisi yo‘q, yaxshi' },
+  { ar: 'إِلَى اللِّقَاءِ', tr: 'ilā al-liqā’', uz: 'Ko‘rishguncha' },
+  { ar: 'مَعَ السَّلَامَةِ', tr: 'ma‘a al-salāma', uz: 'Xayr, omon bo‘ling' },
+  { ar: 'تَشَرَّفْنَا', tr: 'tasharrafnā', uz: 'Tanishganimizdan xursandmiz' },
+  { ar: 'أَيْنَ الْفُنْدُقُ؟', tr: 'ayna al-funduq', uz: 'Mehmonxona qayerda?' },
+  { ar: 'هَلْ هَذَا مَكَانٌ فَارِغٌ؟', tr: 'hal hādhā makānun fārigh', uz: 'Bu joy bo‘shmi?' },
+  { ar: 'أَحْتَاجُ مُسَاعَدَةً', tr: 'ahtāju musā‘ada', uz: 'Menga yordam kerak' },
+];
+
+type BankRule = { title: string; body: string; ex: string; exUz: string };
+
+const BANK_GRAMMAR: BankRule[] = [
+  { title: 'Aniqlik artikli «ال»', body: '«ال» old qo‘shimchasi otni aniq qiladi: kitob → o‘sha kitob.', ex: 'كِتَابٌ ← الْكِتَابُ', exUz: 'kitob → aniq kitob' },
+  { title: 'Sifat otdan keyin keladi', body: 'Arabchada sifat har doim otidan keyin turadi va aniqlikda unga mos bo‘ladi.', ex: 'الْبَيْتُ الْكَبِيرُ', exUz: 'katta uy' },
+  { title: 'Muzakkar va muannas', body: 'Ko‘p otlar muannas bo‘lsa «ة» oladi; sifat ham «ة» bilan keladi.', ex: 'طَالِبَةٌ مُجْتَهِدَةٌ', exUz: 'tirishqoq talaba (qiz)' },
+  { title: 'Izofa (إِضَافَة)', body: 'Egalik «kitobning egasi» tartibida: birinchi so‘zda «ال» bo‘lmaydi.', ex: 'كِتَابُ الطَّالِبِ', exUz: 'talabaning kitobi' },
+  { title: 'Egalik olmoshlari', body: 'Otga qo‘shimcha qo‘shiladi: -م، -ك، -ه، -ي.', ex: 'كِتَابِي، كِتَابُكَ، كِتَابُهُ', exUz: 'kitobim, kitobing, kitobi' },
+  { title: 'O‘tgan zamon (الْمَاضِي)', body: 'O‘zak oxiriga shaxs qo‘shimchalari qo‘shiladi.', ex: 'كَتَبَ / كَتَبْتُ', exUz: 'u yozdi / men yozdim' },
+  { title: 'Hozirgi-kelasi zamon (الْمُضَارِع)', body: 'Boshiga «ي، ت، أ، ن» qo‘shiladi.', ex: 'يَكْتُبُ / أَكْتُبُ / نَكْتُبُ', exUz: 'u yozadi / men yozaman / biz yozamiz' },
+  { title: 'Buyruq mayli (الْأَمْر)', body: 'Muzori’ fe’ldan yasaladi, oxirgi harf sukunli bo‘ladi.', ex: 'اُكْتُبْ! اِقْرَأْ!', exUz: 'yoz! o‘qi!' },
+  { title: '«فِي، مِنْ، إِلَى، عَلَى»', body: 'Joy-payt predloglari otni majrur holatga qo‘yadi (oxiri «-ِ»).', ex: 'فِي الْبَيْتِ، إِلَى السُّوقِ', exUz: 'uyda, bozorga' },
+  { title: 'Savol so‘zlari', body: 'مَنْ، مَا، أَيْنَ، مَتَى، كَيْفَ، لِمَاذَا، كَمْ.', ex: 'أَيْنَ الْكِتَابُ؟', exUz: 'Kitob qayerda?' },
+  { title: 'Inkor shakli', body: 'Hozirgi zamonda «لَا»، o‘tgan zamonda «مَا» bilan inkor qilinadi.', ex: 'لَا أَفْهَمُ / مَا فَهِمْتُ', exUz: 'tushunmayapman / tushunmadim' },
+  { title: '«كَانَ» va «لَيْسَ»', body: '«كَانَ» — bo‘lgan edi, «لَيْسَ» — emas; xabar oxiri «-ًا» bo‘ladi.', ex: 'لَيْسَ الْوَقْتُ كَثِيرًا', exUz: 'vaqt ko‘p emas' },
+  { title: 'Sonlar (٣–١٠)', body: '3–10 sonidan keyin ot ko‘plikda keladi.', ex: 'ثَلَاثَةُ كُتُبٍ', exUz: 'uchta kitob' },
+  { title: 'Ko‘plik shakllari', body: 'Muzakkar: -ُونَ/-ِينَ, muannas: -َاتٌ, buzuvchi ko‘plik esa yodlanadi.', ex: 'مُعَلِّمُونَ، مُعَلِّمَاتٌ، كُتُبٌ', exUz: 'o‘qituvchilar, o‘qituvchilar (ayol), kitoblar' },
+];
+
+type BankTest = { q: string; opts: string[]; a: number; why: string };
+
+const BANK_TESTS: BankTest[] = [
+  { q: '«كِتَاب» so‘zining tarjimasi qaysi?', opts: ['qalam', 'kitob', 'dars', 'stol'], a: 1, why: 'كِتَاب — kitob. «قَلَم» — qalam.' },
+  { q: '«مَدْرَسَة» nima degani?', opts: ['maktab', 'bozor', 'uy', 'ko‘cha'], a: 0, why: 'مَدْرَسَة — maktab.' },
+  { q: '«أَشْرَبُ الْمَاءَ» gapining ma’nosi?', opts: ['Men non yeyman', 'Men suv ichaman', 'Men kitob o‘qiyman', 'Men uyga boraman'], a: 1, why: 'يَشْرَبُ — ichadi, الْمَاء — suv.' },
+  { q: '«الْبَيْتُ الْكَبِيرُ» to‘g‘ri tarjimasi?', opts: ['kichik uy', 'katta uy', 'yangi uy', 'chiroyli bog‘'], a: 1, why: 'Sifat otdan keyin: uy + katta.' },
+  { q: '«يَقْرَأُ» fe’li qaysi zamonni bildiradi?', opts: ['o‘tgan zamon', 'hozirgi zamon', 'buyruq', 'inkor'], a: 1, why: '«يـ» bilan boshlangan fe’l — hozirgi/kelasi zamon.' },
+  { q: '«talabaning kitobi» arabchada qanday yoziladi?', opts: ['الْكِتَابُ الطَّالِبُ', 'كِتَابُ الطَّالِبِ', 'طَالِبُ الْكِتَابِ', 'كِتَابٌ طَالِبٌ'], a: 1, why: 'Izofada birinchi so‘z «ال»siz bo‘ladi.' },
+  { q: '«مَا سِعْرُ هَذَا؟» nima deb so‘raladi?', opts: ['Narxi qancha?', 'Bu qayerda?', 'Isming nima?', 'Soat necha?'], a: 0, why: 'سِعْر — narx.' },
+  { q: '«أَيْنَ الْمَطَارُ؟» savoliga javob qaysi?', opts: ['الْمَطَارُ قَرِيبٌ', 'الْكِتَابُ جَدِيدٌ', 'الطَّعَامُ لَذِيذٌ', 'أَنَا طَالِبٌ'], a: 0, why: 'Savol joy haqida — javob ham joy haqida.' },
+  { q: '«وَقْت» so‘zining ma’nosi?', opts: ['kun', 'vaqt', 'yil', 'tun'], a: 1, why: 'وَقْت — vaqt; يَوْم — kun.' },
+  { q: 'Qaysi biri ko‘plik (muzakkar) shakli?', opts: ['مُعَلِّمٌ', 'مُعَلِّمُونَ', 'مُعَلِّمَةٌ', 'مُعَلِّمَاتٌ'], a: 1, why: '-ُونَ qo‘shimchasi muzakkar ko‘plik.' },
+  { q: '«لَا أَفْهَمُ» gapining ma’nosi?', opts: ['Tushundim', 'Tushunmayapman', 'Bilaman', 'Eshitaman'], a: 1, why: 'لَا + muzori’ — hozirgi zamonda inkor.' },
+  { q: '«حَاسُوب» nima?', opts: ['telefon', 'kompyuter', 'rasm', 'dastur'], a: 1, why: 'حَاسُوب — kompyuter; هَاتِف — telefon.' },
+  { q: '«أُحِبُّ اللُّغَةَ الْعَرَبِيَّةَ» tarjimasi?', opts: ['Men arab tilini yaxshi ko‘raman', 'Men arabchada gapiraman', 'Arab tili qiyin', 'Men til o‘rganaman'], a: 0, why: 'أُحِبُّ — yaxshi ko‘raman.' },
+  { q: '«ثَلَاثَةُ كُتُبٍ» to‘g‘ri tarjimasi?', opts: ['uchta kitob', 'uch kitobning', 'kitob uchtasi', 'uchinchi kitob'], a: 0, why: '3–10 sonidan keyin ot ko‘plikda.' },
+  { q: '«إِلَى اللِّقَاءِ» qachon aytiladi?', opts: ['xayrlashganda', 'tanishganda', 'minnatdorchilikda', 'savol berganda'], a: 0, why: '«Ko‘rishguncha» ma’nosida.' },
+];
+
+/** Toshkent vaqti */
+function tgNow(): Date { return new Date(Date.now() + 5 * 3600 * 1000); }
+function dayNo(): number { return Math.floor(tgNow().getTime() / 86400000); }
+function fmtDate(): string {
+  const d = tgNow();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+}
+const pickIdx = (len: number, salt: number) => (((dayNo() * 29 + salt * 7) % len) + len) % len;
+
+/** 🧠 savol-javob posti */
+function quizPost(): string {
+  const t = BANK_TESTS[pickIdx(BANK_TESTS.length, 11)];
+  const letters = ['A', 'B', 'C', 'D'];
+  const body = t.opts.map((o, i) => `<b>${letters[i]})</b> ${o}`).join('\n');
+  return [
+    `🧠 <b>Bugungi savol · ${fmtDate()}</b>`,
     '',
-    `<b>${cut(ar, 900)}</b>`,
-    tarjima ? `\n📖 <i>${cut(tarjima, 700)}</i>` : '',
-    hikmat ? `\n💡 ${cut(hikmat, 500)}` : '',
-    `\n📌 ${ref}`,
+    `<b>${t.q}</b>`,
+    '',
+    body,
+    '',
+    `⚡ Javob: <tg-spoiler>${letters[t.a]}) ${t.opts[t.a]}</tg-spoiler>`,
+    `💡 <i>${t.why}</i>`,
+    '',
+    '✍️ Javobingizni izohda yozib qoldiring 👇',
     BRAND_FOOT,
   ].join('\n');
-  return { text, audio: String(d?.audio ?? '') };
 }
 
-/** kanal(lar)ga kunlik post — 20 soatda bir martadan ko'p emas */
-async function dailyPost(force = false, onlyChat?: number): Promise<string> {
+/** 📘 kunlik dars posti */
+function lessonPost(): string {
+  const w = BANK_WORDS[pickIdx(BANK_WORDS.length, 1)];
+  const i1 = pickIdx(BANK_PHRASES.length, 2);
+  const i2 = (i1 + 1 + (dayNo() % 5)) % BANK_PHRASES.length;
+  const p1 = BANK_PHRASES[i1];
+  const p2 = BANK_PHRASES[i2];
+  const g = BANK_GRAMMAR[pickIdx(BANK_GRAMMAR.length, 3)];
+  return [
+    `📘 <b>Kunlik arab tili · ${fmtDate()}</b>`,
+    `<i>${w.theme} · 1 daqiqada o‘rganib oling</i>`,
+    '━━━━━━━━━━━━━━',
+    '<b>1️⃣ Yangi so‘z</b>',
+    `<b>${w.ar}</b> · <i>${w.tr}</i>`,
+    `${w.uz}`,
+    `<i>Misol:</i> ${w.ex}`,
+    `<i>Tarjima:</i> ${w.exUz}`,
+    '',
+    '<b>2️⃣ Iboralar</b>',
+    `• <b>${p1.ar}</b> — ${p1.uz}\n  <i>${p1.tr}</i>`,
+    `• <b>${p2.ar}</b> — ${p2.uz}\n  <i>${p2.tr}</i>`,
+    '',
+    '<b>3️⃣ Grammatika</b>',
+    `<b>${g.title}</b>`,
+    g.body,
+    `<i>Misol:</i> ${g.ex} — ${g.exUz}`,
+    '',
+    '<b>🎯 Bugungi vazifa</b>',
+    `«${w.uz}» so‘zi bilan bitta gap tuzing va izohda yozing 👇`,
+    BRAND_FOOT,
+  ].join('\n');
+}
+
+/** kanal uchun post tayyorlash: tur bo‘yicha (so‘z, ibora, grammatika, test) */
+async function buildDailyPost(kind?: string): Promise<{ text: string; audio: string } | null> {
+  const k = String(kind ?? '').trim().toLowerCase();
+  if (k.startsWith('savol') || k.startsWith('test') || k.startsWith('kviz')) {
+    return { text: quizPost(), audio: '' };
+  }
+  if (k.startsWith('so‘z') || k.startsWith("so'z") || k.startsWith('soz')) {
+    const w = BANK_WORDS[pickIdx(BANK_WORDS.length, 5)];
+    return {
+      text: [
+        `🔤 <b>Bugungi so‘z · ${fmtDate()}</b>`,
+        '',
+        `<b>${w.ar}</b> · <i>${w.tr}</i>`,
+        `📖 ${w.uz}`,
+        '',
+        `<i>Misol:</i> ${w.ex}`,
+        `<i>Tarjima:</i> ${w.exUz}`,
+        '',
+        '✍️ O‘z gapingizni izohda yozing 👇',
+        BRAND_FOOT,
+      ].join('\n'),
+      audio: '',
+    };
+  }
+  if (k.startsWith('ibora')) {
+    const i1 = pickIdx(BANK_PHRASES.length, 7);
+    const rows = [0, 1, 2].map((n) => {
+      const p = BANK_PHRASES[(i1 + n) % BANK_PHRASES.length];
+      return `• <b>${p.ar}</b> — ${p.uz}\n  <i>${p.tr}</i>`;
+    });
+    return {
+      text: [`💬 <b>Kunlik iboralar · ${fmtDate()}</b>`, '', ...rows, '', '✍️ Qaysi birini bugun ishlatasiz? 👇', BRAND_FOOT].join('\n'),
+      audio: '',
+    };
+  }
+  if (k.startsWith('grammat')) {
+    const g = BANK_GRAMMAR[pickIdx(BANK_GRAMMAR.length, 9)];
+    return {
+      text: [
+        `📐 <b>Grammatika · ${fmtDate()}</b>`,
+        '',
+        `<b>${g.title}</b>`,
+        g.body,
+        '',
+        `<i>Misol:</i> ${g.ex}`,
+        `<i>Tarjima:</i> ${g.exUz}`,
+        '',
+        '🎯 Shu qoida bilan bitta gap tuzib ko‘ring 👇',
+        BRAND_FOOT,
+      ].join('\n'),
+      audio: '',
+    };
+  }
+  return { text: lessonPost(), audio: '' };
+}
+
+/** bugun shu turdagi post joylanganmi? */
+async function postedToday(slot: string): Promise<boolean> {
+  const d = tgNow();
+  const start = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 5 * 3600 * 1000,
+  ).toISOString();
+  try {
+    const { data } = await sb.from('bot_events')
+      .select('created_at').eq('kind', 'daily_post')
+      .gte('created_at', start).like('detail', `${slot} %`).limit(1);
+    return !!data?.length;
+  } catch { return false; }
+}
+
+/** kanal(lar)ga post: slot — 'kunlik' (dars) yoki 'savol' (test) */
+async function dailyPost(force = false, onlyChat?: number, slot = 'kunlik', kind?: string): Promise<string> {
   const targets = onlyChat ? [{ chat_id: onlyChat, title: 'chat' }] : await managedChannels();
   if (!targets.length) return 'kanal yo‘q';
-  if (!force) {
-    const { data: last } = await sb.from('bot_events')
-      .select('created_at').eq('kind', 'daily_post')
-      .order('created_at', { ascending: false }).limit(1);
-    const at = (last?.[0] as any)?.created_at;
-    if (at && Date.now() - new Date(at).getTime() < 20 * 3600 * 1000) return 'bugun yuborilgan';
-  }
-  const post = await buildDailyPost();
+  const key = slot === 'savol' ? 'savol' : 'kunlik';
+  if (!force && (await postedToday(key))) return 'bugun yuborilgan';
+
+  const post = await buildDailyPost(kind ?? (key === 'savol' ? 'savol' : ''));
   if (!post) return 'kontent topilmadi';
   let sent = 0;
   for (const c of targets) {
     if (post.audio) {
-      const a: any = await api('sendAudio', { chat_id: c.chat_id, audio: post.audio, caption: '🕌 Kunlik oyat' });
+      const a: any = await api('sendAudio', { chat_id: c.chat_id, audio: post.audio });
       if (!a?.ok) await api('sendVoice', { chat_id: c.chat_id, voice: post.audio });
       await sleep(500);
     }
@@ -1685,7 +1946,7 @@ async function dailyPost(force = false, onlyChat?: number): Promise<string> {
     if (r?.ok) sent += 1;
     await sleep(500);
   }
-  logEvt(null, 'daily_post', `${sent}/${targets.length}`);
+  logEvt(null, 'daily_post', `${key} ${sent}/${targets.length}`);
   return `${sent}/${targets.length}`;
 }
 
@@ -1798,12 +2059,13 @@ export default async function handle(req: Request): Promise<Response> {
       );
     }
     if (reqUrl.searchParams.get('cron') === 'kunlik') {
-      const res = await dailyPost(false);
+      const slot = reqUrl.searchParams.get('slot') === 'savol' ? 'savol' : 'kunlik';
+      const res = await dailyPost(false, undefined, slot);
       return new Response(`cron kunlik: ${res}`, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
-    return new Response(`tg-bot v20 ok · ${me?.result?.username ?? '?'}`, {
+    return new Response(`tg-bot ${version} ok · ${me?.result?.username ?? '?'}`, {
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }
@@ -1925,7 +2187,11 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/holat') { await sendStatus(chatId, rest); return new Response('ok'); }
     if (cmd === '/post' || cmd === '/elon') { await publishPost(chatId, rest, { role: adminOk ? 'admin' : '' }); return new Response('ok'); }
     if (cmd === '/yoz') { await writeAndPost(chatId, rest, { role: adminOk ? 'admin' : '' }); return new Response('ok'); }
-    if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
+    if (cmd === '/kunlik') {
+      const slot = /savol|test|kviz/i.test(rest) ? 'savol' : 'kunlik';
+      logEvt(chatId, 'kunlik', await dailyPost(true, chatId, slot, rest));
+      return new Response('ok');
+    }
     if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
     if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
     if (cmd === '/start' || cmd === '/help') {
@@ -2034,7 +2300,11 @@ export default async function handle(req: Request): Promise<Response> {
       if (cmd === '/post') { await publishPost(chatId, rest, prof); return new Response('ok'); }
       if (cmd === '/yoz') { await writeAndPost(chatId, rest, prof); return new Response('ok'); }
       if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
-      if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
+      if (cmd === '/kunlik') {
+      const slot = /savol|test|kviz/i.test(rest) ? 'savol' : 'kunlik';
+      logEvt(chatId, 'kunlik', await dailyPost(true, chatId, slot, rest));
+      return new Response('ok');
+    }
       if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
       if (cmd === '/start' || cmd === '/help') {
         await api('sendMessage', { chat_id: chatId, text: HELP(canControl), parse_mode: 'HTML' });
@@ -2262,8 +2532,13 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/yoz') { await writeAndPost(chatId, rest, prof); return new Response('ok'); }
     if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
     if (cmd === '/kunlik') {
-      const r = await dailyPost(true);
-      await api('sendMessage', { chat_id: chatId, text: `🕌 Kunlik post: ${r}`, parse_mode: 'HTML' });
+      const slot = /savol|test|kviz/i.test(rest) ? 'savol' : 'kunlik';
+      const r = await dailyPost(true, undefined, slot, rest);
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: r === 'kanal yo‘q' ? '📢 Kanal topilmadi — botni kanalga admin qiling.' : `✅ Kanalga joylandi: ${r}`,
+        parse_mode: 'HTML',
+      });
       return new Response('ok');
     }
     if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
