@@ -1,476 +1,93 @@
-// Supabase Edge Function: tg-admin
-// Boshqaruv qatlami: admin/teacher amallari, guruhlar, dars CRUD, chat, obuna.
-// tg-api bilan bir xil autentifikatsiya (Telegram initData HMAC-SHA256).
-import { createClient } from 'npm:@supabase/supabase-js@2';
+// Supabase Edge Function: tg-admin (v3 — loader)
+// Boshqaruv qatlamining kodi `handle.ts` da; u `runtime.js` ga yig'iladi
+// (scripts/build-admin.sh) va shu loader uni GitHub'dan yuklab ishga tushiradi.
+// Ya'ni admin/billing kodini yangilash = push (qayta deploy shart emas).
+const RAW =
+  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/supabase/functions/tg-admin/runtime.js';
+const SB = Deno.env.get('SUPABASE_URL') ?? '';
+const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-telegram-init-data',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-const enc = new TextEncoder();
-const sb = createClient(
-  Deno.env.get('SUPABASE_URL')!,
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-  { auth: { persistSession: false } },
-);
-const BOT_TOKEN = Deno.env.get('BOT_TOKEN') ?? '';
-const TRIAL_DAYS = Number(Deno.env.get('TRIAL_DAYS') ?? 7);
+type Mod = { default: (req: Request) => Promise<Response>; version?: string };
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
-}
+let mod: Mod | null = null;
+let loading: Promise<Mod> | null = null;
 
-async function sign(key: Uint8Array, data: string) {
-  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
-}
-const hex = (buf: Uint8Array) => [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+const dbHeaders = () => ({
+  apikey: KEY,
+  Authorization: `Bearer ${KEY}`,
+  'Content-Type': 'application/json',
+});
 
-async function verifyInitData(initData: string): Promise<{ tg: any; verified: boolean }> {
-  const params = new URLSearchParams(initData);
-  const userRaw = params.get('user');
-  if (!userRaw) throw new HttpError(401, 'initData ichida user yo`q');
-  const tg = JSON.parse(userRaw);
-  if (!BOT_TOKEN) return { tg, verified: false };
-  const hash = params.get('hash') ?? '';
-  const authDate = Number(params.get('auth_date') ?? 0);
-  if (!hash) throw new HttpError(401, 'hash yo`q');
-  if (Math.abs(Date.now() / 1000 - authDate) > 86400) throw new HttpError(401, 'initData muddati o`tgan');
-  const secret = await sign(enc.encode('WebAppData'), BOT_TOKEN);
-  const build = (skipSignature: boolean) =>
-    [...params.entries()]
-      .filter(([k]) => k !== 'hash' && !(skipSignature && k === 'signature'))
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([k, v]) => `${k}=${v}`)
-      .join('\n');
-  for (const skipSignature of [false, true]) {
-    if (hex(await sign(secret, build(skipSignature))) === hash) return { tg, verified: true };
-  }
-  throw new HttpError(401, 'initData imzosi noto`g`ri');
-}
-
-async function upsertProfile(tg: any) {
-  const { data: existing } = await sb.from('profiles').select('*').eq('telegram_id', tg.id).maybeSingle();
-  const patch = {
-    username: tg.username ?? null,
-    first_name: tg.first_name ?? '',
-    last_name: tg.last_name ?? null,
-    photo_url: tg.photo_url ?? null,
-    updated_at: new Date().toISOString(),
-  };
-  if (existing) {
-    await sb.from('profiles').update(patch).eq('id', existing.id);
-    return { ...existing, ...patch };
-  }
-  const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true });
-  const role = (count ?? 0) === 0 ? 'admin' : 'student';
-  const subEnd = new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString();
-  const { data: created, error } = await sb
-    .from('profiles')
-    .insert({ ...patch, telegram_id: tg.id, role, subscription_end: subEnd })
-    .select()
-    .single();
-  if (error) throw new HttpError(500, error.message);
-  const { data: grp } = await sb.from('groups').select('id').eq('is_active', true).limit(1).maybeSingle();
-  if (grp) {
-    await sb.from('group_members').insert({ group_id: grp.id, student_id: created.id });
-    const { data: room } = await sb.from('chat_rooms').select('id').eq('group_id', grp.id).limit(1).maybeSingle();
-    if (room) await sb.from('chat_room_members').insert({ room_id: room.id, profile_id: created.id });
-  }
-  return created;
-}
-
-const requireStaff = (me: any) => {
-  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
-};
-const requireAdmin = (me: any) => {
-  if (me.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
-};
-
-async function notify(tgIds: (number | undefined)[], text: string) {
-  if (!BOT_TOKEN) return;
-  await Promise.all(tgIds.filter(Boolean).map((id) =>
-    fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: id, text, parse_mode: 'HTML' }),
-    }).catch(() => null)
-  ));
-}
-
-async function signed(bucket: string, path: string | null) {
-  if (!path) return null;
-  const { data } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
-  return data?.signedUrl ?? null;
-}
-
-/* ---------------- FOYDALANUVCHILAR ---------------- */
-async function adminUsers(me: any) {
-  requireAdmin(me);
-  const { data } = await sb.from('profiles').select('*').order('created_at', { ascending: false }).limit(500);
-  const { data: gm } = await sb.from('group_members').select('student_id,groups(name)');
-  const groupBy = new Map<string, string>();
-  for (const row of gm ?? []) if (row.groups?.name) groupBy.set(row.student_id, row.groups.name);
-  return (data ?? []).map((u: any) => ({ ...u, group_name: groupBy.get(u.id) ?? null }));
-}
-
-async function adminSetRole(me: any, body: any) {
-  requireAdmin(me);
-  if (!['student', 'teacher', 'admin'].includes(body.role)) throw new HttpError(400, 'Noto`g`ri rol');
-  if (body.userId === me.id) throw new HttpError(400, 'O`z rolingizni o`zgartira olmaysiz');
-  const { data: target } = await sb.from('profiles').select('role,telegram_id').eq('id', body.userId).single();
-  if (!target) throw new HttpError(404, 'Foydalanuvchi topilmadi');
-  if (target.role === 'admin' && body.role !== 'admin') {
-    const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin');
-    if ((count ?? 0) <= 1) throw new HttpError(400, 'Oxirgi adminni o`zgartirib bo`lmaydi');
-  }
-  await sb.from('profiles').update({ role: body.role, updated_at: new Date().toISOString() }).eq('id', body.userId);
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'role_changed', entity: 'profile', entity_id: body.userId, meta: { role: body.role } });
-  await notify([target.telegram_id], `Sizning rolingiz o'zgardi: <b>${body.role}</b>`);
-  return { ok: true };
-}
-
-async function adminBlock(me: any, body: any) {
-  requireAdmin(me);
-  if (body.userId === me.id) throw new HttpError(400, 'O`zingizni bloklay olmaysiz');
-  await sb.from('profiles').update({ is_blocked: !!body.blocked }).eq('id', body.userId);
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: body.blocked ? 'user_blocked' : 'user_unblocked', entity: 'profile', entity_id: body.userId });
-  return { ok: true };
-}
-
-async function subscriptionSet(me: any, body: any) {
-  requireAdmin(me);
-  const days = Number(body.days ?? 30);
-  const { data: prof } = await sb.from('profiles').select('subscription_end,telegram_id').eq('id', body.userId).single();
-  if (!prof) throw new HttpError(404, 'Foydalanuvchi topilmadi');
-  /* days=0 → muddat o'zgarmaydi, faqat tarif almashadi */
-  const keepEnd = days === 0 && prof.subscription_end;
-  const base = body.reset || !(prof.subscription_end && new Date(prof.subscription_end) > new Date())
-    ? new Date()
-    : new Date(prof.subscription_end);
-  const end = keepEnd ? String(prof.subscription_end) : new Date(base.getTime() + days * 864e5).toISOString();
-  /* tarif: free | start | pro | business — ustozga sotiladigan obuna bosqichlari */
-  const plan = ['free', 'start', 'pro', 'business'].includes(String(body.plan ?? ''))
-    ? String(body.plan)
-    : (days >= 365 ? 'business' : days >= 180 ? 'pro' : 'start');
-  await sb.from('profiles').update({ subscription_end: end, is_blocked: false, plan }).eq('id', body.userId);
-  await notify([prof.telegram_id], `Obuna yangilandi: <b>${plan.toUpperCase()}</b> · <b>${new Date(end).toLocaleDateString('uz-UZ')}</b> gacha`);
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'subscription_set', entity: 'profile', entity_id: body.userId, meta: { days, end } });
-  return { ok: true, subscription_end: end, plan };
-}
-
-async function teacherStudents(me: any) {
-  requireStaff(me);
-  if (me.role === 'admin') {
-    const { data } = await sb.from('profiles')
-      .select('id,first_name,last_name,username,telegram_id,role,subscription_end,is_blocked')
-      .order('first_name');
-    return data ?? [];
-  }
-  const { data: groups } = await sb.from('groups')
-    .select('id,name,group_members(profiles(id,first_name,last_name,username,telegram_id,role))')
-    .eq('teacher_id', me.id);
-  const map = new Map<string, any>();
-  for (const g of groups ?? []) {
-    for (const m of g.group_members ?? []) {
-      const pr = m.profiles;
-      if (pr && !map.has(pr.id)) map.set(pr.id, { ...pr, group: g.name });
-    }
-  }
-  return [...map.values()];
-}
-
-/* ---------------- GURUHLAR ---------------- */
-async function groupsList(me: any) {
-  requireStaff(me);
-  // tenant izolyatsiya: ustoz faqat o'z guruhlarini ko'radi, admin — hammasini
-  let q = sb.from('groups')
-    .select('id,name,schedule,is_active,course_id,teacher_id,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username))')
-    .order('name');
-  if (me.role !== 'admin') q = q.eq('teacher_id', me.id);
-  const { data } = await q;
-  return data ?? [];
-}
-
-async function groupSave(me: any, body: any) {
-  requireAdmin(me);
-  if (!body.name) throw new HttpError(400, 'Guruh nomi kerak');
-  const payload = {
-    name: body.name,
-    course_id: body.courseId || null,
-    teacher_id: body.teacherId || null,
-    schedule: body.schedule ?? null,
-  };
-  if (body.id) {
-    const { data, error } = await sb.from('groups').update(payload).eq('id', body.id).select().single();
-    if (error) throw new HttpError(500, error.message);
-    await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_updated', entity: 'group', entity_id: body.id });
-    return data;
-  }
-  const { data, error } = await sb.from('groups').insert(payload).select().single();
-  if (error) throw new HttpError(500, error.message);
-  await sb.from('chat_rooms').insert({ kind: 'group', group_id: data.id, title: `${body.name} — umumiy chat` });
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_created', entity: 'group', entity_id: data.id });
-  return data;
-}
-
-async function groupMembersSet(me: any, body: any) {
-  requireAdmin(me);
-  const ids: string[] = body.studentIds ?? [];
-  await sb.from('group_members').delete().eq('group_id', body.groupId);
-  if (ids.length) {
-    const { error } = await sb.from('group_members').insert(ids.map((id) => ({ group_id: body.groupId, student_id: id })));
-    if (error) throw new HttpError(500, error.message);
-  }
-  const { data: room } = await sb.from('chat_rooms').select('id').eq('group_id', body.groupId).maybeSingle();
-  if (room) {
-    await sb.from('chat_room_members').delete().eq('room_id', room.id);
-    if (ids.length) await sb.from('chat_room_members').insert(ids.map((id) => ({ room_id: room.id, profile_id: id })));
-  }
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_members_updated', entity: 'group', entity_id: body.groupId, meta: { count: ids.length } });
-  return { ok: true, count: ids.length };
-}
-
-/* ---------------- DARSLAR ---------------- */
-async function modulesList(me: any) {
-  requireStaff(me);
-  const { data } = await sb.from('modules').select('id,title,order_index,course_id,courses(title)').order('order_index');
-  return data ?? [];
-}
-
-async function teacherLessons(me: any) {
-  requireStaff(me);
-  const { data } = await sb.from('lessons')
-    .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,is_published,modules(title),tasks(id,kind,title,deadline_at,max_score)')
-    .order('order_index');
-  return data ?? [];
-}
-
-async function upsertTask(lessonId: string, task: any) {
-  if (!task?.title) return;
-  const payload: any = {
-    lesson_id: lessonId,
-    kind: ['task', 'test', 'recitation'].includes(task.kind) ? task.kind : 'task',
-    title: task.title,
-    description: task.description ?? null,
-    deadline_at: task.deadlineAt ? new Date(task.deadlineAt).toISOString() : null,
-    max_score: Number(task.maxScore ?? 100),
-  };
-  if (task.id) await sb.from('tasks').update(payload).eq('id', task.id);
-  else await sb.from('tasks').insert(payload);
-}
-
-async function lessonSave(me: any, body: any) {
-  requireStaff(me);
-  if (me.role !== 'admin' && body.id) {
-    const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
-    if (!own) throw new HttpError(404, 'Dars topilmadi');
-    if (own.teacher_id && own.teacher_id !== me.id) throw new HttpError(403, 'Bu dars boshqa ustozniki');
-  }
-  if (!body.title) throw new HttpError(400, 'Dars nomi kerak');
-  const payload: any = {
-    title: body.title,
-    description: body.description ?? null,
-    video_url: body.videoUrl || null,
-    pdf_url: body.pdfUrl || null,
-    duration_min: Number(body.durationMin ?? 0),
-    deadline_at: body.deadlineAt ? new Date(body.deadlineAt).toISOString() : null,
-    is_published: body.published !== false,
-  };
-  if (body.id) {
-    const { data, error } = await sb.from('lessons').update(payload).eq('id', body.id).select().single();
-    if (error) throw new HttpError(500, error.message);
-    if (body.task) await upsertTask(body.id, body.task);
-    await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_updated', entity: 'lesson', entity_id: body.id });
-    return data;
-  }
-  let moduleId = body.moduleId as string | undefined;
-  if (!moduleId) {
-    const { data: firstModule } = await sb.from('modules').select('id').order('order_index').limit(1).maybeSingle();
-    moduleId = firstModule?.id;
-  }
-  if (!moduleId) throw new HttpError(400, 'Modul topilmadi');
-  const { data: last } = await sb.from('lessons').select('order_index').eq('module_id', moduleId)
-    .order('order_index', { ascending: false }).limit(1).maybeSingle();
-  const { data, error } = await sb.from('lessons').insert({
-    ...payload,
-    module_id: moduleId,
-    order_index: Number(body.orderIndex ?? ((last?.order_index ?? 0) + 1)),
-  }).select().single();
-  if (error) throw new HttpError(500, error.message);
-  if (body.task) await upsertTask(data.id, body.task);
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_created', entity: 'lesson', entity_id: data.id });
-  const { data: students } = await sb.from('profiles').select('telegram_id').eq('role', 'student');
-  await notify((students ?? []).map((s: any) => s.telegram_id), `Yangi dars qo'shildi: <b>${body.title}</b>`);
-  return data;
-}
-
-async function lessonDelete(me: any, body: any) {
-  requireStaff(me);
-  if (me.role !== 'admin') {
-    const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
-    if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Ruxsat yo`q');
-  }
-  const { error } = await sb.from('lessons').delete().eq('id', body.id);
-  if (error) throw new HttpError(500, error.message);
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_deleted', entity: 'lesson', entity_id: body.id });
-  return { ok: true };
-}
-
-/* ---------------- MOLIYA ---------------- */
-async function adminPayments(me: any) {
-  requireAdmin(me);
-  const { data } = await sb.from('payments')
-    .select('*, profiles(first_name,last_name,telegram_id,subscription_end)')
-    .order('created_at', { ascending: false }).limit(200);
-  return await Promise.all((data ?? []).map(async (p: any) => ({ ...p, receipt_url: await signed('receipts', p.receipt_url) })));
-}
-
-async function adminPaymentReview(me: any, body: any) {
-  requireAdmin(me);
-  const { data: p } = await sb.from('payments').select('*').eq('id', body.paymentId).single();
-  if (!p) throw new HttpError(404, 'To`lov topilmadi');
-  await sb.from('payments').update({ status: body.status, reviewed_by: me.id, reviewed_at: new Date().toISOString() }).eq('id', p.id);
-  const { data: prof } = await sb.from('profiles').select('subscription_end,telegram_id').eq('id', p.student_id).single();
-  if (body.status === 'approved') {
-    const base = prof?.subscription_end && new Date(prof.subscription_end) > new Date() ? new Date(prof.subscription_end) : new Date();
-    const end = new Date(base.getTime() + (p.period_days ?? 30) * 864e5).toISOString();
-    await sb.from('profiles').update({ subscription_end: end, is_blocked: false }).eq('id', p.student_id);
-    await notify([prof?.telegram_id], `To'lov tasdiqlandi ✅\nObuna: <b>${new Date(end).toLocaleDateString('uz-UZ')}</b> gacha`);
-  } else {
-    await notify([prof?.telegram_id], 'To`lov cheki rad etildi. Iltimos qayta yuboring.');
-  }
-  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'payment_' + body.status, entity: 'payment', entity_id: p.id });
-  return { ok: true };
-}
-
-/* ---------------- CHAT ---------------- */
-async function chatRooms(me: any) {
-  const { data: memberships } = me.role === 'student'
-    ? await sb.from('group_members').select('group_id').eq('student_id', me.id)
-    : { data: [] as any[] };
-  const gids = (memberships ?? []).map((m: any) => m.group_id);
-  let q = sb.from('chat_rooms').select('id,kind,title,group_id,created_at');
-  if (me.role === 'student' && gids.length) q = q.or(`group_id.in.(${gids.join(',')}),kind.eq.dm`);
-  const { data: rooms0 } = await q;
-  const out: any[] = [];
-  for (const r of rooms0 ?? []) {
-    const { data: mem } = await sb.from('chat_room_members').select('last_read_at')
-      .eq('room_id', r.id).eq('profile_id', me.id).maybeSingle();
-    if (r.kind === 'dm' && me.role !== 'admin' && !mem) continue;
-    const { data: last } = await sb.from('messages').select('body,kind,created_at,sender_id')
-      .eq('room_id', r.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    const { count } = await sb.from('messages').select('id', { count: 'exact', head: true })
-      .eq('room_id', r.id).gt('created_at', mem?.last_read_at ?? '1970-01-01');
-    out.push({ ...r, last_message: last ?? null, unread: count ?? 0 });
-  }
-  return out;
-}
-
-async function chatDmOpen(me: any, body: any) {
-  const otherId = body.userId;
-  if (!otherId) throw new HttpError(400, 'userId kerak');
-  const { data: other } = await sb.from('profiles').select('id,first_name,last_name,role').eq('id', otherId).single();
-  if (!other) throw new HttpError(404, 'Foydalanuvchi topilmadi');
-  if (other.id === me.id) throw new HttpError(400, 'O`zingizga yozolmaysiz');
-  if (me.role === 'student' && !['teacher', 'admin'].includes(other.role)) {
-    throw new HttpError(403, 'O`quvchilar bir-biriga yoza olmaydi — faqat o`qituvchi/admin');
-  }
-  const { data: mine } = await sb.from('chat_room_members').select('room_id').eq('profile_id', me.id);
-  const myRoomIds = (mine ?? []).map((r: any) => r.room_id);
-  if (myRoomIds.length) {
-    const { data: shared } = await sb.from('chat_room_members').select('room_id')
-      .in('room_id', myRoomIds).eq('profile_id', otherId);
-    for (const row of shared ?? []) {
-      const { data: room } = await sb.from('chat_rooms').select('id,kind,title')
-        .eq('id', row.room_id).eq('kind', 'dm').maybeSingle();
-      if (room) return room;
-    }
-  }
-  const { data: room, error } = await sb.from('chat_rooms')
-    .insert({ kind: 'dm', title: `${me.first_name} ↔ ${other.first_name}`, created_by: me.id })
-    .select().single();
-  if (error) throw new HttpError(500, error.message);
-  await sb.from('chat_room_members').insert([
-    { room_id: room.id, profile_id: me.id },
-    { room_id: room.id, profile_id: otherId },
-  ]);
-  return room;
-}
-
-/* ---------------- STATISTIKA ---------------- */
-async function adminAnalytics(me: any) {
-  requireAdmin(me);
-  const count = async (t: string, fn?: (q: any) => any) => {
-    let q = sb.from(t).select('id', { count: 'exact', head: true });
-    if (fn) q = fn(q);
-    const { count: c } = await q;
-    return c ?? 0;
-  };
-  const [users, students, teachers, admins, lessons, attempts, recitPending, paymentsPending, paymentsSum, live, groups] = await Promise.all([
-    count('profiles'), count('profiles', (q) => q.eq('role', 'student')),
-    count('profiles', (q) => q.eq('role', 'teacher')), count('profiles', (q) => q.eq('role', 'admin')),
-    count('lessons'), count('test_attempts', (q) => q.in('status', ['submitted', 'auto_finished'])),
-    count('recitations', (q) => q.eq('status', 'pending')),
-    count('payments', (q) => q.eq('status', 'pending')), count('groups'), count('live_sessions'),
-    count('groups'),
-  ]);
-  const { data: paid } = await sb.from('payments').select('amount_uzs').eq('status', 'approved');
-  const revenue = (paid ?? []).reduce((s: number, p: any) => s + (p.amount_uzs ?? 0), 0);
-  const { data: debtors } = await sb.from('profiles')
-    .select('id,first_name,last_name,telegram_id,subscription_end')
-    .lt('subscription_end', new Date().toISOString()).order('subscription_end').limit(100);
-  const { data: audit } = await sb.from('audit_logs')
-    .select('*, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(50);
-  const { data: groupsRows } = await sb.from('groups')
-    .select('id,name,schedule,group_members(count),teacher:profiles!groups_teacher_id_fkey(first_name,last_name)');
-  return {
-    stats: { users, students, teachers, admins, groups, lessons, attempts, recitPending, paymentsPending, live, revenue },
-    debtors: debtors ?? [], audit: audit ?? [], groups: groupsRows ?? [],
-  };
-}
-
-/* ---------------- ROUTER ---------------- */
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+/** runtime'ni bazadagi zaxiraga yozish / o'qish (GitHub uzilsa ham ishlaydi) */
+async function dbRuntime(save?: string): Promise<string | null> {
+  if (!SB || !KEY) return null;
   try {
-    const body = await req.json().catch(() => ({}));
-    const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
-    if (!initData) throw new HttpError(401, 'initData yo`q — ilovani Telegram ichida oching');
-    const { tg, verified } = await verifyInitData(initData);
-    const me = await upsertProfile(tg);
-    if (me.is_blocked) throw new HttpError(403, 'Hisob bloklangan');
-    const action = body.action as string;
+    if (save) {
+      await fetch(`${SB}/rest/v1/app_settings`, {
+        method: 'POST',
+        headers: { ...dbHeaders(), Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify([{ key: 'admin_runtime', value: { js: save, v: Date.now() } }]),
+      });
+      return save;
+    }
+    const r = await fetch(`${SB}/rest/v1/app_settings?key=eq.admin_runtime&select=value&limit=1`, {
+      headers: dbHeaders(),
+    });
+    const j: any = await r.json();
+    const js = j?.[0]?.value?.js;
+    return typeof js === 'string' && js.length > 1000 ? js : null;
+  } catch {
+    return null;
+  }
+}
 
-    const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
-      me: async () => ({ profile: me, verified }),
-      chat_rooms: chatRooms,
-      chat_dm_open: chatDmOpen,
-      teacher_students: teacherStudents,
-      groups_list: groupsList,
-      group_save: groupSave,
-      group_members_set: groupMembersSet,
-      modules_list: modulesList,
-      teacher_lessons: teacherLessons,
-      lesson_save: lessonSave,
-      lesson_delete: lessonDelete,
-      admin_users: adminUsers,
-      admin_set_role: adminSetRole,
-      admin_block: adminBlock,
-      admin_payments: adminPayments,
-      admin_payment_review: adminPaymentReview,
-      admin_analytics: adminAnalytics,
-      subscription_set: subscriptionSet,
-    };
-    const fn = map[action];
-    if (!fn) throw new HttpError(400, 'Noma`lum action: ' + action);
-    return json({ ok: true, data: await fn(me, body) });
+async function load(): Promise<Mod> {
+  if (mod) return mod;
+  if (!loading) {
+    loading = (async () => {
+      let js = '';
+      try {
+        const r = await fetch(`${RAW}?t=${Date.now()}`, { cache: 'no-store' });
+        if (r.ok) js = await r.text();
+      } catch { /* GitHub yo'q — zaxiradan olamiz */ }
+      if (!js || js.length < 5000) {
+        js = (await dbRuntime()) ?? '';
+        if (!js) throw new Error('runtime yuklanmadi (GitHub va zaxira bo‘sh)');
+      } else {
+        dbRuntime(js); // fonda zaxiraga saqlaymiz
+      }
+      const b64 = btoa(unescape(encodeURIComponent(js)));
+      mod = (await import(`data:text/javascript;base64,${b64}`)) as Mod;
+      return mod;
+    })();
+    loading.catch(() => { loading = null; });
+  }
+  return loading;
+}
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  if (url.searchParams.has('reload')) { mod = null; loading = null; }
+  if (req.method === 'GET') {
+    try {
+      const m = await load();
+      return new Response(`tg-admin ok · ${m.version ?? 'v3'}`, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    } catch (e) {
+      return new Response(`tg-admin loader xato: ${String(e)}`, {
+        status: 500,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+  }
+  try {
+    const m = await load();
+    return await m.default(req);
   } catch (e) {
-    const err = e as HttpError;
-    return json({ ok: false, error: err.message ?? 'Server xatosi' }, err.status ?? 500);
+    return new Response(JSON.stringify({ ok: false, error: 'Server xatosi: ' + String(e) }), {
+      status: 500,
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+    });
   }
 });
