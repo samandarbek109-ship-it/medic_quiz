@@ -351,15 +351,20 @@ async function lessonState(lessonId: string) {
   };
 }
 
-async function saveNote(lessonId: string, title: string, body: string) {
+async function saveNote(lessonId: string, _title: string, body: string): Promise<boolean> {
   const text = cut(String(body ?? '').trim(), 6000);
-  if (!text) return;
-  const { data: cur } = await sb.from('lesson_notes').select('id').eq('lesson_id', lessonId).maybeSingle();
-  if (cur?.id) {
-    await sb.from('lesson_notes').update({ body: text, updated_at: new Date().toISOString() }).eq('id', cur.id);
-  } else {
-    await sb.from('lesson_notes').insert({ lesson_id: lessonId, title: cut(title, 120), body: text });
+  if (!text) return false;
+  /* lesson_notes da faqat: lesson_id, body, updated_at */
+  const upd = await sb.from('lesson_notes')
+    .update({ body: text, updated_at: new Date().toISOString() })
+    .eq('lesson_id', lessonId).select('lesson_id');
+  if (!upd.error && (upd.data ?? []).length) return true;
+  const ins = await sb.from('lesson_notes').insert({ lesson_id: lessonId, body: text }).select('lesson_id');
+  if (ins.error) {
+    logEvt(null, 'note_fail', cut(`${upd.error?.message ?? ''} | ${ins.error.message}`, 200), false);
+    return false;
   }
+  return true;
 }
 
 async function captureMedia(msg: any, chatId: number, allowed: boolean): Promise<boolean> {
@@ -386,19 +391,38 @@ async function captureMedia(msg: any, chatId: number, allowed: boolean): Promise
   }
 
   let saved = '';
+  let dbErr = '';
+  const patch = (field: 'video_url' | 'page_url' | 'pdf_url', fileId: string) =>
+    sb.from('lessons').update({ [field]: `tg:${fileId}` }).eq('id', lesson.id).select('id');
   if (vid?.file_id) {
-    await sb.from('lessons').update({ video_url: `tg:${vid.file_id}` }).eq('id', lesson.id);
-    saved = 'video';
+    const r: any = await patch('video_url', vid.file_id);
+    if (r.error) dbErr = r.error.message;
+    else if (!(r.data ?? []).length) dbErr = 'nazorat: 0 qator yangilandi';
+    else saved = 'video';
   } else if (img?.file_id) {
-    await sb.from('lessons').update({ page_url: `tg:${img.file_id}` }).eq('id', lesson.id);
-    saved = 'sahifa';
+    const r: any = await patch('page_url', img.file_id);
+    if (r.error) dbErr = r.error.message;
+    else if (!(r.data ?? []).length) dbErr = 'nazorat: 0 qator yangilandi';
+    else saved = 'sahifa';
   } else if (pdf?.file_id) {
-    await sb.from('lessons').update({ pdf_url: `tg:${pdf.file_id}` }).eq('id', lesson.id);
-    saved = 'kitob';
+    const r: any = await patch('pdf_url', pdf.file_id);
+    if (r.error) dbErr = r.error.message;
+    else if (!(r.data ?? []).length) dbErr = 'nazorat: 0 qator yangilandi';
+    else saved = 'kitob';
   } else if (isQoida) {
     const body = cap.replace(/^[\s\S]*?(qoida|izoh)[:\-–—]?\s*/i, '').trim() || cap;
-    await saveNote(lesson.id, lesson.title, body);
-    saved = 'qoida';
+    saved = (await saveNote(lesson.id, lesson.title, body)) ? 'qoida' : '';
+    if (!saved) dbErr = 'qoida saqlanmadi';
+  }
+  if (dbErr) {
+    logEvt(chatId, 'cap_fail', dbErr, false);
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `⚠️ <b>${lesson.title}</b> — saqlashda xato: <code>${cut(dbErr, 160)}</code>`,
+      parse_mode: 'HTML',
+      ...replyTo,
+    });
+    return true;
   }
   if (!saved) return false;
 

@@ -114,9 +114,9 @@ async function agentProfile() {
 async function brief(me: any) {
   const [{ data: prog }, { data: atts }, { data: pts }, { data: lessons }] = await Promise.all([
     sb.from('lesson_progress').select('lesson_id,completed,tests_passed,stars,score,updated_at').eq('student_id', me.id),
-    sb.from('test_attempts').select('score,max_score,status,created_at,tests(title,lesson_id)')
+    sb.from('test_attempts').select('score,max_score,status,finished_at,tests(title,lesson_id)')
       .eq('student_id', me.id).in('status', ['submitted', 'auto_finished'])
-      .order('created_at', { ascending: false }).limit(20),
+      .order('finished_at', { ascending: false }).limit(20),
     sb.from('study_points').select('points').eq('student_id', me.id).limit(2000),
     sb.from('lessons').select('id,title,module_id,duration_min').order('order_index').limit(60),
   ]);

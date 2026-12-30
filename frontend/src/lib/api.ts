@@ -177,11 +177,13 @@ export async function guestCatalog() {
   const courseIds = (courses ?? []).map((c: any) => c.id);
   const { data: mods } = await supabase.from('modules').select('id,title,order_index,course_id').in('course_id', courseIds).order('order_index');
   const modIds = (mods ?? []).map((m: any) => m.id);
-  const { data: lessons } = await supabase
+  /* modul topilmasa ham darslar ko‘rinadi (mehmon rejimi bo‘sh qolmasin) */
+  let lessonsQuery = supabase
     .from('lessons')
-    .select('id,module_id,title,description,duration_min,deadline_at,order_index,tasks(id,kind,title,deadline_at)')
-    .in('module_id', modIds.length ? modIds : ['00000000-0000-0000-0000-000000000000'])
-    .order('order_index');
+    .select('id,module_id,title,description,duration_min,deadline_at,order_index,tasks(id,kind,title,deadline_at)');
+  if (modIds.length) lessonsQuery = lessonsQuery.in('module_id', modIds);
+  const { data: lessons, error: lessonsErr } = await lessonsQuery.order('order_index').limit(200);
+  if (lessonsErr) console.warn('guestCatalog lessons:', lessonsErr.message);
   const modTitle = new Map((mods ?? []).map((m: any) => [m.id, m.title]));
   return {
     courses: courses ?? [],
