@@ -121,3 +121,18 @@ Nima qilindi:
 
 Natija: `main`da Pages deploy ✓, Firebase ✓ (secret yo'q → skip), CI ✓; branch push'lari
 endi hech qanday deploy ishga tushirmaydi.
+
+## Kitobcha + havolalar + jamoa (2026-12-30, v50 / bot v23)
+
+- `supabase/data/book_pages.json` — 1-kitobning 23 sahifasi (qoida, misollar, mashq).
+  `frontend/public/book/` — sahifa rasmlari + `pages.json` (ilova o‘qiydi),
+  `tg-bot/book.ts` — bot uchun nusxa (avtomatik yaratilgan).
+- `lessons.page_url` — 11 dars kitob betiga bog‘landi (avval hammasi null edi, bot
+  «sahifa yuklanmagan» derdi). Endi `/dars N` — video + sahifa + qoida + test havolasi.
+- `/havolalar` — barcha darslarning video/sahifa havolasi bazadan (bir zumda).
+- Dars testlari: 4 lug‘at savoli + 2 qoida savoli. Qoida savollari
+  `supabase/data/rule_questions.json` → `tg-bot/seed.ts` → `?cron=rules` bilan yoziladi
+  (takrorlanmaydi: `body` bo‘yicha tekshiriladi).
+- Jamoaviy bellashuv: `battles`, `battle_polls`, `battle_answers`;
+  `/bellashuv N` (5 so‘rovnoma, A/B jamoa avtomatik), `/bellashuv natija`.
+- build-bot.sh endi `book.ts` va `seed.ts` ni ham vaqtincha nusxalab bundle qiladi.
