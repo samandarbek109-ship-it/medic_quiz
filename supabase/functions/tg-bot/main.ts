@@ -152,6 +152,17 @@ async function bootOwnerCommands() {
 
 let booted = false;
 
+/** qaysi turdagi yozuv yaqinda bo'lganmi? (Telegram limitlarini takrorlamaslik uchun) */
+async function recentEvent(kind: string, hours: number): Promise<boolean> {
+  try {
+    const { data } = await sb.from('bot_events')
+      .select('created_at').eq('kind', kind).eq('ok', true)
+      .order('created_at', { ascending: false }).limit(1);
+    const at = (data?.[0] as any)?.created_at;
+    return !!at && Date.now() - new Date(at).getTime() < hours * 3600 * 1000;
+  } catch { return false; }
+}
+
 /** brend sozlamalari yaqinda qo'llanganmi? (Telegram limiti) */
 async function brandFresh(): Promise<boolean> {
   try {
@@ -202,7 +213,10 @@ async function boot() {
   ]);
   const rx = [nm, sd, dd, mb, mc].map((r: any) => (r?.ok ? 'ok' : cut(String(r?.description ?? 'xato'), 40))).join(' | ');
   logEvt(null, 'bot_brand', `name/short/desc/menu/cmd: ${rx}`, [nm, sd, dd, mb, mc].every((r: any) => r?.ok));
-  await Promise.all([bootOwnerCommands(), setProfilePhoto()]);
+  await Promise.all([
+    bootOwnerCommands(),
+    recentEvent('bot_photo', 24).then((fresh) => (fresh ? null : setProfilePhoto())),
+  ]);
   registerWebhook();
 }
 
