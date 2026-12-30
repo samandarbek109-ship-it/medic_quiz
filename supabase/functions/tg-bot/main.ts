@@ -181,6 +181,10 @@ async function boot() {
         { command: 'start', description: 'Ilova va yordam' },
         { command: 'dars', description: 'Video dars + sahifa + qoida + kitob' },
         { command: 'holat', description: 'Darsda nima bor: video/sahifa/qoida/kitob' },
+        { command: 'kanallar', description: 'Bot boshqarayotgan kanallar' },
+        { command: 'post', description: 'Kanalga chiroyli post joylash' },
+        { command: 'kunlik', description: 'Kunlik oyat: arabcha + tarjima + hikmat' },
+        { command: 'audio', description: 'Audio kitoblar: ro‘yxat va yuborish' },
         { command: 'test', description: 'Haqiqiy quiz (guruhda)' },
         { command: 'reyting', description: 'Ilovadagi reyting guruhga' },
         { command: 'natija', description: 'Chat reytingi' },
@@ -785,7 +789,7 @@ async function sendLesson(chatId: number, arg: string) {
       text: `📖 <b>Qoida</b> · ${cut(String(lessonRef.title ?? ''), 70)}\n\n${rules}`,
       parse_mode: 'HTML',
       disable_web_page_preview: true,
-      reply_markup: kb(),
+      reply_markup: kbFor(chatId),
     });
   } else {
     await api('sendMessage', {
@@ -812,7 +816,7 @@ async function sendLesson(chatId: number, arg: string) {
     chat_id: chatId,
     text: `📝 Test va flehkardlar shu dars ichida — ilovada davom eting.`,
     parse_mode: 'HTML',
-    reply_markup: kb(),
+    reply_markup: kbFor(chatId),
   });
   logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
 }
@@ -834,7 +838,7 @@ async function sendStatus(chatId: number, noRaw: string) {
       `${m(st.video, 'Video')}\n${m(st.page, 'Sahifa')}\n${m(st.note, 'Qoida')}\n${m(st.pdf, 'Kitob')}\n\n` +
       `Yuborish: <code>/dars ${no}</code>`,
     parse_mode: 'HTML',
-    reply_markup: kb(),
+    reply_markup: kbFor(chatId),
   });
 }
 
@@ -1346,6 +1350,11 @@ const HELP = (admin: boolean) =>
   'Matn: <code>3-dars qoida: …</code> — qoida saqlanadi.\n' +
   'PDF kitob ham <code>3-dars</code> — kitob birikadi.\n' +
   '/holat 3 — 3-darsda nima bor / nima yo‘q\n' +
+  '\n<b>Kanallar:</b>\n' +
+  '/kanallar — bot boshqarayotgan kanallar\n' +
+  '/post 1 | matn — kanalga chiroyli post (rasmga izoh qilib ham)\n' +
+  '/kunlik — internetdan kunlik oyat (arabcha + tarjima + hikmat)\n' +
+  '/audio — audio kitoblar ro‘yxati · /audio 3 — yuborish\n' +
   '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
   '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
   '/reyting — ilovadagi reytingni guruhga yuborish\n' +
@@ -1390,6 +1399,282 @@ async function debugInfo(chatId: number, fromId: number, chatType: string): Prom
   );
 }
 
+/* ---------------- kanallarni boshqarish: post, kunlik kontent, audio kitoblar ---------------- */
+
+/** inline tugma: kanal/guruhda web_app ishlamaydi — URL ishlatiladi */
+const kbFor = (chatId: number) =>
+  chatId > 0
+    ? kb()
+    : { inline_keyboard: [[{ text: '📖 Ilovani ochish', url: APP || 'https://t.me/Medic_edupoint_bot' }]] };
+
+const BRAND_FOOT = '\n\n🌿 <i>Edupoint · Arab tili</i>';
+
+/** matnni chiroyli ko'rinishga keltiradi (birinchi qator — sarlavha) */
+function beautify(t: string): string {
+  const s = String(t ?? '').trim();
+  if (!s) return '';
+  if (/<(b|i|u|s|code|pre|a|tg-spoiler)[\s>]/i.test(s)) return s;
+  const lines = s.split('\n');
+  const first = lines[0].trim();
+  const rest = lines.slice(1).join('\n').trim();
+  return rest ? `<b>${first}</b>\n\n${rest}` : `<b>${first}</b>`;
+}
+
+async function managedChannels(): Promise<any[]> {
+  const { data } = await sb.from('bot_groups').select('chat_id,title,kind').eq('kind', 'channel').order('created_at');
+  return data ?? [];
+}
+
+async function sendChannelList(chatId: number) {
+  const chs = await managedChannels();
+  if (!chs.length) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text:
+        '📢 <b>Hozircha kanal yo‘q</b>\n\n' +
+        'Botni kanalingizga <b>admin</b> qilib qo‘shing — shundan keyin u shu yerda ko‘rinadi va\n' +
+        '<code>/post</code>, <code>/kunlik</code>, <code>/audio</code> bilan boshqaraman.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  const body = chs.map((c: any, i: number) => `${i + 1}. 📢 <b>${c.title}</b>`).join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `📋 <b>Bot boshqarayotgan kanallar</b>\n\n${body}\n\n` +
+      '✍️ Post: <code>/post 1 | matn</code>\n' +
+      '🖼 Rasm bilan: rasmga izoh yozib <code>/post 1 | matn</code>\n' +
+      '🕌 Kunlik oyat: <code>/kunlik</code>\n' +
+      '🎧 Audio kitoblar: <code>/audio</code>',
+    parse_mode: 'HTML',
+  });
+}
+
+/** /post [n] | matn — kanalga chiroyli post joylash */
+async function publishPost(chatId: number, rest: string, prof: any, msg?: any) {
+  const isStaff = ['admin', 'teacher'].includes(String(prof?.role ?? ''));
+  const chs = await managedChannels();
+  if (!chs.length) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '📢 Kanal topilmadi. Botni kanalingizga admin qilib qo‘shing.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  if (!isStaff) {
+    await api('sendMessage', { chat_id: chatId, text: 'Postni faqat ustoz/admin joylaydi.' });
+    return;
+  }
+  const body = String(rest ?? '').trim();
+  if (!body) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text:
+        'Misol:\n<code>/post 1 | Bugun yangi audio kitob: Al-Ajurrumiyya 1-qism</code>\n' +
+        '<code>/post barcha | Ertaga soat 20:00 da jonli dars</code>\n' +
+        'Rasm bilan: rasmni yuboring, izohiga <code>/post 1 | matn</code> deb yozing.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+
+  const all = /^barcha\b/i.test(body);
+  const m = body.match(/^(\d{1,2})\s*[|:]\s*([\s\S]+)$/);
+  const text = beautify(m ? m[2] : body.replace(/^(barcha\s*[|:]?\s*)/i, '').replace(/^\|/, '').trim());
+  if (!text) { await api('sendMessage', { chat_id: chatId, text: 'Matn bo‘sh.' }); return; }
+
+  const here = chs.find((c: any) => Number(c.chat_id) === Number(chatId));
+  const targets = all ? chs : [m ? (chs[Number(m[1]) - 1] ?? chs[0]) : (here ?? chs[0])];
+
+  const photo = msg?.photo?.[msg.photo.length - 1]?.file_id;
+  let sent = 0;
+  const names: string[] = [];
+  for (const c of targets) {
+    const payload: any = {
+      chat_id: c.chat_id,
+      text: `${photo ? '' : text}${photo ? '' : BRAND_FOOT}`,
+      parse_mode: 'HTML',
+      disable_web_page_preview: false,
+      reply_markup: kbFor(Number(c.chat_id)),
+    };
+    const r: any = photo
+      ? await api('sendPhoto', {
+          chat_id: c.chat_id,
+          photo,
+          caption: cut(`${text}${BRAND_FOOT}`, 1000),
+          parse_mode: 'HTML',
+          reply_markup: kbFor(Number(c.chat_id)),
+        })
+      : await api('sendMessage', payload);
+    if (r?.ok) { sent += 1; names.push(c.title); }
+    await sleep(400);
+  }
+  logEvt(chatId, 'channel_post_out', `${sent}/${targets.length} · ${cut(text, 60)}`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: sent
+      ? `✅ Joylandi: ${names.map((n) => `<b>${n}</b>`).join(', ')}`
+      : '❌ Joylanmadi — bot kanalda admin ekanini tekshiring (/debug).',
+    parse_mode: 'HTML',
+  });
+}
+
+/** kunlik post: internetdan oyat + AI tarjima/hikmat */
+async function buildDailyPost(): Promise<{ text: string; audio: string } | null> {
+  const n = 1 + Math.floor(Math.random() * 6236);
+  const j: any = await fetch(`https://api.alquran.cloud/v1/ayah/${n}/ar.alafasy`)
+    .then((r) => r.json())
+    .catch(() => null);
+  const d = j?.data;
+  const ar = String(d?.text ?? '').trim();
+  if (!ar) return null;
+  const ref = `${d?.surah?.englishName ?? ''} ${d?.numberInSurah ?? ''}`.trim();
+  const aiRaw = await ai('chat', {
+    telegramId: 0,
+    name: 'Kanal',
+    text:
+      'Sen arab tili kanali uchun chiroyli post tayyorlayapsan. Quyidagi oyatni o‘zbek tilida ' +
+      'chiroyli, ravon tarjima qil va 2 jumlalik hikmat yoz. Faqat shu formatda javob ber:\n' +
+      'TARJIMA: <tarjima>\nHIKMAT: <hikmat>\n\n' +
+      `Oyat (${ref}): ${ar}`,
+  });
+  const t = String(aiRaw ?? '');
+  const tarjima = (t.match(/TARJIMA:\s*([\s\S]*?)(?:\n\s*HIKMAT:|$)/i)?.[1] ?? '').trim();
+  const hikmat = (t.match(/HIKMAT:\s*([\s\S]*)/i)?.[1] ?? '').trim();
+  const text = [
+    '🕌 <b>Kunlik oyat</b>',
+    '',
+    `<b>${cut(ar, 900)}</b>`,
+    tarjima ? `\n📖 <i>${cut(tarjima, 700)}</i>` : '',
+    hikmat ? `\n💡 ${cut(hikmat, 500)}` : '',
+    `\n📌 ${ref}`,
+    BRAND_FOOT,
+  ].join('\n');
+  return { text, audio: String(d?.audio ?? '') };
+}
+
+/** kanal(lar)ga kunlik post — 20 soatda bir martadan ko'p emas */
+async function dailyPost(force = false, onlyChat?: number): Promise<string> {
+  const targets = onlyChat ? [{ chat_id: onlyChat, title: 'chat' }] : await managedChannels();
+  if (!targets.length) return 'kanal yo‘q';
+  if (!force) {
+    const { data: last } = await sb.from('bot_events')
+      .select('created_at').eq('kind', 'daily_post')
+      .order('created_at', { ascending: false }).limit(1);
+    const at = (last?.[0] as any)?.created_at;
+    if (at && Date.now() - new Date(at).getTime() < 20 * 3600 * 1000) return 'bugun yuborilgan';
+  }
+  const post = await buildDailyPost();
+  if (!post) return 'kontent topilmadi';
+  let sent = 0;
+  for (const c of targets) {
+    if (post.audio) {
+      const a: any = await api('sendAudio', { chat_id: c.chat_id, audio: post.audio, caption: '🕌 Kunlik oyat' });
+      if (!a?.ok) await api('sendVoice', { chat_id: c.chat_id, voice: post.audio });
+      await sleep(500);
+    }
+    const r: any = await api('sendMessage', {
+      chat_id: c.chat_id,
+      text: post.text,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: kbFor(Number(c.chat_id)),
+    });
+    if (r?.ok) sent += 1;
+    await sleep(500);
+  }
+  logEvt(null, 'daily_post', `${sent}/${targets.length}`);
+  return `${sent}/${targets.length}`;
+}
+
+/* ---------------- audio kitoblar ---------------- */
+
+/** audio / ovozli xabar / audio fayl → audio_books */
+async function captureAudioBook(msg: any, chatId: number, allowed: boolean): Promise<boolean> {
+  if (!allowed) return false;
+  const mime = (d: any) => String(d?.mime_type ?? '');
+  const aud = msg.audio ?? msg.voice
+    ?? (msg.document && /audio|ogg|mpeg|mp3|m4a|aac/i.test(mime(msg.document)) ? msg.document : null);
+  if (!aud?.file_id) return false;
+
+  const cap = String(msg.caption ?? '').trim();
+  const title = cap
+    .replace(/^(audio\s*kitob|audio|ovozli|kitob)\s*[:\-–—]?\s*/i, '')
+    .trim() || cap.trim();
+  if (!title) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🎧 Audio keldi, lekin nomi yo‘q. Izohiga kitob nomini yozib qayta tashlang.',
+      reply_to_message_id: msg.message_id,
+      allow_sending_without_reply: true,
+    });
+    return true;
+  }
+  const kind = msg.voice ? 'voice' : 'audio';
+  const { count } = await sb.from('audio_books').select('id', { count: 'exact', head: true });
+  const no = (count ?? 0) + 1;
+  await sb.from('audio_books').insert({
+    title: cut(title, 200),
+    author: 'Edupoint',
+    file_id: aud.file_id,
+    kind,
+    duration_sec: Number(aud.duration ?? 0) || 0,
+    order_index: no,
+  });
+  logEvt(chatId, 'audio_book', cut(title, 80));
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `🎧 <b>${cut(title, 90)}</b> — audio kitoblar ro‘yxatiga qo‘shildi.\n\n` +
+      `📚 Ko‘rish: <code>/audio</code>\n📢 Kanalga chiqarish: <code>/audio ${no}</code>`,
+    parse_mode: 'HTML',
+    reply_to_message_id: msg.message_id,
+    allow_sending_without_reply: true,
+  });
+  return true;
+}
+
+async function listAudio(chatId: number, arg: string) {
+  const raw = String(arg ?? '').trim();
+  const no = Number((raw.match(/(\d{1,3})/) ?? [])[1] ?? 0);
+  const { data } = await sb.from('audio_books')
+    .select('id,title,file_id,kind,duration_sec,order_index')
+    .eq('is_active', true).order('order_index').limit(60);
+  const books = data ?? [];
+
+  if (no) {
+    const b: any = books[no - 1];
+    if (!b) { await api('sendMessage', { chat_id: chatId, text: 'Bunday audio kitob yo‘q. /audio — ro‘yxat.' }); return; }
+    const r: any = b.kind === 'voice'
+      ? await api('sendVoice', { chat_id: chatId, voice: b.file_id, caption: `🎧 <b>${cut(b.title, 90)}</b>`, parse_mode: 'HTML' })
+      : await api('sendAudio', { chat_id: chatId, audio: b.file_id, caption: `🎧 <b>${cut(b.title, 90)}</b>`, parse_mode: 'HTML' });
+    logEvt(chatId, 'audio_send', `${b.order_index} · ${cut(b.title, 50)}`, !!r?.ok);
+    if (!r?.ok) await api('sendMessage', { chat_id: chatId, text: 'Fayl yuborilmadi — keyinroq urinib ko‘ring.' });
+    return;
+  }
+
+  if (!books.length) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text:
+        '🎧 <b>Audio kitoblar hali yo‘q</b>\n\nKanalingizga audio faylni tashlab, izohiga kitob nomini yozing — ' +
+        'bot uni ro‘yxatga oladi va <code>/audio 1</code> bilan istalgan joyga chiqaradi.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  const body = books
+    .map((b: any, i: number) => `${i + 1}. 🎧 ${cut(String(b.title), 60)}${b.duration_sec ? ` · ${Math.round(b.duration_sec / 60)} daq` : ''}`)
+    .join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🎧 <b>Audio kitoblar</b>\n\n${body}\n\nYuborish: <code>/audio 3</code>\nKanalga chiqarish: <code>/post 1 | …</code>`,
+    parse_mode: 'HTML',
+  });
+}
+
 /* ---------------- asosiy handler ---------------- */
 export default async function handle(req: Request): Promise<Response> {
   const reqUrl = new URL(req.url);
@@ -1399,6 +1684,12 @@ export default async function handle(req: Request): Promise<Response> {
       await boot();
       const info: any = await api('getMyCommands', {});
       return new Response(`boot ok · ${me?.result?.username ?? '?'} · ${(info?.result ?? []).length} buyruq`, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+    if (reqUrl.searchParams.get('cron') === 'kunlik') {
+      const res = await dailyPost(false);
+      return new Response(`cron kunlik: ${res}`, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
@@ -1480,6 +1771,14 @@ export default async function handle(req: Request): Promise<Response> {
   const post = update.channel_post ?? update.edited_channel_post;
   if (post?.chat?.id) {
     const chatId = post.chat.id;
+    /* kanalga tashlangan audio kitob */
+    if (await captureAudioBook(post, chatId, true)) return new Response('ok');
+    /* rasm bilan post: izohida «/post 1 | matn» */
+    const capCmd = String(post.caption ?? '').trim();
+    if (/^\/post/i.test(capCmd)) {
+      await publishPost(chatId, capCmd.replace(/^\/post(@\w+)?\s*/i, ''), { role: 'admin' }, post);
+      return new Response('ok');
+    }
     /* kanalga tashlangan video / sahifa / qoida / kitob — izohidagi dars raqami bilan saqlanadi */
     if (await captureMedia(post, chatId, true)) return new Response('ok');
     const text = String(post.text ?? '').trim();
@@ -1514,6 +1813,10 @@ export default async function handle(req: Request): Promise<Response> {
     }
     if (cmd === '/dars') { await sendLesson(chatId, rest); return new Response('ok'); }
     if (cmd === '/holat') { await sendStatus(chatId, rest); return new Response('ok'); }
+    if (cmd === '/post' || cmd === '/elon') { await publishPost(chatId, rest, { role: adminOk ? 'admin' : '' }); return new Response('ok'); }
+    if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
+    if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
+    if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
     if (cmd === '/start' || cmd === '/help') {
       await api('sendMessage', { chat_id: chatId, text: HELP(adminOk), parse_mode: 'HTML' });
       return new Response('ok');
@@ -1617,6 +1920,10 @@ export default async function handle(req: Request): Promise<Response> {
       if (cmd === '/holat') { await sendStatus(chatId, rest); return new Response('ok'); }
       if (cmd === '/tuz') { await makeQuiz(chatId, fromId, rest, prof); return new Response('ok'); }
 
+      if (cmd === '/post') { await publishPost(chatId, rest, prof); return new Response('ok'); }
+      if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
+      if (cmd === '/kunlik') { logEvt(chatId, 'kunlik', await dailyPost(true, chatId)); return new Response('ok'); }
+      if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
       if (cmd === '/start' || cmd === '/help') {
         await api('sendMessage', { chat_id: chatId, text: HELP(canControl), parse_mode: 'HTML' });
         return new Response('ok');
@@ -1735,6 +2042,14 @@ export default async function handle(req: Request): Promise<Response> {
 
     /* ---- shaxsiy chat ---- */
     // ustoz botga video tashlab, izohida «/video 3» deb yozsa — darsga biriktiriladi
+    if (await captureAudioBook(msg, chatId, ['admin', 'teacher'].includes(String(prof?.role ?? '')))) {
+      return new Response('ok');
+    }
+    const capCmd2 = String(msg.caption ?? '').trim();
+    if (/^\/post/i.test(capCmd2)) {
+      await publishPost(chatId, capCmd2.replace(/^\/post(@\w+)?\s*/i, ''), prof, msg);
+      return new Response('ok');
+    }
     // ustoz botga video / sahifa / qoida / kitob tashlaydi — izohida dars raqami
     if (['admin', 'teacher'].includes(String(prof?.role ?? '')) && (msg.video || msg.photo || msg.document || msg.text)) {
       if (await captureMedia(msg, chatId, true)) return new Response('ok');
@@ -1831,6 +2146,14 @@ export default async function handle(req: Request): Promise<Response> {
       });
       return new Response('ok');
     }
+    if (cmd === '/post') { await publishPost(chatId, rest, prof, msg); return new Response('ok'); }
+    if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
+    if (cmd === '/kunlik') {
+      const r = await dailyPost(true);
+      await api('sendMessage', { chat_id: chatId, text: `🕌 Kunlik post: ${r}`, parse_mode: 'HTML' });
+      return new Response('ok');
+    }
+    if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
     if (cmd === '/help') {
       await api('sendMessage', { chat_id: chatId, text: HELP(isStaff), parse_mode: 'HTML', reply_markup: kb() });
       return new Response('ok');
