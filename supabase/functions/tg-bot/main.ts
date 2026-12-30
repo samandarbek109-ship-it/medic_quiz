@@ -22,6 +22,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bookFor, bookText } from './book.ts';
 import { RULE_Q } from './seed.ts';
+import { LESSONS } from './lessons.ts';
 
 export const version = 'v23';
 
@@ -92,8 +93,8 @@ const BRAND = {
     '📝 Haqiqiy Telegram testlari (so‘rovnoma)\n' +
     '🏆 Guruh reytingi va shaxsiy natijalar\n' +
     '🎥 Jonli darslar · guruh chati · AI ustoz\n\n' +
-    '「Ilovani ochish」 tugmasini bosing yoki /dars 3 deb yozing.\n' +
-    '☎️ +998 77 316 63 33',
+    '「Ilovani ochish」 tugmasini bosing yoki <code>/dars 3</code> deb yozing.\n\n' +
+    '<i>Har bir dars — video va kitob sahifasi bilan, bir joyda.</i>',
   photo: Deno.env.get('BOT_PHOTO_URL') ?? 'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/frontend/public/bot-avatar.png',
 };
 
@@ -780,7 +781,7 @@ const isYt = (u: string) => /youtu\.be|youtube\.com/i.test(u);
 async function sendLesson(chatId: number, arg: string) {
   const no = parseDarsNo(String(arg)) || Number(String(arg).replace(/[^\d]/g, '')) || 1;
   const { data: all } = await sb.from('lessons')
-    .select('id,title,order_index,video_url,page_url,pdf_url').order('order_index').limit(200);
+    .select('id,title,order_index,video_url,page_url,pdf_url,video_tg').order('order_index').limit(300);
   const lesson: any = (all ?? []).find((l: any) => Number(l.order_index) === no) ?? null;
   if (!lesson) {
     await api('sendMessage', { chat_id: chatId, text: 'Dars topilmadi. Misol: <code>/dars 3</code>', parse_mode: 'HTML' });
@@ -790,7 +791,6 @@ async function sendLesson(chatId: number, arg: string) {
   const { data: note } = await sb.from('lesson_notes').select('body').eq('lesson_id', lessonRef.id).maybeSingle();
   const video = String(lesson.video_url ?? '').trim();
   const page = String(lesson.page_url ?? '').trim();
-  const pdf = String(lesson.pdf_url ?? '').trim();
   const bp = bookFor(Number(lessonRef.order_index));
   const rules = cut(String(note?.body ?? '').trim(), 1400) ||
     (bp ? cut(bookText(bp), 1400) : '');
@@ -807,9 +807,12 @@ async function sendLesson(chatId: number, arg: string) {
     : '';
   const linkRows: any[] = [];
   const lr: any[] = [];
-  if (videoLink) lr.push({ text: '🎬 Videoni ochish', url: videoLink });
-  if (pageLink) lr.push({ text: '📄 Sahifani ochish', url: pageLink });
-  if (lr.length) linkRows.push(lr);
+  const tgVideo = String((lesson as any).video_tg ?? '').trim();
+  if (videoLink) lr.push({ text: '🎬 Video dars', url: videoLink });
+  if (tgVideo) lr.push({ text: '▶️ Telegramda video', url: tgVideo });
+  if (pageLink) lr.push({ text: '📄 Sahifa', url: pageLink });
+  if (lr.length) linkRows.push(lr.slice(0, 2));
+  if (lr.length > 2) linkRows.push(lr.slice(2));
   linkRows.push([{ text: '📖 Ilovada ochish', url: APP || 'https://t.me/Medic_edupoint_bot' }]);
   const packKb = { inline_keyboard: linkRows };
   const cap = videoLink || pageLink
@@ -879,18 +882,6 @@ async function sendLesson(chatId: number, arg: string) {
     });
   }
 
-  /* 4) kitob (PDF) */
-  await sleep(250);
-  if (pdf) {
-    const doc = tgFile(pdf);
-    const r: any = await api('sendDocument', {
-      chat_id: chatId, document: isYt(doc) ? doc : doc,
-      caption: `📄 <b>Kitob</b> · ${cut(String(lessonRef.title ?? ''), 70)}`, parse_mode: 'HTML',
-    });
-    if (!r?.ok) {
-      await api('sendMessage', { chat_id: chatId, text: `📄 Kitob: ${cut(pdf, 300)}`, parse_mode: 'HTML' });
-    }
-  }
 
   /* 5) ilova tugmasi */
   await sleep(200);
@@ -921,18 +912,83 @@ async function sendAllLinks(chatId: number, arg = '') {
     const pLink = !p ? 'sahifa yo‘q' : (p.startsWith('tg:') ? `${FN}/tg-file?lesson=${l.id}&kind=page` : p);
     return `🎬 <a href="${vLink}">video</a>  ·  📄 <a href="${pLink}">sahifa</a>`;
   };
-  const body = list.map((l) => `<b>${l.order_index}-dars</b> · ${cut(String(l.title ?? ''), 60)}\n${line(l)}`).join('\n\n');
-  const kb: any[] = [];
-  for (let i = 0; i < list.length; i += 2) {
-    kb.push(list.slice(i, i + 2).map((l) => ({ text: `${l.order_index}-dars`, callback_data: `dars|${l.order_index}` })));
-  }
+  const lines2 = list.map((l) => {
+    const t = String(l.title ?? '').replace(/^\d+-dars\s*·?\s*/i, '').trim();
+    return `<b>${l.order_index}-dars</b>${t ? ` · ${cut(t, 40)}` : ''}\n${line(l)}`;
+  });
   await api('sendMessage', {
     chat_id: chatId,
-    text: `🔗 <b>Barcha darslar havolalari</b>\n\n${cut(body, 3800)}\n\n<i>Qoida va testni ilovada davom ettiring.</i>`,
+    text: `🔗 <b>Darslar havolalari</b> · ${list.length} ta\n<i>Video va sahifa — har dars uchun bitta qatorda.</i>`,
     parse_mode: 'HTML', disable_web_page_preview: true,
-    reply_markup: kb.length ? { inline_keyboard: kb } : undefined,
   });
+  for (let i = 0; i < lines2.length; i += 24) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: lines2.slice(i, i + 24).join('\n\n'),
+      parse_mode: 'HTML', disable_web_page_preview: true,
+    });
+    await sleep(350);
+  }
   logEvt(chatId, 'links', `${list.length} dars`);
+}
+
+/* ---------------- 109 darsni bazaga yozish (video + sahifa) ---------------- */
+const SECTIONS = [
+  { from: 1, to: 25, title: '1-kitob · 1–25-darslar' },
+  { from: 26, to: 50, title: '1-kitob · 26–50-darslar' },
+  { from: 51, to: 75, title: '1-kitob · 51–75-darslar' },
+  { from: 76, to: 100, title: '1-kitob · 76–100-darslar' },
+  { from: 101, to: 109, title: '1-kitob · 101–109-darslar' },
+];
+
+async function seedLessons(): Promise<string> {
+  const { data: mods } = await sb.from('modules').select('id,title,order_index').order('order_index');
+  const byTitle = new Map<string, string>((mods ?? []).map((m: any) => [String(m.title), String(m.id)]));
+  const { data: anyLesson } = await sb.from('lessons').select('module_id').order('order_index').limit(1).maybeSingle();
+  const { data: mod0 } = anyLesson?.module_id
+    ? await sb.from('modules').select('course_id').eq('id', anyLesson.module_id).maybeSingle()
+    : { data: null as any };
+  const courseId = (mod0 as any)?.course_id ?? null;
+
+  const ids = new Map<number, string>();
+  for (const sec of SECTIONS) {
+    let id = byTitle.get(sec.title) ?? '';
+    if (!id) {
+      const { data: created, error } = await sb.from('modules')
+        .insert({ title: sec.title, order_index: sec.from, course_id: courseId })
+        .select('id').single();
+      if (error) return `modul xatosi: ${cut(String(error.message), 120)}`;
+      id = String((created as any).id);
+      byTitle.set(sec.title, id);
+    }
+    for (let n = sec.from; n <= sec.to; n++) ids.set(n, id);
+  }
+
+  const { data: existing } = await sb.from('lessons').select('id,order_index').limit(500);
+  const have = new Map<number, string>((existing ?? []).map((l: any) => [Number(l.order_index), String(l.id)]));
+
+  let upd = 0;
+  let ins = 0;
+  for (const l of LESSONS) {
+    const patch: any = {
+      title: `${l.n}-dars${l.page ? ` · ${l.page}-sahifa` : ''}`,
+      video_url: l.video,
+      page_url: l.sahifa,
+      video_tg: l.tg,
+      module_id: ids.get(l.n) ?? null,
+      is_published: true,
+      duration_min: l.n <= 11 ? 12 : 15,
+    };
+    const id = have.get(l.n);
+    if (id) {
+      const { error } = await sb.from('lessons').update(patch).eq('id', id);
+      if (!error) upd++;
+    } else {
+      const { error } = await sb.from('lessons').insert({ ...patch, order_index: l.n });
+      if (!error) ins++;
+    }
+  }
+  return `${ins} yangi · ${upd} yangilandi · jami ${LESSONS.length}`;
 }
 
 /* ---------------- kitob qoidalaridan test savollari (bir marta) ---------------- */
@@ -1118,6 +1174,19 @@ async function sendSahifa(chatId: number, page: string, lessonRef: any) {
       chat_id: chatId, text: cap, parse_mode: 'HTML', disable_web_page_preview: true,
       reply_markup: { inline_keyboard: [[{ text: '📄 Sahifani ochish', url: page }]] },
     });
+    return true;
+  }
+  /* t.me post havolasi (ustozning sahifa kanali) — rasm emas, havola */
+  if (/^https?:\/\/t\.me\//i.test(page)) {
+    const no = String(lessonRef.order_index ?? '');
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `📄 <b>Sahifa</b> · ${cut(String(lessonRef.title ?? ''), 70)}`,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: '📖 Sahifani ochish', url: page }]] },
+    });
+    logEvt(chatId, 'sahifa_link', `${no}-dars`);
     return true;
   }
   const src = page.startsWith('tg:') ? page.slice(3) : page;
@@ -2374,6 +2443,10 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('cron') === 'lessons') {
+      const msg = await seedLessons();
+      return new Response(`cron lessons: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('cron') === 'rules') {
       const msg = await seedRuleQuestions();
       return new Response(`cron rules: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -2583,7 +2656,12 @@ export default async function handle(req: Request): Promise<Response> {
          «@bot 6-dars havolalari», «test ber», «reyting qani», «qoida ayt» */
       const qtext = mentioned && uname ? text.replace(new RegExp(`@${uname}`, 'gi'), '').trim() : text;
       const low = qtext.toLowerCase();
-      const plainQuery = !isCmd && qtext.length <= 160 && (mentioned || repliedToBot || text.length <= 70);
+      /* Guruhda jim turamiz: faqat @mention, reply yoki ANIQ dars so'rovi bo'lsa javob beramiz.
+         «3-dars», «dars 3», «3-sahifa», «test 3», «qoida 4» kabi. */
+      const askLesson = /(^|\s)\d{1,3}\s*[-–]?\s*(dars|bet|sahifa|kitob)\b/i.test(qtext) ||
+        /\b(dars|sahifa|bet|qoida|test|video)\s*[-–]?\s*\d{1,3}\b/i.test(qtext);
+      const plainQuery = !isCmd && qtext.length <= 160 &&
+        (mentioned || repliedToBot || (askLesson && qtext.length <= 60));
       const intent = !plainQuery ? '' :
         /(bellashuv|batl|jamoa)/.test(low) ? 'bellashuv' :
         /(havola|link|silka|manzil|qani video|video qani)/.test(low) ? 'havola' :
