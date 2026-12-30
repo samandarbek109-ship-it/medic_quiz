@@ -65,23 +65,25 @@ export default function StudentResults() {
         </div>
       </div>
 
-      <div className="card p-4">
-        <div className="flex gap-1 mb-3">
-          {CATS.map((c) => (
-            <button key={c.key} onClick={() => { setCat(c.key); haptic(); }}
-              className={`flex-1 py-1.5 rounded-lg text-[11px] ${cat === c.key ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
-              {c.label}
-            </button>
-          ))}
-        </div>
+      <div className="subtabs">
+        {CATS.map((c) => (
+          <button key={c.key} data-active={cat === c.key}
+            onClick={() => { setCat(c.key); haptic(); }} className="subtab">
+            {c.label}
+          </button>
+        ))}
+      </div>
 
+      <div className="card p-4">
         <p className="text-xs text-tg-hint mb-2">Top-10 reyting</p>
         {board.top.length === 0 && <p className="text-xs text-tg-hint py-3 text-center">Hozircha natijalar yo'q — birinchi bo'ling!</p>}
         <div className="space-y-1">
           {rows.map((r: any, i: number) => (
-            <div key={r.student_id} className={`rank-row flex items-center gap-2 py-1.5 px-2 rounded-lg ${board.my_rank === i + 1 ? 'me tint-btn' : ''}`}>
-              <span className="w-5 text-xs text-tg-hint">{i + 1}</span>
-              <img src={avatarUrl(r.profiles?.first_name, r.profiles?.photo_url)} alt="" className="w-7 h-7 rounded-full" />
+            <div key={r.student_id} className={`rank-row flex items-center gap-2.5 py-2 px-2.5 rounded-2xl ${board.my_rank === i + 1 ? 'me tint-btn' : ''}`}>
+              <span className={`w-6 h-6 grid place-items-center rounded-full text-[11px] font-bold flex-none ${
+                i === 0 ? 'bg-[#f4a13a]/20 text-[#c9821f]' : i === 1 ? 'bg-[#8fa3bf]/25 text-[#5a6b88]' : i === 2 ? 'bg-[#c98a4b]/20 text-[#a3672c]' : 'text-tg-hint'
+              }`}>{i + 1}</span>
+              <img src={avatarUrl(r.profiles?.first_name, r.profiles?.photo_url)} alt="" className="w-8 h-8 rounded-full object-cover flex-none" />
               <span className="flex-1 text-sm truncate">{r.profiles?.first_name} {r.profiles?.last_name}</span>
               <span className="text-xs text-tg-accent font-semibold">{Math.round(r.score)}</span>
             </div>
