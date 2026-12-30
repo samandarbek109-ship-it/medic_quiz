@@ -16,6 +16,7 @@ const StudentResults = lazy(() => import('./pages/StudentResults'));
 const StudentFinance = lazy(() => import('./pages/StudentFinance'));
 const Tests = lazy(() => import('./pages/Tests'));
 const Recitation = lazy(() => import('./pages/Recitation'));
+const Book = lazy(() => import('./pages/Book'));
 const TeacherPanel = lazy(() => import('./pages/TeacherPanel'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 
@@ -104,7 +105,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 49;
+const APP_V = 50;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -296,15 +297,15 @@ function Shell() {
           ];
 
   /* menyu — barcha qo'shimcha funksiyalar ustun ko'rinishida */
+  /* Menyu — FAQAT pastdagi 3 tabda yo‘q bo‘lgan bo‘limlar.
+     Darslar · Guruhlar · Reyting pastda turadi, bu yerda takrorlanmaydi. */
   const menuItems = [
-    { to: '/', icon: '📖', name: 'Darslar' },
-    { to: '/tests', icon: '📝', name: 'Testlar' },
-    { to: '/results', icon: '🏆', name: 'Reyting' },
-    { to: '/chat', icon: '💬', name: 'Guruhlar (chat)' },
+    { to: '/kitob', icon: '📖', name: 'Kitob · 23 dars qoidasi' },
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
-    { to: '/agent', icon: '🧠', name: 'Sun’iy intellekt ustoz' },
-    { to: '/games', icon: '🎮', name: 'O‘yinlar' },
-    { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
+    { to: '/agent', icon: '🧠', name: 'AI ustoz' },
+    { to: '/games', icon: '🎮', name: 'So‘z o‘yini' },
+    ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
+    ...(role === 'student' ? [] : [{ to: '/finance', icon: '💳', name: 'To‘lov va obuna' }]),
   ];
 
   return (
@@ -374,10 +375,6 @@ function Shell() {
               </div>
             )}
 
-            <div className="sheet-actions">
-              <button className="btn-soft" onClick={() => { setProfOpen(false); haptic('light'); nav('/results'); }}>Reyting va natijalar</button>
-              <button className="btn-soft" onClick={() => { setProfOpen(false); haptic('light'); nav('/'); }}>Darslarga o‘tish</button>
-            </div>
             <button className="act-close" onClick={() => setProfOpen(false)}>Yopish</button>
           </div>
         </div>
@@ -469,6 +466,8 @@ function Shell() {
             <Route path="/tests" element={<Tests />} />
             <Route path="/lessons" element={<StudentLessons />} />
             <Route path="/recitation" element={<Recitation />} />
+            <Route path="/kitob" element={<Book />} />
+            <Route path="/kitob/:n" element={<Book />} />
             {/* ustoz/admin paneli faqat shu rolga — o‘quvchi uchun umuman yo‘q */}
             <Route path="/teacher" element={role === 'teacher' || role === 'admin' ? <TeacherPanel /> : <Navigate to="/" replace />} />
             <Route path="/admin" element={role === 'admin' ? <AdminPanel /> : <Navigate to="/" replace />} />
