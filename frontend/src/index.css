@@ -2796,3 +2796,10 @@ html[data-low='1'] .chat-head { background: var(--tg-bg); }
   flex: none; width: 34px; height: 34px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
   background: var(--tg-surface-2); font-size: 17px;
 }
+
+/* bo'lim sarlavhalari (darslar ro'yxatida) */
+.mod-group { display: block; }
+.mod-title {
+  font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--tg-hint);
+  text-transform: uppercase; margin: 12px 2px 6px;
+}

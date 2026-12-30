@@ -105,7 +105,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 50;
+const APP_V = 51;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -302,8 +302,6 @@ function Shell() {
   const menuItems = [
     { to: '/kitob', icon: '📖', name: 'Kitob · 23 dars qoidasi' },
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
-    { to: '/agent', icon: '🧠', name: 'AI ustoz' },
-    { to: '/games', icon: '🎮', name: 'So‘z o‘yini' },
     ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
     ...(role === 'student' ? [] : [{ to: '/finance', icon: '💳', name: 'To‘lov va obuna' }]),
   ];

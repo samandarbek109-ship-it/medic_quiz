@@ -4,6 +4,7 @@ import { call, guestCatalog, fmtDate, tgMedia, tgFileUrl } from '../lib/api';
 import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import YouTubeLessons from '../components/YouTubeLessons';
 import { BookRule } from './Book';
 import { bookPageNo, pageForLesson } from '../lib/book';
 
@@ -682,6 +683,14 @@ export default function StudentLessons() {
   }
 
   const lessons = cat?.lessons ?? [];
+  /* bo'limlar (modullar) bo'yicha tartib — har dars o'z bo'limi ostida */
+  const groups: { title: string; items: { l: any; i: number }[] }[] = [];
+  lessons.forEach((l: any, i: number) => {
+    const title = String(l.module_title ?? '').trim() || 'Darslar';
+    const g = groups.find((x) => x.title === title);
+    if (g) g.items.push({ l, i });
+    else groups.push({ title, items: [{ l, i }] });
+  });
   const total = cat?.total ?? 0;
   const done = cat?.completed ?? 0;
   const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
@@ -733,6 +742,48 @@ export default function StudentLessons() {
         )}
       </section>
 
+      {!guest && (
+        <div className="home-tiles">
+          <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
+            <span className="tile-ico">🤖</span>
+            <span className="tile-t">AI ustoz</span>
+            <span className="tile-s">Savol bering — darhol javob</span>
+          </button>
+          <button className="tile tile-game" onClick={() => { haptic('light'); nav('/games'); }}>
+            <span className="tile-ico">🎮</span>
+            <span className="tile-t">So‘z o‘yini</span>
+            <span className="tile-s">Lug‘atni mustahkamlash</span>
+          </button>
+        </div>
+      )}
+
+      {!guest && (
+        <YouTubeLessons
+          renderLesson={(no: number) => {
+            const list: any[] = cat?.lessons ?? [];
+            // faqat shu raqamli dars: «4-dars …» — boshqa dars aralashmaydi
+            const hit = list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title ?? '')));
+            if (!hit) {
+              return (
+                <p className="text-[12px] text-tg-hint px-3 py-3">
+                  {no ? `${no}-dars uchun material hali qo‘shilmagan.` : 'Bu video uchun dars raqami aniqlanmadi.'}
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-2 px-2 pb-2">
+                <p className="text-[12px] font-semibold text-tg-accent px-1">{hit.title}</p>
+                <BookRule orderIndex={hit.order_index} />
+                <LessonQuiz lessonId={hit.id} reloadCatalog={reload} />
+                <LessonCards lessonId={hit.id} />
+                <LessonBoard lessonId={hit.id} />
+                {!guest && <LessonAnswers lessonId={hit.id} />}
+              </div>
+            );
+          }}
+        />
+      )}
+
 
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
@@ -744,8 +795,11 @@ export default function StudentLessons() {
         </div>
       )}
 
+      {groups.map((g) => (
+      <div key={g.title} className="mod-group">
+        {groups.length > 1 && <p className="mod-title">{g.title}</p>}
       <div className="lesson-list">
-        {lessons.map((l: any, i: number) => (
+        {g.items.map(({ l, i }) => (
           <button
             key={l.id}
             disabled={!l.unlocked}
@@ -770,6 +824,8 @@ export default function StudentLessons() {
           </button>
         ))}
       </div>
+      </div>
+      ))}
     </div>
   );
 }
