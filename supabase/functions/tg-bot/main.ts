@@ -2374,6 +2374,10 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('cron') === 'rules') {
+      const msg = await seedRuleQuestions();
+      return new Response(`cron rules: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('cron') === 'kunlik') {
       const slot = reqUrl.searchParams.get('slot') === 'savol' ? 'savol' : 'kunlik';
       const res = await dailyPost(false, undefined, slot);
