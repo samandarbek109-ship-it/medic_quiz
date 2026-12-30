@@ -106,6 +106,25 @@ const ALLOWED_UPDATES = [
 ];
 
 /** Egasi uchun alohida buyruqlar menyusi — o'quvchilar buni ko'rmaydi */
+/** botning profil rasmini o'rnatish — rasm GitHub'dan yuklanadi va fayl sifatida yuboriladi */
+async function setProfilePhoto() {
+  if (!BOT || !BRAND.photo) return;
+  try {
+    const img = await fetch(BRAND.photo, { cache: 'no-store' });
+    if (!img.ok) throw new Error(`rasm yuklanmadi: ${img.status}`);
+    const blob = new Blob([await img.arrayBuffer()], { type: 'image/png' });
+    const fd = new FormData();
+    fd.append('photo', JSON.stringify({ type: 'static', photo: 'attach://p' }));
+    fd.append('p', blob, 'avatar.png');
+    const r: any = await fetch(`https://api.telegram.org/bot${BOT}/setMyProfilePhoto`, { method: 'POST', body: fd })
+      .then((x) => x.json())
+      .catch(() => null);
+    logEvt(null, 'bot_photo', r?.ok ? 'profil rasmi yangilandi' : cut(String(r?.description ?? 'xato'), 120), !!r?.ok);
+  } catch (e) {
+    logEvt(null, 'bot_photo', cut(String(e), 120), false);
+  }
+}
+
 async function bootOwnerCommands() {
   try {
     const { data } = await sb.from('profiles').select('telegram_id')
@@ -137,8 +156,7 @@ async function boot() {
   booted = true;
   await Promise.all([
     api('setMyName', { name: BRAND.name }),
-    api('setMyProfilePhoto', { photo: { type: 'static', photo: BRAND.photo } })
-      .then((r: any) => logEvt(null, 'bot_photo', r?.ok ? 'profil rasmi yangilandi' : cut(String(r?.description ?? 'xato'), 120), !!r?.ok)),
+    setProfilePhoto(),
     api('setMyShortDescription', { short_description: BRAND.short }),
     api('setMyDescription', { description: BRAND.desc }),
     api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Ochish', web_app: { url: APP } } }),
