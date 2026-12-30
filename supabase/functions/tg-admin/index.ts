@@ -147,14 +147,20 @@ async function subscriptionSet(me: any, body: any) {
   const days = Number(body.days ?? 30);
   const { data: prof } = await sb.from('profiles').select('subscription_end,telegram_id').eq('id', body.userId).single();
   if (!prof) throw new HttpError(404, 'Foydalanuvchi topilmadi');
+  /* days=0 → muddat o'zgarmaydi, faqat tarif almashadi */
+  const keepEnd = days === 0 && prof.subscription_end;
   const base = body.reset || !(prof.subscription_end && new Date(prof.subscription_end) > new Date())
     ? new Date()
     : new Date(prof.subscription_end);
-  const end = new Date(base.getTime() + days * 864e5).toISOString();
-  await sb.from('profiles').update({ subscription_end: end, is_blocked: false }).eq('id', body.userId);
-  await notify([prof.telegram_id], `Obuna yangilandi: <b>${new Date(end).toLocaleDateString('uz-UZ')}</b> gacha`);
+  const end = keepEnd ? String(prof.subscription_end) : new Date(base.getTime() + days * 864e5).toISOString();
+  /* tarif: free | start | pro | business — ustozga sotiladigan obuna bosqichlari */
+  const plan = ['free', 'start', 'pro', 'business'].includes(String(body.plan ?? ''))
+    ? String(body.plan)
+    : (days >= 365 ? 'business' : days >= 180 ? 'pro' : 'start');
+  await sb.from('profiles').update({ subscription_end: end, is_blocked: false, plan }).eq('id', body.userId);
+  await notify([prof.telegram_id], `Obuna yangilandi: <b>${plan.toUpperCase()}</b> · <b>${new Date(end).toLocaleDateString('uz-UZ')}</b> gacha`);
   await sb.from('audit_logs').insert({ actor_id: me.id, action: 'subscription_set', entity: 'profile', entity_id: body.userId, meta: { days, end } });
-  return { ok: true, subscription_end: end };
+  return { ok: true, subscription_end: end, plan };
 }
 
 async function teacherStudents(me: any) {
@@ -181,9 +187,12 @@ async function teacherStudents(me: any) {
 /* ---------------- GURUHLAR ---------------- */
 async function groupsList(me: any) {
   requireStaff(me);
-  const { data } = await sb.from('groups')
+  // tenant izolyatsiya: ustoz faqat o'z guruhlarini ko'radi, admin — hammasini
+  let q = sb.from('groups')
     .select('id,name,schedule,is_active,course_id,teacher_id,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username))')
     .order('name');
+  if (me.role !== 'admin') q = q.eq('teacher_id', me.id);
+  const { data } = await q;
   return data ?? [];
 }
 
@@ -257,6 +266,11 @@ async function upsertTask(lessonId: string, task: any) {
 
 async function lessonSave(me: any, body: any) {
   requireStaff(me);
+  if (me.role !== 'admin' && body.id) {
+    const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
+    if (!own) throw new HttpError(404, 'Dars topilmadi');
+    if (own.teacher_id && own.teacher_id !== me.id) throw new HttpError(403, 'Bu dars boshqa ustozniki');
+  }
   if (!body.title) throw new HttpError(400, 'Dars nomi kerak');
   const payload: any = {
     title: body.title,
@@ -297,6 +311,10 @@ async function lessonSave(me: any, body: any) {
 
 async function lessonDelete(me: any, body: any) {
   requireStaff(me);
+  if (me.role !== 'admin') {
+    const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
+    if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Ruxsat yo`q');
+  }
   const { error } = await sb.from('lessons').delete().eq('id', body.id);
   if (error) throw new HttpError(500, error.message);
   await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_deleted', entity: 'lesson', entity_id: body.id });
