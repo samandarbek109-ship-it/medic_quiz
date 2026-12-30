@@ -1630,6 +1630,8 @@ async function dailyPostPublish(body: string, reportChat: number): Promise<strin
  * Kontent bazada (shu faylda) saqlanadi → internet uzilsa ham post tayyor bo'ladi.
  */
 
+const BRAND_TAIL = '🌿 <i>Edupoint · Arab tili</i>';
+
 type BankWord = { ar: string; tr: string; uz: string; ex: string; exUz: string; theme: string };
 
 const BANK_WORDS: BankWord[] = [
@@ -1813,7 +1815,8 @@ function quizPost(): string {
     `💡 <i>${t.why}</i>`,
     '',
     '✍️ Javobingizni izohda yozib qoldiring 👇',
-    BRAND_FOOT,
+    '',
+    BRAND_TAIL,
   ].join('\n');
 }
 
@@ -1830,8 +1833,9 @@ function lessonPost(): string {
     `<i>${w.theme} · 1 daqiqada o‘rganib oling</i>`,
     '━━━━━━━━━━━━━━',
     '<b>1️⃣ Yangi so‘z</b>',
-    `<b>${w.ar}</b> · <i>${w.tr}</i>`,
-    `${w.uz}`,
+    `<b>${w.ar}</b> — <b>${w.uz}</b>`,
+    `<i>${w.tr}</i>`,
+    '',
     `<i>Misol:</i> ${w.ex}`,
     `<i>Tarjima:</i> ${w.exUz}`,
     '',
@@ -1846,7 +1850,8 @@ function lessonPost(): string {
     '',
     '<b>🎯 Bugungi vazifa</b>',
     `«${w.uz}» so‘zi bilan bitta gap tuzing va izohda yozing 👇`,
-    BRAND_FOOT,
+    '',
+    BRAND_TAIL,
   ].join('\n');
 }
 
@@ -1869,7 +1874,8 @@ async function buildDailyPost(kind?: string): Promise<{ text: string; audio: str
         `<i>Tarjima:</i> ${w.exUz}`,
         '',
         '✍️ O‘z gapingizni izohda yozing 👇',
-        BRAND_FOOT,
+        '',
+        BRAND_TAIL,
       ].join('\n'),
       audio: '',
     };
@@ -1881,7 +1887,7 @@ async function buildDailyPost(kind?: string): Promise<{ text: string; audio: str
       return `• <b>${p.ar}</b> — ${p.uz}\n  <i>${p.tr}</i>`;
     });
     return {
-      text: [`💬 <b>Kunlik iboralar · ${fmtDate()}</b>`, '', ...rows, '', '✍️ Qaysi birini bugun ishlatasiz? 👇', BRAND_FOOT].join('\n'),
+      text: [`💬 <b>Kunlik iboralar · ${fmtDate()}</b>`, '', ...rows, '', '✍️ Qaysi birini bugun ishlatasiz? 👇', '', BRAND_TAIL].join('\n'),
       audio: '',
     };
   }
@@ -1898,7 +1904,8 @@ async function buildDailyPost(kind?: string): Promise<{ text: string; audio: str
         `<i>Tarjima:</i> ${g.exUz}`,
         '',
         '🎯 Shu qoida bilan bitta gap tuzib ko‘ring 👇',
-        BRAND_FOOT,
+        '',
+        BRAND_TAIL,
       ].join('\n'),
       audio: '',
     };
