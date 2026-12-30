@@ -2682,6 +2682,21 @@ export default async function handle(req: Request): Promise<Response> {
       const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
+      /* @mention + savol → AI ustoz javob beradi (guruhda ham) */
+      if (mentioned && !isCmd && !intent && /\?|\b(nima|qanday|nega|nimaga|kim|qayerda|qachon|nechta|tushuntir|izohla)\b/i.test(qtext)) {
+        await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+        const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: qtext });
+        await api('sendMessage', {
+          chat_id: chatId,
+          text: answer ? cut(String(answer), 3500) : 'Hozir javob bera olmadim — birozdan keyin yozing.',
+          disable_web_page_preview: true,
+          reply_to_message_id: msg.message_id,
+          allow_sending_without_reply: true,
+        });
+        logEvt(chatId, 'ai_group', cut(qtext, 60));
+        return new Response('ok');
+      }
+
       /* @mention qildi, lekin niyat aniqlanmadi — jim qolmay qisqa yo'l ko'rsatamiz */
       if (mentioned && !isCmd && !intent) {
         await api('sendMessage', {

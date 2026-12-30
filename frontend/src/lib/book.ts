@@ -57,3 +57,34 @@ export function bookPageNo(url?: string | null): number | null {
   const m = String(url ?? '').match(/\/kitob\/(\d{1,2})/);
   return m ? Number(m[1]) : null;
 }
+
+/* ---------------- matnni ovozga aylantirish (TTS) ---------------- */
+let speaking = false;
+
+export function ttsSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+/** matnni o‘qib beradi; qayta bosilsa to‘xtaydi */
+export function speak(text: string, lang = 'ar-SA'): boolean {
+  if (!ttsSupported()) return false;
+  const synth = window.speechSynthesis;
+  if (speaking) { synth.cancel(); speaking = false; return false; }
+  const clean = String(text ?? '').replace(/[«»"“”]/g, '').trim();
+  if (!clean) return false;
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = lang;
+  u.rate = 0.92;
+  u.pitch = 1;
+  const ar = synth.getVoices().find((v) => /ar/i.test(v.lang));
+  if (ar) u.voice = ar;
+  u.onend = () => { speaking = false; };
+  u.onerror = () => { speaking = false; };
+  speaking = true;
+  synth.speak(u);
+  return true;
+}
+
+export function stopSpeak() {
+  if (ttsSupported()) { window.speechSynthesis.cancel(); speaking = false; }
+}

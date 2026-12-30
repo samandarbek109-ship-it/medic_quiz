@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { bookPages, peekBook, pageForLesson, type BookPage } from '../lib/book';
+import { bookPages, peekBook, pageForLesson, speak, ttsSupported, type BookPage } from '../lib/book';
 import { haptic } from '../lib/telegram';
 
 /* Bitta joyda: kitobcha. 23 sahifa — qoida, misollar, mashq, rasm. */
@@ -16,12 +16,23 @@ function RuleCard({ p }: { p: BookPage }) {
         </div>
       </div>
 
-      <p className="text-[13.5px] leading-relaxed">{p.qoida}</p>
+      <div className="flex items-start gap-2">
+        <p className="text-[13.5px] leading-relaxed flex-1">{p.qoida}</p>
+        {ttsSupported() && (
+          <button className="tts-btn" onClick={() => { haptic('light'); speak(`${p.qoida} ${p.examples?.[0]?.ar ?? ''}`); }}
+            aria-label="qoidani tinglash">🔊</button>
+        )}
+      </div>
 
       <div className="space-y-2">
         {p.examples?.map((e, i) => (
           <div key={i} className="book-ex">
-            <p className="book-ar" dir="rtl">{e.ar}</p>
+            <div className="flex items-center gap-2">
+              <p className="book-ar flex-1" dir="rtl">{e.ar}</p>
+              {ttsSupported() && (
+                <button className="tts-btn" onClick={() => { haptic('light'); speak(e.ar); }} aria-label="arabchasini tinglash">🔊</button>
+              )}
+            </div>
             <p className="book-uz">{e.uz}</p>
           </div>
         ))}
@@ -63,10 +74,20 @@ export function BookRule({ orderIndex }: { orderIndex?: number | null }) {
       </button>
       {open && <div className="px-3 pb-3 space-y-2">
         <p className="ar-title text-center" dir="rtl">{page.arabic_title}</p>
-        <p className="text-[13px] leading-relaxed">{page.qoida}</p>
+        <div className="flex items-start gap-2">
+          <p className="text-[13px] leading-relaxed flex-1">{page.qoida}</p>
+          {ttsSupported() && (
+            <button className="tts-btn" onClick={() => { haptic('light'); speak(page.qoida); }} aria-label="tinglash">🔊</button>
+          )}
+        </div>
         {page.examples?.map((e, i) => (
           <div key={i} className="book-ex">
-            <p className="book-ar" dir="rtl">{e.ar}</p>
+            <div className="flex items-center gap-2">
+              <p className="book-ar flex-1" dir="rtl">{e.ar}</p>
+              {ttsSupported() && (
+                <button className="tts-btn" onClick={() => { haptic('light'); speak(e.ar); }} aria-label="arabchasini tinglash">🔊</button>
+              )}
+            </div>
             <p className="book-uz">{e.uz}</p>
           </div>
         ))}
