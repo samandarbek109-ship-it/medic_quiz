@@ -326,8 +326,9 @@ function LessonBoard({ lessonId }: { lessonId: string }) {
     return () => { dead = true; };
   }, [lessonId]);
   if (!data) return null;
-  const rows = data.rows ?? [];
   const me = data.me;
+  /* o'z qatorim ro'yxatda takrorlanmasin */
+  const rows = (data.rows ?? []).filter((r: any) => r.id !== me?.id);
   return (
     <div className="card p-4">
       <div className="flex items-center gap-2 mb-1">
