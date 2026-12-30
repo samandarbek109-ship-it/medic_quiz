@@ -977,13 +977,33 @@ async function makeQuiz(chatId: number, fromId: number, rest: string, prof: any)
     await api('sendMessage', { chat_id: chatId, text: 'Testni faqat ustoz/admin tuzadi. Mavjud testlar: /test 4 5' });
     return;
   }
-  const m = rest.match(/(\d{1,2})\s*$/);
+  /* «/tuz 3-dars 5» — test AYNAN shu darsga bog'lanadi (sahifa/qoida asosida) */
+  const lm = rest.match(/(\d{1,2})\s*[-–]?\s*dars/i);
+  let lessonId = '';
+  let lessonTitle = '';
+  let rest2 = rest;
+  if (lm) {
+    const les = await findLesson(Number(lm[1]));
+    if (les) {
+      lessonId = String(les.id);
+      lessonTitle = String(les.title ?? '');
+      rest2 = rest.replace(lm[0], ' ').trim();
+    }
+  }
+  const m = rest2.match(/(\d{1,2})\s*$/);
   const count = Math.min(Math.max(Number(m?.[1] ?? 5), 1), 10);
-  const topic = (m ? rest.slice(0, m.index) : rest).trim();
+  let topic = (m ? rest2.slice(0, m.index) : rest2).trim();
+  if (lessonId && !topic) {
+    /* mavzu berilmagan — dars sarlavhasi va qoidasidan olamiz */
+    const { data: note } = await sb.from('lesson_notes').select('body').eq('lesson_id', lessonId).maybeSingle();
+    topic = `${lessonTitle}. ${cut(String(note?.body ?? '').trim(), 900)}`.trim();
+  }
   if (!topic) {
     await api('sendMessage', {
       chat_id: chatId,
-      text: 'Misol: <code>/tuz arab alifbosi 5</code> — mavzu + savollar soni.',
+      text:
+        'Misol: <code>/tuz arab alifbosi 5</code> — mavzu + savollar soni.\n' +
+        'Darsga bog‘lash: <code>/tuz 3-dars 5</code> (test o‘sha dars ichida ko‘rinadi).',
       parse_mode: 'HTML',
     });
     return;
@@ -1005,6 +1025,7 @@ async function makeQuiz(chatId: number, fromId: number, rest: string, prof: any)
   const title = cut(String(json?.title || `AI test · ${topic}`), 90);
   const { data: test, error } = await sb.from('tests').insert({
     title, covers: [], is_active: true, kind: 'single',
+    ...(lessonId ? { lesson_id: lessonId } : {}),
   }).select('id').maybeSingle();
   if (error || !test?.id) {
     await api('sendMessage', { chat_id: chatId, text: 'Test saqlanmadi, keyinroq urinib ko‘ring.' });
@@ -1030,8 +1051,19 @@ async function makeQuiz(chatId: number, fromId: number, rest: string, prof: any)
     return;
   }
   await sb.from('questions').insert(rows);
-  logEvt(chatId, 'quizgen', `${title} · ${rows.length} savol`);
-  await api('sendMessage', { chat_id: chatId, text: `✅ <b>${title}</b> — ${rows.length} savol tayyor.`, parse_mode: 'HTML' });
+  if (lessonId) {
+    await sb.from('lesson_tests')
+      .upsert({ lesson_id: lessonId, test_id: test.id }, { onConflict: 'lesson_id,test_id' })
+      .then(() => {}, () => {});
+  }
+  logEvt(chatId, 'quizgen', `${title} · ${rows.length} savol${lessonId ? ' · darsga bog‘landi' : ''}`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text:
+      `✅ <b>${title}</b> — ${rows.length} savol tayyor.` +
+      (lessonId ? `\n📎 <i>Shu dars ichida: ${cut(lessonTitle, 60)}</i>` : ''),
+    parse_mode: 'HTML',
+  });
   await sendQuizFromTest(chatId, test.id, title);
 }
 
@@ -1404,6 +1436,7 @@ const HELP = (admin: boolean) =>
   '/audio — audio kitoblar ro‘yxati · /audio 3 — yuborish\n' +
   '/video 3 havola — darsga video qo‘shish (ustoz)\n' +
   '/tuz mavzu 5 — AI test tuzadi (ustoz)\n' +
+    '/tuz 3-dars 5 — test aynan 3-darsga bog‘lanadi (sahifa+qoida asosida)\n' +
   '/reyting — ilovadagi reytingni guruhga yuborish\n' +
   '/natija — shu chatdagi test natijalari\n' +
   '/javoblar — kim qaysi javobni belgiladi\n' +
