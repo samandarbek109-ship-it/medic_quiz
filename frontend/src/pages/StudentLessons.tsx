@@ -652,42 +652,68 @@ export default function StudentLessons() {
   const lessons = cat?.lessons ?? [];
   const total = cat?.total ?? 0;
   const done = cat?.completed ?? 0;
+  const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const ring = 119.4; // 2πr, r = 19
+  const nextLesson =
+    lessons.find((l: any) => l.unlocked && !l.completed) ??
+    lessons.find((l: any) => l.unlocked) ??
+    null;
 
   return (
     <div className="space-y-3">
-      <div className="card p-4">
-        <div className="flex items-baseline justify-between mb-2">
-          <span className="text-[15px] font-semibold">Kurs progressi</span>
-          <span className="text-tg-accent text-[15px] font-semibold tabular">{done}/{total}</span>
+      {/* bosh karta: halqali progress + keyingi dars */}
+      <section className="home-hero">
+        <div className="hh-row">
+          <div className="hh-txt">
+            <p className="hh-k">Kurs progressi</p>
+            <p className="hh-v">{done}<i> / {total || '—'} dars</i></p>
+            <p className="hh-s">
+              {total === 0
+                ? 'Darslar yuklanmoqda…'
+                : done >= total
+                  ? 'Barcha darslar tugatilgan. Barakalla! 🎉'
+                  : nextLesson
+                    ? `Keyingi: ${nextLesson.title}`
+                    : 'Keyingi dars tez orada ochiladi.'}
+            </p>
+          </div>
+          <div className="hh-ring">
+            <svg viewBox="0 0 44 44" aria-hidden="true">
+              <circle className="trk" cx="22" cy="22" r="19" />
+              <circle
+                className="fil"
+                cx="22" cy="22" r="19"
+                style={{ strokeDasharray: ring, strokeDashoffset: ring * (1 - pct / 100) }}
+              />
+            </svg>
+            <span className="hh-pct">{pct}<i>%</i></span>
+          </div>
         </div>
-        <div className="h-2 bg-tg-surface rounded-full overflow-hidden">
-          <div className="h-full bg-tg-btn" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-        </div>
-        <p className="text-[12px] text-tg-hint mt-2">Har bir dars ichida video, test va flehkardlar bor — test va kartalardan ball yig‘iladi.</p>
-      </div>
+        {nextLesson && (
+          <button
+            className="hh-cta"
+            onClick={() => { setOpenId(nextLesson.id); haptic(); }}
+          >
+            <span>▶</span>
+            <span className="nm">Davom etish</span>
+            <span className="arw">›</span>
+          </button>
+        )}
+      </section>
 
       {!guest && (
-        <button
-          onClick={() => { haptic('light'); nav('/agent'); }}
-          className="w-full flex items-center gap-3 p-3.5 rounded-2xl text-left ai-card">
-          <span className="w-11 h-11 rounded-2xl grid place-items-center text-[20px] bg-white/20 shrink-0">🤖</span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[14px] font-semibold text-white">AI ustoz</span>
-            <span className="block text-[11.5px] text-white/80 leading-tight">Ilova ichida savol bering — darhol javob beradi</span>
-          </span>
-          <span className="text-white/80 text-[18px]">›</span>
-        </button>
-      )}
-
-      {!guest && (
-        <button onClick={() => { haptic('light'); nav('/games'); }} className="w-full games-card-row">
-          <span className="w-11 h-11 rounded-2xl grid place-items-center text-[20px] bg-white/20 shrink-0">🎮</span>
-          <span className="min-w-0 flex-1 text-left">
-            <span className="block text-[14px] font-semibold text-white">So‘z yodlash o‘yinlari</span>
-            <span className="block text-[11.5px] text-white/80 leading-tight">O‘yin orqali lug‘atni mustahkamlash</span>
-          </span>
-          <span className="text-white/80 text-[18px]">›</span>
-        </button>
+        <div className="home-tiles">
+          <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
+            <span className="tile-ico">🤖</span>
+            <span className="tile-t">AI ustoz</span>
+            <span className="tile-s">Savol bering — darhol javob</span>
+          </button>
+          <button className="tile tile-game" onClick={() => { haptic('light'); nav('/games'); }}>
+            <span className="tile-ico">🎮</span>
+            <span className="tile-t">So‘z o‘yini</span>
+            <span className="tile-s">Lug‘atni mustahkamlash</span>
+          </button>
+        </div>
       )}
 
       {!guest && (
@@ -719,33 +745,36 @@ export default function StudentLessons() {
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 
-      <div className="list">
+      {lessons.length > 0 && (
+        <div className="sec-head">
+          <span className="sec-t">Darslar</span>
+          <span className="sec-n">{done}/{total || lessons.length}</span>
+        </div>
+      )}
+
+      <div className="lesson-list">
         {lessons.map((l: any, i: number) => (
           <button
             key={l.id}
             disabled={!l.unlocked}
             onClick={() => { setOpenId(l.id); haptic(); }}
-            className={`list-row w-full text-left ${l.unlocked ? '' : 'opacity-55'}`}
+            className={`lcard ${l.completed ? 'done' : ''} ${l.unlocked ? '' : 'locked'}`}
           >
-            <span
-              className={`w-9 h-9 rounded-full grid place-items-center text-[13px] font-semibold flex-none ${
-                l.completed ? 'tint-ok text-ok' : l.unlocked ? 'tint-btn text-tg-accent' : 'bg-tg-surface text-tg-hint'
-              }`}
-            >
+            <span className="lcard-num">
               {l.completed ? '✓' : l.unlocked ? i + 1 : '🔒'}
             </span>
-            <span className="flex-1 min-w-0">
-              <span className="flex items-center gap-2">
-                <span className="flex-1 text-[15px] font-medium truncate">{l.title}</span>
-                {l.stars > 0 && <span className="text-warn text-[12px] flex-none">{'★'.repeat(l.stars)}</span>}
-              </span>
-              <span className="flex items-center gap-2 text-[12.5px] text-tg-hint">
-                <span className="truncate">{l.module_title || 'Dars'}</span>
-                <span className="flex-none">· {l.duration_min} daq</span>
-                <span className={`flex-none ${l.overdue ? 'text-bad' : ''}`}>· {fmtDate(l.deadline_at)}</span>
+            <span className="lcard-body">
+              <span className="lcard-title">{l.title}</span>
+              <span className="lcard-meta">
+                <span>{l.module_title || 'Dars'}</span>
+                <span className="sep" />
+                <span>{l.duration_min} daq</span>
+                <span className="sep" />
+                <span className={l.overdue ? 'bad' : ''}>{fmtDate(l.deadline_at)}</span>
               </span>
             </span>
-            <span className="text-tg-hint text-[18px] leading-none flex-none">›</span>
+            {l.stars > 0 && <span className="lcard-star">★{l.stars}</span>}
+            <span className="lcard-go">›</span>
           </button>
         ))}
       </div>
