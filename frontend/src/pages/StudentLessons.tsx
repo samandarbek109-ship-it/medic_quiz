@@ -256,24 +256,62 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
 
 
 /* ---------------- sahifa matni ---------------- */
+function cleanNote(raw: string): string[] {
+  const text = String(raw ?? '')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')      // bazada "\n" harflari bo'lib qolgan bo'lsa
+    .replace(/\u00a0/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/[ \t]+\n/g, '\n');
+  return text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+}
+
 function LessonNote({ lessonId }: { lessonId: string }) {
   const [body, setBody] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
   useEffect(() => {
     let dead = false;
     setBody(null); setOpen(true);
-    call<any>('lesson_note', { lessonId }).then((r) => { if (!dead) setBody(r?.body ?? ''); }).catch(() => { if (!dead) setBody(''); });
+    const cached = peek<any>('lesson_note', { lessonId });
+    if (cached) setBody(cached?.body ?? '');
+    cachedCall<any>('lesson_note', { lessonId })
+      .then((r) => { if (!dead) setBody(r?.body ?? ''); })
+      .catch(() => { if (!dead && !cached) setBody(''); });
     return () => { dead = true; };
   }, [lessonId]);
   if (body === null) return <div className="skeleton h-24 w-full" />;
-  if (!body) return null;
+
+  const lines = cleanNote(body);
+  if (!lines.length) {
+    return (
+      <div className="card p-4">
+        <p className="text-[13px] font-semibold mb-1">📖 Qoida</p>
+        <p className="text-[12.5px] text-tg-hint">Bu dars uchun qoida hali qo‘shilmagan. Video va test bilan davom eting.</p>
+      </div>
+    );
+  }
   return (
     <div className="card p-4">
       <button onClick={() => { setOpen((v) => !v); haptic('light'); }} className="flex items-center gap-2 w-full text-left">
-        <span className="text-[14px] font-semibold flex-1">📖 Sahifa matni</span>
+        <span className="text-[14px] font-semibold flex-1">📖 Qoida va izoh</span>
         <span className="text-tg-hint text-[12px]">{open ? 'yig‘ish ▲' : 'ochish ▼'}</span>
       </button>
-      {open && <p className="note-body">{body}</p>}
+      {open && (
+        <div className="note-body mt-2 text-[13.5px] leading-relaxed">
+          {lines.map((l, i) => {
+            const m = l.match(/^(\d{1,2})[.)]\s*(.+)$/);
+            if (m) {
+              return (
+                <div key={i} className="note-row">
+                  <span className="note-num">{m[1]}</span>
+                  <span className="flex-1 min-w-0">{m[2]}</span>
+                </div>
+              );
+            }
+            return <p key={i} className={/^[\u0600-\u06FF\s]+$/.test(l) ? 'text-center text-[15px]' : ''}>{l}</p>;
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -438,7 +476,16 @@ export default function StudentLessons() {
   const [watched, setWatched] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'natija'>('qoida');
+  const [pushing, setPushing] = useState(false);
+  const [canPush, setCanPush] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => { setTab('qoida'); }, [openId]);
+  useEffect(() => {
+    if (guest) return;
+    call('me').then((r: any) => setCanPush(['admin', 'teacher'].includes(String(r?.profile?.role ?? '')))).catch(() => {});
+  }, [guest]);
 
   useEffect(() => {
     if (!guest) return;
@@ -468,6 +515,17 @@ export default function StudentLessons() {
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
     finally { setBusy(false); }
+  }
+
+  async function pushToGroup() {
+    if (!lesson) return;
+    setPushing(true);
+    try {
+      await call('lesson_push', { lessonId: lesson.id });
+      notifyHaptic('success');
+      popup('Guruhga yuborildi: video + qoida + kitob');
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setPushing(false); }
   }
 
   if (guest && !guestCat) return <Spinner />;
@@ -549,17 +607,44 @@ export default function StudentLessons() {
             {guest && <div className="card p-3 text-xs text-tg-hint">Mehmon rejimi: yakunlash uchun ilovani Telegram orqali oching.</div>}
         </>
 
-        <LessonNote lessonId={lesson.id} />
-        <LessonBoard lessonId={lesson.id} />
-        {!guest && <LessonAnswers lessonId={lesson.id} />}
+        {/* video ostidagi 4 ta tugma: qoida · test · flehkard · natija */}
+        <div className="lesson-acts">
+          {([
+            { id: 'qoida', icon: '📖', name: 'Qoida' },
+            { id: 'test', icon: '📝', name: 'Test' },
+            { id: 'karta', icon: '🗂', name: 'Fleshkard' },
+            { id: 'natija', icon: '🏆', name: 'Natija' },
+          ] as const).map((t) => (
+            <button key={t.id} onClick={() => { setTab(t.id); haptic('light'); }}
+              className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
+              <span>{t.icon}</span>
+              <span>{t.name}</span>
+            </button>
+          ))}
+        </div>
 
-        {(guest
+        {tab === 'qoida' && <LessonNote lessonId={lesson.id} />}
+
+        {tab === 'test' && (guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
           : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
 
-        {(guest
+        {tab === 'karta' && (guest
           ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
           : <LessonCards lessonId={lesson.id} />)}
+
+        {tab === 'natija' && (
+          <>
+            <LessonBoard lessonId={lesson.id} />
+            {!guest && <LessonAnswers lessonId={lesson.id} />}
+          </>
+        )}
+
+        {canPush && (
+          <button onClick={pushToGroup} disabled={pushing} className="btn-ghost w-full py-2.5 text-[12.5px] disabled:opacity-50">
+            {pushing ? 'Yuborilmoqda…' : '📤 Darsni guruhga yuborish (video + qoida + kitob)'}
+          </button>
+        )}
       </div>
     );
   }
@@ -570,24 +655,6 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* tezkor yo'nalishlar */}
-      {!guest && (
-        <div className="quick-row">
-          {[
-            { to: '/games', icon: '🎮', name: 'O‘yinlar' },
-            { to: '/tests', icon: '📝', name: 'Testlar' },
-            { to: '/results', icon: '🏆', name: 'Reyting' },
-            { to: '/live', icon: '🎥', name: 'Jonli' },
-            { to: '/finance', icon: '💳', name: 'To‘lov' },
-          ].map((q) => (
-            <button key={q.to} onClick={() => { haptic('light'); nav(q.to); }} className="quick-tile">
-              <span className="quick-ico">{q.icon}</span>
-              <span className="quick-name">{q.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="card p-4">
         <div className="flex items-baseline justify-between mb-2">
           <span className="text-[15px] font-semibold">Kurs progressi</span>

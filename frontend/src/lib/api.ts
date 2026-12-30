@@ -39,6 +39,7 @@ const FN_REC = `${URL}/functions/v1/tg-rec`;
 const FN_LIVE = `${URL}/functions/v1/tg-live`;
 const FN_CHAT = `${URL}/functions/v1/tg-chat`;
 const FN_AI = `${URL}/functions/v1/tg-ai`;
+const FN_PUSH = `${URL}/functions/v1/tg-push`;
 
 // qaysi action qaysi edge function'da
 // tg-manage: jonli dars va bo'lim (modul) boshqaruvi — kichik, kam o'zgaradigan funksiya
@@ -56,6 +57,8 @@ const PAY_ACTIONS = new Set(['payment_receipt']);
 const REC_ACTIONS = new Set(['rec_chunk', 'rec_finish']);
 // jonli darslarni rejalashtirish (provayder: jitsi/meet/zoom/youtube)
 const LIVE_ACTIONS = new Set(['live_save', 'live_toggle']);
+// darsni Telegram guruhga yuborish (video + qoida + kitob)
+const PUSH_ACTIONS = new Set(['lesson_push']);
 // chat qo'shimchalari: a'zolar, onlayn, reaksiyalar, so'rovnomalar
 const CHAT_ACTIONS = new Set([
   'chat_touch', 'chat_members', 'chat_seen', 'chat_react', 'chat_reactions',
@@ -122,6 +125,7 @@ export async function call<T = any>(
     : VOICE_ACTIONS.has(action) ? FN_VOICE
     : AI_ACTIONS.has(action) ? FN_AI
     : CHAT_ACTIONS.has(action) ? FN_CHAT
+    : PUSH_ACTIONS.has(action) ? FN_PUSH
     : LIVE_ACTIONS.has(action) ? FN_LIVE
     : REC_ACTIONS.has(action) ? FN_REC
     : PAY_ACTIONS.has(action) ? FN_PAY
