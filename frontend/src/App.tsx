@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
 import { call, hasBackend, avatarUrl } from './lib/api';
 import { AudioDock } from './components/AudioRoom';
@@ -101,7 +101,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 42;
+const APP_V = 43;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -114,6 +114,8 @@ function Shell() {
     catch { return null; }
   });
   const [viewOpen, setViewOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [meOpen, setMeOpen] = useState(false);
   const setView = (v: 'admin' | 'teacher' | 'student' | null) => {
     setViewAs(v);
     try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* ignore */ }
@@ -123,6 +125,7 @@ function Shell() {
   const [loading, setLoading] = useState(hasBackend && isInTelegram());
   const [error, setError] = useState<string | null>(null);
   const loc = useLocation();
+  const nav = useNavigate();
 
   useEffect(() => {
     initTelegram();
@@ -269,32 +272,104 @@ function Shell() {
             { to: '/teacher', icon: 'person', name: 'Ustoz' },
           ];
 
+  /* ☰ menyu — barcha qo'shimcha funksiyalar shu yerda (pastda faqat 4 ta asosiy bo'lim qoladi) */
+  const menuItems = [
+    { to: '/', icon: '📖', name: 'Darslar' },
+    { to: '/tests', icon: '📝', name: 'Testlar' },
+    { to: '/live', icon: '🎥', name: 'Jonli darslar' },
+    { to: '/results', icon: '🏆', name: 'Natijalar' },
+    { to: '/chat', icon: '💬', name: 'Guruh chati' },
+    { to: '/agent', icon: '🧠', name: 'AI ustoz' },
+    { to: '/games', icon: '🎮', name: 'O‘yinlar' },
+    { to: '/finance', icon: '💳', name: 'To‘lov' },
+    ...(role === 'teacher' || role === 'admin' ? [{ to: '/teacher', icon: '👨‍🏫', name: 'Ustoz paneli' }] : []),
+    ...(role === 'admin' ? [{ to: '/admin', icon: '🛡', name: 'Admin panel' }] : []),
+  ];
+
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
-      {/* Telegram uslubidagi sarlavha */}
-      <header className="tg-header sticky top-0 z-30 flex items-center gap-3 px-4 h-[52px]">
-        <img
-          src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
-          className="avatar w-9 h-9" alt="" loading="lazy" decoding="async"
-        />
-        <div className="flex-1 min-w-0">
-          <p className="text-[15px] font-semibold leading-tight truncate">
-            {profile?.first_name} {profile?.last_name}
-          </p>
-          <p className="text-[12.5px] text-tg-hint leading-tight truncate">
-            {blocked ? 'obuna tugagan' : role === 'admin' ? 'admin · ustoz' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+      {/* sarlavha: chapda ☰ (qo'shimcha funksiyalar), o'ngda profil rasmi + sozlamalar */}
+      <header className="tg-header sticky top-0 z-30 flex items-center gap-2 px-3 h-[54px]">
+        <button className="hamb" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="bo‘limlar">
+          <span /><span /><span />
+        </button>
+        <div className="flex-1 min-w-0 text-center">
+          <p className="text-[14.5px] font-semibold leading-tight truncate">Arab tili · o‘quv platformasi</p>
+          <p className="text-[11px] text-tg-hint leading-tight truncate">
+            {blocked ? 'obuna tugagan' : role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
             {viewAs ? ' · sinov ko‘rinishi' : ''}
-            {profile?.username ? ` · @${profile.username}` : ''}
           </p>
         </div>
-        {realRole === 'admin' && (
-          <button onClick={() => { setViewOpen(true); haptic('light'); }}
-            className={`view-chip ${viewAs ? 'on' : ''}`} aria-label="ko‘rinishni tanlash">
-            <span>👁</span><span className="view-chip-tx">{viewAs ? VIEW_LABEL[viewAs] : 'Ko‘rinish'}</span>
-          </button>
-        )}
-        <span className={`w-2 h-2 rounded-full ${blocked ? 'bg-bad' : 'bg-ok'}`} />
+        <button className="profile-btn" onClick={() => { setMeOpen(true); haptic('light'); }} aria-label="profil va sozlamalar">
+          <img
+            src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
+            className="avatar w-8 h-8" alt="" loading="lazy" decoding="async"
+          />
+          <span className={`profile-dot ${blocked ? 'bad' : 'ok'}`} />
+        </button>
       </header>
+
+      {/* ☰ qo'shimcha funksiyalar oynasi */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setMenuOpen(false)}>
+          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <p className="seen-title">Barcha bo‘limlar</p>
+            <div className="msg-acts">
+              {menuItems.map((it) => (
+                <button key={it.to + it.name} className={`msg-act ${loc.pathname === it.to ? 'on' : ''}`}
+                  onClick={() => { setMenuOpen(false); haptic('light'); nav(it.to); }}>
+                  <span className="msg-act-ic">{it.icon}</span>
+                  <span className="flex-1 text-left">{it.name}</span>
+                  <span className="text-tg-hint">›</span>
+                </button>
+              ))}
+            </div>
+            <button className="act-close" onClick={() => setMenuOpen(false)}>Yopish</button>
+          </div>
+        </div>
+      )}
+
+      {/* profil rasmi → sozlamalar */}
+      {meOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setMeOpen(false)}>
+          <div className="msg-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="act-handle" />
+            <div className="flex items-center gap-3 mb-3">
+              <img src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
+                className="avatar w-12 h-12" alt="" />
+              <div className="min-w-0">
+                <p className="text-[15px] font-semibold truncate">{profile?.first_name} {profile?.last_name}</p>
+                <p className="text-[12px] text-tg-hint truncate">
+                  {profile?.username ? `@${profile.username} · ` : ''}
+                  {role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+                </p>
+              </div>
+            </div>
+            <div className="msg-acts">
+              {realRole === 'admin' && (
+                <button className="msg-act" onClick={() => { setMeOpen(false); setViewOpen(true); haptic('light'); }}>
+                  <span className="msg-act-ic">👁</span>
+                  <span className="flex-1 text-left">Ko‘rinishni sinash</span>
+                  <span className="text-[11.5px] text-tg-hint">{viewAs ? VIEW_LABEL[viewAs] : 'admin'}</span>
+                </button>
+              )}
+              <button className="msg-act" onClick={() => { setMeOpen(false); haptic('light'); nav('/finance'); }}>
+                <span className="msg-act-ic">💳</span><span className="flex-1 text-left">To‘lov va obuna</span>
+              </button>
+              <button className="msg-act" onClick={() => { setMeOpen(false); haptic('light'); nav('/results'); }}>
+                <span className="msg-act-ic">📊</span><span className="flex-1 text-left">Natijalarim</span>
+              </button>
+              <div className="msg-act" style={{ opacity: .75 }}>
+                <span className="msg-act-ic">ℹ️</span>
+                <span className="flex-1 text-left">Ilova versiyasi</span>
+                <span className="text-[11.5px] text-tg-hint">v{APP_V}</span>
+              </div>
+            </div>
+            <button className="act-close" onClick={() => setMeOpen(false)}>Yopish</button>
+          </div>
+        </div>
+      )}
 
       {liveNow && loc.pathname !== '/live' && (
         <NavLink to="/live" className="live-banner" onClick={() => haptic('light')}>
