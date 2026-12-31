@@ -82,6 +82,9 @@ Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
 - Profil rasmi hamma joyda to‘liq yumaloq (tepadagi tugma ham profilni ochadi).
 - Bir martalik sozlash: `supabase/migrations/0004_promo_sync_quizbank.sql` +
   `supabase/cron_setup.sql` (SQL Editor’da, YOUR_* to‘ldirib).
+- **Oson boshqaruv:** `./scripts/refresh-bot.sh` — bitta buyruq bilan botni
+  yangilash (reload+boot) va test/dars sinxroni (fullsync). Cloudflare Workers
+  Builds ham shu ildiz `package.json`/`wrangler.toml` orqali yashil bo‘ladi.
 
 **Birinchi kirgan foydalanuvchi avtomatik `admin` bo'ladi**, keyingilar `student`.
 Token hech qachon repo'ga yozilmaydi — faqat Supabase secret sifatida saqlanadi.
