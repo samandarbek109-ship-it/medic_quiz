@@ -2817,6 +2817,22 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('cron') === 'promo') {
+      const res = await promoBroadcast(false);
+      return new Response(`cron promo: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    if (reqUrl.searchParams.get('cron') === 'quizbank') {
+      const msg = await seedQuizBank();
+      return new Response(`cron quizbank: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    if (reqUrl.searchParams.get('cron') === 'syncyt') {
+      const msg = await syncYouTubeLessons();
+      return new Response(`cron syncyt: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    if (reqUrl.searchParams.get('cron') === 'fullsync') {
+      const msg = await fullSync();
+      return new Response(`cron fullsync: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     return new Response(`tg-bot ${version} ok · ${me?.result?.username ?? '?'}`, {
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });
