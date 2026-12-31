@@ -2545,11 +2545,22 @@ async function debugInfo(chatId: number, fromId: number, chatType: string): Prom
   const row = await chatRow(chatId);
   const prof = await profileOf(fromId);
   const { count } = await sb.from('quiz_answers').select('id', { count: 'exact', head: true }).eq('chat_id', chatId);
+
+  /* guruh ma'lumotlari — Telegram API'dan */
+  let groupInfo = '';
+  if (chatType === 'group' || chatType === 'supergroup') {
+    const chat: any = await api('getChat', { chat_id: chatId });
+    const chatData = chat?.result ?? {};
+    const total = Number(chatData?.message_count ?? 0);
+    const members = Number(chatData?.members_count ?? 0);
+    groupInfo = `\n📨 Guruh: ${chatData?.title ?? 'nomi yo‘q'} · ${members} a'zo · ${total} xabar`;
+  }
+
   return (
     `🩺 <b>Diagnostika</b>\n\n` +
     `👤 Siz: ${prof?.role ?? 'profil yo‘q'} · Telegram: ${member?.result?.status ?? '?'}\n` +
     `🤖 Bot: ${me?.result?.username ?? '?'} · bu chatda: ${botMember?.result?.status ?? '?'}\n` +
-    `💬 Chat: ${chatType} · ${row?.title ?? 'bazada yo‘q'} (${row?.kind ?? '—'})\n` +
+    `💬 Chat: ${chatType} · ${row?.title ?? 'bazada yo‘q'} (${row?.kind ?? '—'})${groupInfo}\n` +
     `🔐 Maxfiylik (guruhlarda hamma xabarni ko‘rish): ${me?.result?.can_read_all_group_messages ? 'ochiq' : 'yopiq (buyruqlar baribir keladi)'}\n` +
     `🔗 Webhook: ${hook?.result?.url ? 'o‘rnatilgan' : 'YO‘Q'}\n` +
     `⏳ Navbatda: ${hook?.result?.pending_update_count ?? 0}\n` +
