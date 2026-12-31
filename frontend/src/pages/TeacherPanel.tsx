@@ -30,19 +30,60 @@ export default function TeacherPanel() {
     haptic();
     setSec(id);
   };
-  // bo'limlar tepada tugma qatori bo'lib chiqmaydi — menyu oynasidan tanlanadi
   useEffect(() => {
     panelSections.publish(SECTIONS, pick);
   });
 
   return (
     <div className="space-y-3">
+      {/* to'lov holati — ustozga darhol ko'rinib turadi */}
+      <TolovCard onNavigate={setSec} />
       <PlanCard />
       {sec === 'lessons' && <LessonsManager />}
       {sec === 'tests' && <TestsManager />}
       {sec === 'live' && <LiveTab s={sessions} />}
       {sec === 'polls' && <PollTab />}
       {sec === 'settings' && <SettingsTab />}
+    </div>
+  );
+}
+
+/* ---------------- to'lov holati — eng muhim ma'lumotlar sodda ko'rinishda ---------------- */
+function TolovCard({ onNavigate }: { onNavigate: (sec: string) => void }) {
+  const course = useApi<any>('teacher_course_get', {}, { pollMs: 60000 });
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
+  const students = useApi<any>('teacher_stats', {}, { pollMs: 60000 });
+
+  const price = course.data?.price_uzs ?? 0;
+  const groupCount = (groups.data ?? []).length;
+  const studentCount = students.data?.total_students ?? (groups.data ?? []).reduce((s: number, g: any) => s + (g.group_members ?? []).length, 0);
+  const revenue = studentCount * price;
+
+  return (
+    <div className="card p-4">
+      <p className="text-sm font-semibold mb-3">💳 To'lov holati</p>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="tint-ok rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">Narx</p>
+          <p className="text-[15px] font-bold text-tg-accent tabular">{price ? `${price.toLocaleString()} so'm` : '—'}</p>
+        </div>
+        <div className="tint-btn rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">O'quvchilar</p>
+          <p className="text-[15px] font-bold tabular">{studentCount || '—'}</p>
+        </div>
+        <div className="tint-warn rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">Daromad</p>
+          <p className="text-[15px] font-bold text-tg-accent tabular">{revenue ? `${revenue.toLocaleString()} so'm` : '—'}</p>
+        </div>
+      </div>
+      <div className="flex gap-2 mt-3">
+        <button onClick={() => { haptic('light'); onNavigate('settings'); }} className="btn-ghost flex-1 py-2 text-[12.5px]">
+           Narxni o'zgartirish
+        </button>
+        <button onClick={() => { haptic('light'); onNavigate('settings'); }} className="btn-ghost flex-1 py-2 text-[12.5px]">
+          Guruhlar
+        </button>
+      </div>
     </div>
   );
 }

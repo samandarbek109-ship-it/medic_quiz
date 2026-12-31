@@ -797,23 +797,7 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* tepa: AI + O'yin — yonma-yon, boshqa hech narsa yo'q */}
-      {!guest && (
-        <div className="home-tiles">
-          <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
-            <span className="tile-ico">🤖</span>
-            <span className="tile-t">AI ustoz</span>
-            <span className="tile-s">Savol bering — darhol javob</span>
-          </button>
-          <button className="tile tile-game" onClick={() => { haptic('light'); nav('/games'); }}>
-            <span className="tile-ico">🎮</span>
-            <span className="tile-t">So‘z o‘yini</span>
-            <span className="tile-s">Lug‘atni mustahkamlash</span>
-          </button>
-        </div>
-      )}
-
-      {/* YouTube darslari — pastda, ekranga to'liq yoyilgan, faqat bir marta */}
+      {/* YouTube darslari — tepa, ekranga to'liq yoyilgan, faqat bir marta */}
       {!guest && (
         <YouTubeLessons
           renderLesson={(no: number, bookNo?: number) => {

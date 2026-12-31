@@ -108,7 +108,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 56;
+const APP_V = 57;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -288,6 +288,10 @@ function Shell() {
   const isChat = loc.pathname === '/chat';
   const fullName = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || 'O‘quvchi';
 
+  // AI va O'yin — header ichida profile yonida (Claude style — faqat ikonka, yozuv yo'q)
+  const isStudent = role === 'student';
+  const aiIcon = '🤖', gameIcon = '🎮';
+
   // pastki panel — faqat 3 ta asosiy yo'nalish
   const tabs: Tab[] = blocked
     ? [{ to: '/chat', icon: 'chat', name: 'Guruhlar' }, { to: '/finance', icon: 'wallet', name: 'To‘lov' }]
@@ -325,9 +329,8 @@ function Shell() {
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
       {/* fon qatlami: Madina / oq / qora / o'z rasmi (uslub fonida ko'rinmaydi) */}
-      <div className="app-bg" aria-hidden="true" />
-      {/* yuqori chap: profil surati + yonida bitta ikonka. Profil bosilganda —
-          ko'rinish/fon sozlamalari ochiladi (tepadagi oq blocking yo'q, fon 100%). */}
+      <div className="app-bg" aria-hidden="true" style={{ display: 'none' }} />
+      {/* yuqori chap: profil surati + AI + O'yin ikonkalari (Claude style — faqat ikonka) */}
       <header className="tg-header sticky top-0 z-30">
         <div className="hg">
           <button className="prof" onClick={() => { setProfOpen(true); haptic('light'); }} aria-label="profil va ko'rinish">
@@ -337,6 +340,16 @@ function Shell() {
             />
             <span className={`profile-dot ${blocked ? 'bad' : 'ok'}`} />
           </button>
+          {isStudent && (
+            <div className="hg-icons">
+              <button className="hg-icon" onClick={() => { haptic('light'); nav('/agent'); }} aria-label="AI ustoz">
+                <span className="hg-icon-emoji">🤖</span>
+              </button>
+              <button className="hg-icon" onClick={() => { haptic('light'); nav('/games'); }} aria-label="So'z o'yini">
+                <span className="hg-icon-emoji">🎮</span>
+              </button>
+            </div>
+          )}
           <button className="hg-menu" onClick={() => { setMenuOpen(true); haptic('light'); }} aria-label="bo‘limlar">
             <Icon d={I.menu} size={22} />
           </button>
