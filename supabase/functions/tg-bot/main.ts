@@ -1307,21 +1307,18 @@ async function sendLesson(chatId: number, arg: string) {
   const page = String(lesson.page_url ?? '').trim();
   const fileId = video.startsWith('tg:') ? video.slice(3) : '';
 
-  /* page_no ni title dan ajratib olish: «2-kitob · 5-dars · 3-sahifa» → 3 */
+  /* page_no ni title dan ajratib olish */
   const titleMatch = String(lessonRef.title ?? '').match(/·\s*(\d{1,3})-sahifa/);
   const pageNo = titleMatch ? Number(titleMatch[1]) : 0;
-
-  /* cap — faqat nechanchi dars va nechanchi sahifa, boshqa yozuv yo'q */
   const head = pageNo ? `📚 ${lessonRef.order_index}-dars · ${pageNo}-sahifa` : `📚 ${lessonRef.order_index}-dars`;
 
-  /* sahifa havolasi — to'g'ridan to'g'ri ochiladi (ilovaga kirmaydi) */
+  /* sahifa havolasi — to'g'ridan to'g'ri ochiladi */
   const pageLink = page ? (page.startsWith('tg:') ? `${FN}/tg-file?lesson=${lessonRef.id}&kind=page` : page) : '';
-  const videoLink = video
-    ? isYt(video) || /^https?:/i.test(video)
-      ? video
-      : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
+  /* video havolasi — YouTube bo'lsa to'g'ridan to'g'ri, boshqa bo'lsa tg-file */
+  const videoUrl = video
+    ? (isYt(video) || /^https?:/i.test(video)) ? video : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
     : '';
-  /* 2 tugma — Sahifa + Test, boshqa hech narsa yo'q */
+  /* 2 tugma — Sahifa + Test */
   const titleMatchEarly = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
   const testArg = titleMatchEarly ? `${titleMatchEarly[1]}-${titleMatchEarly[2]}` : String(lessonRef.order_index);
   const lessonKb = {
@@ -1334,7 +1331,8 @@ async function sendLesson(chatId: number, arg: string) {
   };
   const cap = head;
 
-  /* faqat video — boshqa hech narsa tashlamaymiz */
+  /* video — YouTube bo'lsa sendVideo bilan (Telegram ichida player ochiladi),
+     boshqa bo'lsa ham sendVideo, fayl yo'q bo'lsa matn */
   let sentVideo = false;
   if (fileId) {
     const r: any = await api('sendVideo', {
@@ -1342,20 +1340,16 @@ async function sendLesson(chatId: number, arg: string) {
       supports_streaming: true, width: 1280, height: 720, reply_markup: lessonKb,
     });
     sentVideo = !!r?.ok;
-  } else if (video && !isYt(video)) {
-    const r: any = await api('sendVideo', {
-      chat_id: chatId, video, caption: cap, parse_mode: 'HTML', supports_streaming: true, reply_markup: lessonKb,
-    });
-    sentVideo = !!r?.ok;
   } else if (video) {
-    /* YouTube video — faqat cap, boshqa yozuv yo'q */
-    const r: any = await api('sendMessage', {
-      chat_id: chatId, text: `${cap}`,
-      parse_mode: 'HTML', disable_web_page_preview: false, reply_markup: lessonKb,
+    /* YouTube yoki boshqa URL — Telegram ichida video player ochish uchun sendVideo */
+    const r: any = await api('sendVideo', {
+      chat_id: chatId, video: videoUrl, caption: cap, parse_mode: 'HTML',
+      supports_streaming: true, width: 1280, height: 720, reply_markup: lessonKb,
     });
     sentVideo = !!r?.ok;
   }
   if (!sentVideo) {
+    /* video yuklanmasa — faqat cap matn, boshqa hech narsa */
     await api('sendMessage', {
       chat_id: chatId,
       text: `${cap}`,
