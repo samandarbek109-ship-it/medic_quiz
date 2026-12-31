@@ -37,8 +37,10 @@ jobs:
           BASE_PATH: /medic_quiz/
         run: npm run build
 
-      - name: Bot runtime sintaksisi
+      - name: Edge funksiyalar sintaksisi
         run: |
-          ./frontend/node_modules/.bin/esbuild supabase/functions/tg-bot/main.ts \
-            --format=esm --loader:.ts=ts --log-level=error > /dev/null
-          echo "bot main.ts: ok"
+          for f in tg-bot/main.ts tg-admin/handle.ts $(ls supabase/functions/*/main.ts | grep -v tg-bot/main.ts); do
+            ./frontend/node_modules/.bin/esbuild "supabase/functions/$f" \
+              --format=esm --loader:.ts=ts --log-level=error > /dev/null
+          done
+          echo "edge funksiyalar: ok"
