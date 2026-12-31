@@ -2550,7 +2550,7 @@ const HELP = (admin: boolean) =>
   '/adminga matn — ustozga xabar\n\n' +
   '<b>Material</b>\n' +
   'Video/rasm yuborib izohda <code>3-dars</code> yozing.\n' +
-  'Matn: <code>3-dars qoida: …</code>';
+  'Matn: <code>3-dars qoida: …</code>' +
 
   (admin
     ? '\n<b>Egasi uchun</b>\n' +

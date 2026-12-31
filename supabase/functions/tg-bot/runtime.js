@@ -252,7 +252,22 @@ Tekshirilgach obuna yangilanadi. Holatni ilovadagi \xABTo\u2018lov\xBB bo\u2018l
 
 <b>Material</b>
 Video/rasm yuborib izohda <code>3-dars</code> yozing.
-Matn: <code>3-dars qoida: \u2026</code>`;admin;async function Ri(t,e,r){let i=await g("getMe",{}),n=await g("getChatMember",{chat_id:t,user_id:e}),s=await g("getChatMember",{chat_id:t,user_id:i?.result?.id??0}),a=await g("getWebhookInfo",{}),o=await Is(t),l=await Dt(e),{count:c}=await v.from("quiz_answers").select("id",{count:"exact",head:!0}).eq("chat_id",t);return`\u{1FA7A} <b>Diagnostika</b>
+Matn: <code>3-dars qoida: \u2026</code>`+(t?`
+<b>Egasi uchun</b>
+/admin \u2014 admin panelni ochish
+/stats \u2014 statistika
+/users Ali \u2014 foydalanuvchi qidirish
+/ban \xB7 /unban \u2014 bloklash / ochish
+/broadcast matn \u2014 hammani xabardor qilish
+/settings \u2014 sozlamalar
+/live [nom] \u2014 jonli efir \xB7 /live tugat
+/elon nom | matn \u2014 e\u2019lon
+/yangila \u2014 YouTube darslari va 15 testlik bankni sinxronlash
+/promo hammasi \u2014 barcha guruhlarga promo
+/vaqt \u2014 test vaqtlari ro\u2018yxati \xB7 /vaqt 3 40 \u2014 3-testga 40 soniya
+/savollar \u2014 kutilayotgan savollar \xB7 /javob <id> matn \u2014 javob yozish
+/debug \u2014 diagnostika
+`:"");async function Ri(t,e,r){let i=await g("getMe",{}),n=await g("getChatMember",{chat_id:t,user_id:e}),s=await g("getChatMember",{chat_id:t,user_id:i?.result?.id??0}),a=await g("getWebhookInfo",{}),o=await Is(t),l=await Dt(e),{count:c}=await v.from("quiz_answers").select("id",{count:"exact",head:!0}).eq("chat_id",t);return`\u{1FA7A} <b>Diagnostika</b>
 
 \u{1F464} Siz: ${l?.role??"profil yo\u2018q"} \xB7 Telegram: ${n?.result?.status??"?"}
 \u{1F916} Bot: ${i?.result?.username??"?"} \xB7 bu chatda: ${s?.result?.status??"?"}
