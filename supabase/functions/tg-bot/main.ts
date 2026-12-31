@@ -2475,7 +2475,8 @@ const HELP = (admin: boolean) =>
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
   '/qoida 4 — 4-dars qoidalari\n' +
   '/havolalar — barcha darslarning video va sahifa havolasi\n' +
-  '/holat 3 — 3-darsda nima bor, nima yo‘q\n' +\n  '/ochirish 3 — 3-darsni o‘chirish (faqat ustoz, faqat shu dars)\n\n' +
+  '/holat 3 — 3-darsda nima bor, nima yo‘q\n' +
+  '/ochirish 3 — 3-darsni o‘chirish (faqat ustoz, faqat shu dars)\n\n' +
 
   '<b>Bilim sinovi</b>\n' +
   '/bellashuv 3 — jamoaviy bellashuv (A/B jamoa)\n' +
