@@ -23,9 +23,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bookFor, bookText } from './book.ts';
 import { RULE_Q } from './seed.ts';
 import { LESSONS } from './lessons.ts';
-import { cleanPayload, esc } from './tgtext.ts';
+import { cleanPayload, esc, plainText } from './tgtext.ts';
 
-export const version = 'v24';
+export const version = 'v25';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -37,12 +37,45 @@ const sb = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
 });
 
-const api = (method: string, payload: unknown) =>
+const tgFetch = (method: string, payload: unknown) =>
   fetch(`https://api.telegram.org/bot${BOT}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   }).then((r) => r.json().catch(() => null)).catch(() => null);
+
+/** parse xatosida teglarni tashlab, toza oddiy matn bilan qayta yuborish — xom «<b>» hech qachon ko‘rinmaydi */
+function plainRetry(method: string, payload: any): any | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const textMethods = ['sendMessage', 'sendPhoto', 'sendVideo', 'sendDocument', 'sendAnimation', 'editMessageText', 'editMessageCaption'];
+  if (!textMethods.includes(method)) return null;
+  const p: any = { ...payload };
+  delete p.parse_mode;
+  delete p.caption_parse_mode;
+  let changed = false;
+  for (const f of ['text', 'caption'] as const) {
+    if (typeof p[f] === 'string') { p[f] = plainText(p[f]); changed = true; }
+  }
+  return changed ? p : null;
+}
+
+/**
+ * Telegramga yuboriladigan HAR bir so‘rov avval tozalanadi (tgtext.cleanPayload):
+ * HTML teglar parse_mode bilan birga keladi, bazadagi xom belgi/teglar yo‘qoladi.
+ * Telegram parse‘ni rad etsa — matn teglarsiz qayta yuboriladi.
+ */
+const api = async (method: string, payload: unknown): Promise<any> => {
+  const clean = cleanPayload(method, payload);
+  let r: any = await tgFetch(method, clean);
+  if (r && r.ok === false && /parse|entit/i.test(String(r.description ?? ''))) {
+    const retry = plainRetry(method, clean);
+    if (retry) {
+      const r2: any = await tgFetch(method, retry);
+      if (r2?.ok) r = r2;
+    }
+  }
+  return r;
+};
 
 /** Har bir muhim qadamni bazaga yozamiz — "yuborildi" degan gap tekshiriladigan bo'lsin. */
 const logEvt = (chatId: number | string | null, kind: string, detail: string, ok = true) => {
@@ -479,7 +512,7 @@ async function runQuiz(chatId: number, args: string[]) {
     dars = nums.length ? nums[0] : 0;
   }
   const countArg = spec.includes('-') ? nums[1] : nums[1];
-  const count = Math.min(Math.max(countArg || 3, 1), 8);
+  const count = Math.min(Math.max(countArg || 3, 1), 15);
 
   let ids = dars ? await testIdsFor(dars, bookNo) : [];
   if (!ids.length && !dars) {
@@ -685,6 +718,108 @@ async function sendScore(chatId: number, lessonNo = 0, final = false, onlyIds?: 
   if (final && list.length >= 2) await praiseTop(chatId, list);
 }
 
+/** dars natijalari tugmasi: bot testidagi ballar + ilovadagi o‘quvchi natijalari */
+async function sendLessonResults(chatId: number, arg: string) {
+  const rawArg = String(arg ?? '').trim();
+  const bm = rawArg.match(/(\d{1,2})\s*[-–—]\s*(\d{1,3})/);
+  const bookNo = bm ? Number(bm[1]) : 0;
+  const no = bm ? Number(bm[2]) : (parseDarsNo(rawArg) || Number(rawArg.replace(/[^\d]/g, '')) || 0);
+  if (!no) {
+    await api('sendMessage', { chat_id: chatId, text: 'Dars raqamini yozing. Misol: <code>/dars 3</code>', parse_mode: 'HTML' });
+    return;
+  }
+
+  /* dars yozuvi (ilova natijalari uchun) */
+  let lesson: any = null;
+  if (bookNo) {
+    const { data } = await sb.from('lessons').select('id,title,order_index')
+      .ilike('title', `${bookNo}-kitob · ${no}-dars%`).limit(1);
+    lesson = (data ?? [])[0] ?? null;
+  } else {
+    lesson = await findLesson(no);
+  }
+  const title = lesson?.title ?? (bookNo ? `${bookNo}-kitob · ${no}-dars` : `${no}-dars`);
+  const medal = (i: number) => ['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`;
+
+  /* 1) Telegram testi — shu dars savollariga berilgan javoblar */
+  const testIds = await testIdsFor(no, bookNo);
+  const tgLines: string[] = [];
+  if (testIds.length) {
+    const { data: qs } = await sb.from('questions').select('id').in('test_id', testIds).limit(500);
+    const qids = (qs ?? []).map((q: any) => String(q.id));
+    if (qids.length) {
+      let aq = sb.from('quiz_answers').select('user_id,name,is_correct').in('question_id', qids).limit(5000);
+      if (chatId < 0) aq = aq.eq('chat_id', chatId); /* guruhda — shu guruhdagilar; shaxsiy chatda — barchasi */
+      const { data: ans } = await aq;
+      const agg = new Map<string, { name: string; ok: number; all: number }>();
+      for (const a of ans ?? []) {
+        const key = String(a.user_id);
+        const row = agg.get(key) ?? { name: a.name ?? 'A’zo', ok: 0, all: 0 };
+        row.all += 1;
+        if (a.is_correct) row.ok += 1;
+        row.name = a.name ?? row.name;
+        agg.set(key, row);
+      }
+      tgLines.push(...[...agg.values()]
+        .sort((x, y) => y.ok - x.ok || x.all - y.all)
+        .slice(0, 10)
+        .map((r, i) => `${medal(i)} <b>${esc(r.name)}</b> — ${r.ok}/${r.all} to‘g‘ri`));
+    }
+  }
+
+  /* 2) ilova natijalari — shu dars bo‘yicha to‘plangan ballar */
+  const appLines: string[] = [];
+  if (lesson?.id) {
+    const [{ data: prog }, attsRes] = await Promise.all([
+      sb.from('lesson_progress').select('student_id,score,stars').eq('lesson_id', lesson.id).limit(500),
+      testIds.length
+        ? sb.from('test_attempts').select('student_id,score').in('test_id', testIds).in('status', ['submitted', 'auto_finished']).limit(500)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+    const atts = (attsRes as any)?.data ?? [];
+    const sids = [...new Set([
+      ...((prog ?? []) as any[]).map((r) => String(r.student_id)),
+      ...atts.map((a: any) => String(a.student_id)),
+    ])];
+    const names = new Map<string, string>();
+    if (sids.length) {
+      const { data: profs } = await sb.from('profiles').select('id,first_name,last_name').in('id', sids).limit(500);
+      for (const p of profs ?? []) {
+        names.set(String((p as any).id), [p.first_name, p.last_name].filter(Boolean).join(' ') || 'O‘quvchi');
+      }
+    }
+    const agg = new Map<string, number>();
+    for (const r of (prog ?? []) as any[]) {
+      const sid = String(r.student_id);
+      agg.set(sid, (agg.get(sid) ?? 0) + Number(r.score ?? 0) + Number(r.stars ?? 0) * 5);
+    }
+    for (const a of atts) {
+      const sid = String(a.student_id);
+      agg.set(sid, (agg.get(sid) ?? 0) + Number(a.score ?? 0));
+    }
+    appLines.push(...[...agg.entries()]
+      .filter(([, v]) => v > 0)
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 10)
+      .map(([sid, v], i) => `${medal(i)} <b>${esc(names.get(sid) ?? 'O‘quvchi')}</b> — ${v} ball`));
+  }
+
+  const parts: string[] = [`🏆 <b>Natijalar</b> · ${esc(title)}`];
+  if (tgLines.length) parts.push(`\n📝 <b>Telegram testi</b>\n${tgLines.join('\n')}`);
+  if (appLines.length) parts.push(`\n🎓 <b>Ilovadagi ballar</b>\n${appLines.join('\n')}`);
+  if (!tgLines.length && !appLines.length) {
+    parts.push('\nHali natijalar yo‘q 🌱\nBirinchi bo‘lib shu dars testini yeching — natijangiz shu yerda chiqadi.');
+  }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `${parts.join('\n')}\n\n<i>Yangi test boshlash uchun «📝 Test» tugmasini bosing.</i>`,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+    reply_markup: kbFor(chatId),
+  });
+  logEvt(chatId, 'lesson_results', `${title} · tg:${tgLines.length} app:${appLines.length}`);
+}
+
 /* ---------------- kim qaysi javobni belgiladi ---------------- */
 /** qaysi variantni nechta odam belgiladi — telegram so'rovnomasi ko'rinishida */
 async function sendPollBreakdown(chatId: number, questionIds: string[]) {
@@ -822,16 +957,24 @@ async function sendLesson(chatId: number, arg: string) {
       ? video
       : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
     : '';
-  const linkRows: any[] = [];
-  const lr: any[] = [];
-  const tgVideo = String((lesson as any).video_tg ?? '').trim();
-  if (videoLink) lr.push({ text: '🎬 Video dars', url: videoLink });
-  if (tgVideo) lr.push({ text: '▶️ Telegramda video', url: tgVideo });
-  if (pageLink) lr.push({ text: '📄 Sahifa', url: pageLink });
-  if (lr.length) linkRows.push(lr.slice(0, 2));
-  if (lr.length > 2) linkRows.push(lr.slice(2));
-  linkRows.push([{ text: '📖 Ilovada ochish', url: APP || 'https://t.me/Medic_edupoint_bot' }]);
-  const packKb = { inline_keyboard: linkRows };
+  /* dars ostidagi 3 tugma: sahifa (Telegram ichida ochiladi) · shu darsdan test (15 savol) · natijalar */
+  const titleMatchEarly = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
+  const testArg = titleMatchEarly ? `${titleMatchEarly[1]}-${titleMatchEarly[2]}` : String(lessonRef.order_index);
+  const lessonUrl = APP ? `${APP.replace(/\/$/, '')}/lessons?lesson=${lessonRef.id}` : '';
+  const openBtn: any = lessonUrl
+    ? (chatId > 0
+        ? { text: '🎬 Dars', web_app: { url: lessonUrl } } /* shaxsiy chatda — Telegram ichida ochiladi */
+        : { text: '🎬 Dars', url: lessonUrl } /* guruh/kanalda web_app ishlamaydi — havola */
+      )
+    : { text: '🎬 Dars', url: videoLink || pageLink || 'https://t.me/Medic_edupoint_bot' };
+  const lessonKb = {
+    inline_keyboard: [[
+      openBtn,
+      { text: '📝 Test', callback_data: `ltest|${testArg}` },
+      { text: '🏆 Natijalar', callback_data: `lres|${testArg}` },
+    ]],
+  };
+  const packKb = lessonKb;
   const cap = videoLink || pageLink
     ? `${head}\n\n${[videoLink ? '🎬 Video' : '', pageLink ? '📄 Sahifa' : ''].filter(Boolean).join('  ·  ')}`
     : head;
@@ -900,28 +1043,7 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
 
-  /* 5) shu darsning 4 bo'limi: qoida (yuqorida keldi) · test · fleshkard · reyting */
-  await sleep(200);
-  const titleMatch = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
-  const testArg = titleMatch ? `${titleMatch[1]}-${titleMatch[2]}` : String(lessonRef.order_index);
-  const appUrl = APP || 'https://t.me/Medic_edupoint_bot';
-  await api('sendMessage', {
-    chat_id: chatId,
-    text:
-      `📖 Qoida · 📝 15 test · 🗂 Fleshkard · 🏆 Reyting\n` +
-      `Testlarni hozir shu yerda boshlashingiz mumkin — to‘liq dars ilovada.`,
-    parse_mode: 'HTML',
-    reply_markup: {
-      inline_keyboard: [
-        [
-          { text: '📝 Test ishlash', callback_data: `ptest|${testArg}` },
-          { text: '🗂 Fleshkard', url: appUrl },
-          { text: '🏆 Reyting', url: appUrl },
-        ],
-        ...kbFor(chatId).inline_keyboard,
-      ],
-    },
-  });
+  /* 3 tugma (🎬 Dars · 📝 Test · 🏆 Natijalar) darsning birinchi xabari ostida — yuqorida biriktirildi */
   logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
 }
 
@@ -2881,6 +3003,16 @@ export default async function handle(req: Request): Promise<Response> {
       else if (kind === 'ptest' && a) {
         await api('answerCallbackQuery', { callback_query_id: cq.id });
         await runQuiz(Number(cq.message?.chat?.id ?? 0), [a, '3']);
+      }
+      else if (kind === 'ltest' && a) {
+        /* dars ostidagi «📝 Test» — shu darsdan 15 savol */
+        await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'Test boshlanmoqda 📝' });
+        await runQuiz(Number(cq.message?.chat?.id ?? 0), [a, '15']);
+      }
+      else if (kind === 'lres' && a) {
+        /* dars ostidagi «🏆 Natijalar» — o‘quvchilar shu darsdan qancha ball olgani */
+        await api('answerCallbackQuery', { callback_query_id: cq.id });
+        await sendLessonResults(Number(cq.message?.chat?.id ?? 0), a);
       }
       else if (kind === 'v' && a && b !== undefined) await onVote(cq, a, b);
       else await api('answerCallbackQuery', { callback_query_id: cq.id });

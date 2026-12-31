@@ -584,7 +584,12 @@ export default function StudentLessons() {
   const [canPush, setCanPush] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => { setTab('test'); }, [openId]);
+  useEffect(() => {
+    /* chuqur havola (?lesson=...&tab=test) — botdagi «🎬 Dars» tugmasidan kelganda shu dars ochiladi */
+    const p = new URLSearchParams(window.location.search);
+    const t = p.get('tab');
+    setTab(t === 'qoida' || t === 'test' || t === 'karta' || t === 'reyting' ? t : 'test');
+  }, [openId]);
   useEffect(() => {
     if (guest) return;
     call('me').then((r: any) => setCanPush(['admin', 'teacher'].includes(String(r?.profile?.role ?? '')))).catch(() => {});
@@ -597,6 +602,12 @@ export default function StudentLessons() {
 
   const cat = guest ? guestCat : data;
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
+
+  /* botdagi «🎬 Dars» tugmasi: ?lesson=<id> bilan kelsa — shu darsni darhol ochamiz */
+  useEffect(() => {
+    const lid = new URLSearchParams(window.location.search).get('lesson');
+    if (lid && (cat?.lessons ?? []).some((l: any) => l.id === lid)) setOpenId(lid);
+  }, [cat]);
 
   useEffect(() => { setWatched(0); setSpeed(1); setNoPage(false); }, [openId]);
 
