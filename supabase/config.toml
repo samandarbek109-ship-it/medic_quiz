@@ -1,0 +1,12 @@
+# Supabase Edge Functions sozlamalari
+# tg-bot: guruh testlari ketma-ket yuboriladi (har bir savol test vaqti bilan,
+# 15 savol × 40 soniya = ~10 daqiqa). Funksiya ichida sleep qilinayotgani uchun
+# maksimal ishlash vaqti oshirildi — sukut bo'yicha 15s edi, bunda test tugmay qolardi.
+[functions."tg-bot"]
+maxDuration = 900
+
+[functions."tg-admin"]
+maxDuration = 60
+
+[functions."tg-api"]
+maxDuration = 60

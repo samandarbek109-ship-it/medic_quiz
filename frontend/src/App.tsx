@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram } from './lib/telegram';
+import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram, popup } from './lib/telegram';
 import { call, hasBackend, avatarUrl } from './lib/api';
 import { AudioDock } from './components/AudioRoom';
 import { peek } from './lib/cache';
@@ -14,6 +14,7 @@ const Games = lazy(() => import('./pages/Games'));
 const ChatPage = lazy(() => import('./pages/StudentChat'));
 const StudentResults = lazy(() => import('./pages/StudentResults'));
 const StudentFinance = lazy(() => import('./pages/StudentFinance'));
+const StudentQa = lazy(() => import('./pages/StudentQa'));
 const Tests = lazy(() => import('./pages/Tests'));
 const Recitation = lazy(() => import('./pages/Recitation'));
 const Book = lazy(() => import('./pages/Book'));
@@ -145,6 +146,16 @@ function Shell() {
       .then((r) => setProfile(r.profile))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+  }, []);
+
+  /* ustozning shaxsiy havolasi (?invite=token) — ochilgan zahoti guruhga qo'shiladi */
+  useEffect(() => {
+    if (!hasBackend || !isInTelegram()) return;
+    const token = new URLSearchParams(window.location.search).get('invite');
+    if (!token) return;
+    call<any>('invite_join', { token })
+      .then((r) => { if (r?.ok) popup(`✅ «${r.teacher ?? 'Ustoz'}» guruhiga qo‘shildiڭىز`); })
+      .catch(() => { /* havola active bo'lmasa — jim */ });
   }, []);
 
   useEffect(() => {
@@ -308,16 +319,18 @@ function Shell() {
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
     ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
     { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
+    ...(role === 'student' ? [{ to: '/qa', icon: '❓', name: 'Savol-javob' }] : []),
   ];
 
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
       {/* fon qatlami: Madina / oq / qora / o'z rasmi (uslub fonida ko'rinmaydi) */}
       <div className="app-bg" aria-hidden="true" />
-      {/* yuqori chap: profil surati + yonida bitta ikonka. Boshqa tugma yo'q. */}
+      {/* yuqori chap: profil surati + yonida bitta ikonka. Profil bosilganda —
+          ko'rinish/fon sozlamalari ochiladi (tepadagi oq blocking yo'q, fon 100%). */}
       <header className="tg-header sticky top-0 z-30">
         <div className="hg">
-          <button className="prof" onClick={() => { setProfOpen(true); haptic('light'); }} aria-label="profil, natijalar va o‘rin">
+          <button className="prof" onClick={() => { setProfOpen(true); haptic('light'); }} aria-label="profil va ko'rinish">
             <img
               src={avatarUrl(profile?.first_name, profile?.photo_url || st?.photo_url)}
               className="avatar w-10 h-10" alt="" decoding="async"
@@ -351,6 +364,13 @@ function Shell() {
               )}
             </div>
 
+            <button className="menu-row" style={{ width: '100%', marginTop: 4 }}
+              onClick={() => { setProfOpen(false); haptic('light'); nav('/look'); }}>
+              <span className="menu-ic">🎨</span>
+              <span className="flex-1 text-left">Ko‘rinish · uslub va fon</span>
+              <span className="menu-go">›</span>
+            </button>
+
             <div className="stat-row">
               <button className="stat" onClick={() => { setProfOpen(false); haptic('light'); nav('/results'); }}>
                 <span className="stat-k">Reytingdagi o‘rningiz</span>
@@ -379,12 +399,6 @@ function Shell() {
               </div>
             )}
 
-            <button className="menu-row" style={{ width: '100%', marginTop: 10 }}
-              onClick={() => { setProfOpen(false); haptic('light'); nav('/look'); }}>
-              <span className="menu-ic">🎨</span>
-              <span className="flex-1 text-left">Ko‘rinish · uslub va fon</span>
-              <span className="menu-go">›</span>
-            </button>
             <button className="act-close" onClick={() => setProfOpen(false)}>Yopish</button>
           </div>
         </div>
@@ -473,6 +487,7 @@ function Shell() {
             <Route path="/chat" element={<ChatPage role={role} />} />
             <Route path="/results" element={<StudentResults />} />
             <Route path="/finance" element={<StudentFinance />} />
+            <Route path="/qa" element={<StudentQa />} />
             <Route path="/tests" element={<Tests />} />
             <Route path="/lessons" element={<StudentLessons />} />
             <Route path="/recitation" element={<Recitation />} />

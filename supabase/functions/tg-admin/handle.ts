@@ -199,15 +199,21 @@ async function groupsList(me: any) {
 }
 
 async function groupSave(me: any, body: any) {
-  requireAdmin(me);
+  requireStaff(me);
   if (!body.name) throw new HttpError(400, 'Guruh nomi kerak');
+  // ustoz faqat o'z guruhlarini boshqaradi — teacher_id o'ziga toiletiladi
+  const teacherId = me.role === 'admin' ? (body.teacherId || null) : me.id;
   const payload = {
     name: body.name,
     course_id: body.courseId || null,
-    teacher_id: body.teacherId || null,
+    teacher_id: teacherId,
     schedule: body.schedule ?? null,
   };
   if (body.id) {
+    if (me.role !== 'admin') {
+      const { data: own } = await sb.from('groups').select('id,teacher_id').eq('id', body.id).maybeSingle();
+      if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
+    }
     const { data, error } = await sb.from('groups').update(payload).eq('id', body.id).select().single();
     if (error) throw new HttpError(500, error.message);
     await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_updated', entity: 'group', entity_id: body.id });
@@ -221,7 +227,11 @@ async function groupSave(me: any, body: any) {
 }
 
 async function groupMembersSet(me: any, body: any) {
-  requireAdmin(me);
+  requireStaff(me);
+  if (me.role !== 'admin') {
+    const { data: own } = await sb.from('groups').select('id,teacher_id').eq('id', body.groupId).maybeSingle();
+    if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
+  }
   const ids: string[] = body.studentIds ?? [];
   await sb.from('group_members').delete().eq('group_id', body.groupId);
   if (ids.length) {
@@ -237,6 +247,96 @@ async function groupMembersSet(me: any, body: any) {
   return { ok: true, count: ids.length };
 }
 
+/* ---------------- USTOZ: shaxsiy sozlamalar ---------------- */
+/** ustozning kurs narxi — uning guruhlariga biriktirilgan kurs (yoki faol kurs) */
+async function teacherCourseGet(me: any) {
+  requireStaff(me);
+  let courseId: string | null = null;
+  if (me.role !== 'admin') {
+    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', me.id)
+      .not('course_id', 'is', null).limit(1).maybeSingle();
+    courseId = g?.course_id ?? null;
+  }
+  if (!courseId) {
+    const { data: c } = await sb.from('courses').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle();
+    courseId = c?.id ?? null;
+  }
+  if (!courseId) return { course_id: null, title: '', price_uzs: 0 };
+  const { data: c } = await sb.from('courses').select('id,title,price_uzs').eq('id', courseId).maybeSingle();
+  return { course_id: c?.id ?? null, title: c?.title ?? '', price_uzs: Number(c?.price_uzs ?? 0) };
+}
+
+async function teacherCourseSet(me: any, body: any) {
+  requireStaff(me);
+  const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0)));
+  if (me.role !== 'admin') {
+    // ustoz faqat o'z kursining narxini o'zgartira oladi
+    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', me.id)
+      .not('course_id', 'is', null).limit(1).maybeSingle();
+    const courseId = g?.course_id ?? body.courseId;
+    if (!courseId) throw new HttpError(400, 'Kurs topilmadi — avval guruh yarating');
+    const { data: c } = await sb.from('courses').select('id').eq('id', courseId).maybeSingle();
+    if (!c) throw new HttpError(404, 'Kurs topilmadi');
+    await sb.from('courses').update({ price_uzs: price }).eq('id', courseId);
+  } else {
+    const courseId = body.courseId;
+    if (!courseId) throw new HttpError(400, 'courseId kerak');
+    await sb.from('courses').update({ price_uzs: price }).eq('id', courseId);
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'course_price_set', entity: 'course', entity_id: body.courseId ?? null, meta: { price_uzs: price } });
+  return { ok: true, price_uzs: price };
+}
+
+/** ustozning shaxsiy havolasi (o'z talabalarini qo'shish uchun) */
+async function teacherLinkGet(me: any) {
+  requireStaff(me);
+  let token = String(me.teacher_token ?? '').trim();
+  if (!token) {
+    token = 't_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    await sb.from('profiles').update({ teacher_token: token }).eq('id', me.id);
+  }
+  const appUrl = Deno.env.get('WEBAPP_URL') ?? '';
+  const link = appUrl ? `${appUrl.replace(/\/$/, '')}/?invite=${token}` : `/?invite=${token}`;
+  return { token, link };
+}
+
+/** admin — muayyan ustozning shaxsiy havolasini olar (yangi ustoz qilganda) */
+async function adminTeacherLink(me: any, body: any) {
+  requireAdmin(me);
+  const { data: t } = await sb.from('profiles').select('id,teacher_token,first_name,last_name').eq('id', body.userId).maybeSingle();
+  if (!t) throw new HttpError(404, 'Ustoz topilmadi');
+  let token = String(t.teacher_token ?? '').trim();
+  if (!token) {
+    token = 't_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    await sb.from('profiles').update({ teacher_token: token }).eq('id', t.id);
+  }
+  const appUrl = Deno.env.get('WEBAPP_URL') ?? '';
+  const link = appUrl ? `${appUrl.replace(/\/$/, '')}/?invite=${token}` : `/?invite=${token}`;
+  return { token, link, name: `${t.first_name} ${t.last_name}`.trim() };
+}
+
+/** havola bilan kelgan o'quvchi — ustozning guruhiga qo'shiladi */
+async function inviteJoin(me: any, body: any) {
+  const token = String(body.token ?? '').trim();
+  if (!token) throw new HttpError(400, 'Havola topilmadi');
+  const { data: teacher } = await sb.from('profiles').select('id,role,first_name,last_name').eq('teacher_token', token).maybeSingle();
+  if (!teacher || teacher.role !== 'teacher') throw new HttpError(404, 'Havola faol emas — ustoz bilan bog‘laning');
+  let groupId: string | null = null;
+  const { data: g } = await sb.from('groups').select('id').eq('teacher_id', teacher.id).order('created_at').limit(1).maybeSingle();
+  if (g) {
+    groupId = g.id;
+  } else {
+    const { data: ng } = await sb.from('groups').insert({ name: `${teacher.first_name} — guruh`, teacher_id: teacher.id }).select('id').single();
+    groupId = ng.id;
+    await sb.from('chat_rooms').insert({ kind: 'group', group_id: groupId, title: `${teacher.first_name} — umumiy chat` });
+  }
+  const { error } = await sb.from('group_members').upsert({ group_id: groupId, student_id: me.id }, { onConflict: 'group_id,student_id' });
+  if (error) throw new HttpError(500, error.message);
+  const { data: room } = await sb.from('chat_rooms').select('id').eq('group_id', groupId).maybeSingle();
+  if (room) await sb.from('chat_room_members').upsert({ room_id: room.id, profile_id: me.id }, { onConflict: 'room_id,profile_id' }).catch(() => null);
+  return { ok: true, group: groupId, teacher: `${teacher.first_name} ${teacher.last_name}`.trim() };
+}
+
 /* ---------------- DARSLAR ---------------- */
 async function modulesList(me: any) {
   requireStaff(me);
@@ -246,9 +346,12 @@ async function modulesList(me: any) {
 
 async function teacherLessons(me: any) {
   requireStaff(me);
-  const { data } = await sb.from('lessons')
-    .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,is_published,modules(title),tasks(id,kind,title,deadline_at,max_score)')
+  let q = sb.from('lessons')
+    .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,is_published,teacher_id,modules(title),tasks(id,kind,title,deadline_at,max_score)')
     .order('order_index');
+  // tenant izolyatsiya: ustoz faqat o'z darsini + umumiy (admin) darslarni ko'radi, admin — hammasini
+  if (me.role !== 'admin') q = q.or(`teacher_id.eq.${me.id},teacher_id.is.null`);
+  const { data } = await q;
   return data ?? [];
 }
 
@@ -301,6 +404,7 @@ async function lessonSave(me: any, body: any) {
   const { data, error } = await sb.from('lessons').insert({
     ...payload,
     module_id: moduleId,
+    teacher_id: me.role === 'admin' ? (body.teacherId || null) : me.id,
     order_index: Number(body.orderIndex ?? ((last?.order_index ?? 0) + 1)),
   }).select().single();
   if (error) throw new HttpError(500, error.message);
@@ -486,6 +590,84 @@ async function adDelete(me: any, body: any) {
   return { ok: true };
 }
 
+/* ---------------- OBONA NARXI VA TO'LOV KARTASI ---------------- */
+const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+
+/** app_settings (system jadval) dan qiymat o'qish — loader'dagi kabi raw REST */
+async function appSetting(key: string): Promise<any> {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/app_settings?key=eq.${key}&select=value&limit=1`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
+    });
+    const j: any = await r.json();
+    return j?.[0]?.value ?? null;
+  } catch { return null; }
+}
+
+/** faol kurs obuna narxi + muddati + to'lov kartasi */
+async function adminPlansGet(me: any) {
+  requireAdmin(me);
+  const { data: course } = await sb.from('courses').select('price_uzs,subscription_days,title')
+    .eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const card = await appSetting('payment_card');
+  return {
+    price_uzs: course?.price_uzs ?? 0,
+    subscription_days: course?.subscription_days ?? 30,
+    title: course?.title ?? null,
+    card: card?.dataUrl ?? null,
+  };
+}
+
+/** obuna narxi va muddatini o'zgartirish (faqat admin) */
+async function adminPlansSet(me: any, body: any) {
+  requireAdmin(me);
+  const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0) || 0));
+  const days = Math.min(3650, Math.max(1, Math.round(Number(body.subscription_days ?? 30) || 30)));
+  const { data: course } = await sb.from('courses').select('id').eq('is_active', true)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!course) throw new HttpError(404, 'Faol kurs topilmadi');
+  await sb.from('courses').update({ price_uzs: price, subscription_days: days }).eq('id', course.id);
+  await sb.from('audit_logs').insert({
+    actor_id: me.id, action: 'subscription_price_set', entity: 'course', entity_id: course.id,
+    meta: { price_uzs: price, subscription_days: days },
+  });
+  return { ok: true, price_uzs: price, subscription_days: days };
+}
+
+/** to'lov kartasi — admin yuklaydigan rasm (data URL) */
+async function adminCardGet(me: any) {
+  requireAdmin(me);
+  const card = await appSetting('payment_card');
+  return { card: card?.dataUrl ?? null, updated_at: card?.updated_at ?? null };
+}
+
+async function adminCardSet(me: any, body: any) {
+  requireAdmin(me);
+  const dataUrl = String(body.card ?? '').trim();
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(dataUrl)) {
+    throw new HttpError(400, 'Rasm bo‘lishi kerak (png/jpg/webp)');
+  }
+  const b64 = dataUrl.split(',')[1] ?? '';
+  // ~2.5 MB limit
+  if (b64.length > 3_400_000) throw new HttpError(400, 'Rasm juda katta (2.5 MB dan kam bo‘lishi kerak)');
+  const value = { dataUrl, updated_at: new Date().toISOString() };
+  try {
+    await fetch(`${SB_URL}/rest/v1/app_settings`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify([{ key: 'payment_card', value }]),
+    });
+  } catch (e) {
+    throw new HttpError(500, 'Kartani saqlay olmadim: ' + String(e));
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'payment_card_set', entity: 'app_settings', entity_id: 'payment_card' });
+  return { ok: true, card: dataUrl };
+}
+
 /* ---------------- ROUTER ---------------- */
 export default async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -506,6 +688,11 @@ export default async function handle(req: Request): Promise<Response> {
       groups_list: groupsList,
       group_save: groupSave,
       group_members_set: groupMembersSet,
+      teacher_course_get: teacherCourseGet,
+      teacher_course_set: teacherCourseSet,
+      teacher_link_get: teacherLinkGet,
+      admin_teacher_link: adminTeacherLink,
+      invite_join: inviteJoin,
       modules_list: modulesList,
       teacher_lessons: teacherLessons,
       lesson_save: lessonSave,
@@ -517,6 +704,10 @@ export default async function handle(req: Request): Promise<Response> {
       admin_payment_review: adminPaymentReview,
       admin_analytics: adminAnalytics,
       subscription_set: subscriptionSet,
+      admin_plans_get: adminPlansGet,
+      admin_plans_set: adminPlansSet,
+      admin_card_get: adminCardGet,
+      admin_card_set: adminCardSet,
       ad_list: adList,
       ad_all: adAll,
       ad_save: adSave,

@@ -794,9 +794,7 @@ export default function StudentLessons() {
   const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
   const ring = 119.4; // 2πr, r = 19
   const nextLesson =
-    lessons.find((l: any) => l.unlocked && !l.completed) ??
-    lessons.find((l: any) => l.unlocked) ??
-    null;
+    lessons.find((l: any) => !l.completed) ?? null;
 
   return (
     <div className="space-y-3">
@@ -854,11 +852,6 @@ export default function StudentLessons() {
             <span className="tile-t">So‘z o‘yini</span>
             <span className="tile-s">Lug‘atni mustahkamlash</span>
           </button>
-          <button className="tile tile-yt" onClick={() => { haptic('light'); nav('/youtube'); }}>
-            <span className="tile-ico">▶️</span>
-            <span className="tile-t">YouTube darslari</span>
-            <span className="tile-s">Barcha video darslar bir joyda</span>
-          </button>
         </div>
       )}
 
@@ -909,12 +902,11 @@ export default function StudentLessons() {
         {g.items.map(({ l, i }) => (
           <button
             key={l.id}
-            disabled={!l.unlocked}
             onClick={() => { setOpenId(l.id); haptic(); }}
-            className={`lcard ${l.completed ? 'done' : ''} ${l.unlocked ? '' : 'locked'}`}
+            className={`lcard ${l.completed ? 'done' : ''}`}
           >
             <span className="lcard-num">
-              {l.completed ? '✓' : l.unlocked ? i + 1 : '🔒'}
+              {l.completed ? '✓' : i + 1}
             </span>
             <span className="lcard-body">
               <span className="lcard-title">{l.title}</span>

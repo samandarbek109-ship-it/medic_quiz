@@ -1,43 +1,33 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { call, fmtDate, fmtDateTime, timeAgo, fixUrl } from '../lib/api';
+import { call, fmtDate, fmtDateTime, fixUrl } from '../lib/api';
 import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
-import Leaderboard from '../components/Leaderboard';
-import Games from './Games';
 import PlanCard from '../components/PlanCard';
 
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
 
-// 4 ta yirik bo'lim — qolgani ichida (tugmalar ko'payib ketmasin)
+/* ---------------- USTOZ: sozlamalar faqat ----------------
+   O'quvchilarning har bir harakati (savol-javob, faollik, reyting) bu yerda
+   ko'rinmaydi — ustozni chalg'itmaydi. Faqat boshqaruv + shaxsiy sozlamalar:
+   darslar, testlar, jonli dars, so'rovnoma va sozlamalar (guruh, narx, havola). */
 const SECTIONS: Section[] = [
-  { id: 'check', label: 'Tekshiruv', icon: 'check' },
-  { id: 'content', label: 'Darslar', icon: 'book' },
+  { id: 'lessons', label: 'Darslar', icon: 'book' },
+  { id: 'tests', label: 'Testlar', icon: 'check' },
   { id: 'live', label: 'Jonli', icon: 'video' },
-  { id: 'people', label: "O'quvchilar", icon: 'people' },
-  { id: 'games', label: 'O‘yinlar', icon: 'grid' },
+  { id: 'polls', label: 'So‘rovnoma', icon: 'grid' },
+  { id: 'settings', label: 'Sozlamalar', icon: 'person' },
 ];
-const SUBS: Record<string, Section[]> = {
-  check: [{ id: 'queue', label: 'Navbat', icon: '' }, { id: 'proctor', label: 'Proktoring', icon: '' }],
-  content: [{ id: 'lessons', label: 'Darslar', icon: '' }, { id: 'tests', label: 'Testlar', icon: '' }],
-  live: [{ id: 'live', label: 'Jonli dars', icon: '' }, { id: 'polls', label: 'So‘rovnoma', icon: '' }],
-  people: [{ id: 'students', label: 'Ro‘yxat', icon: '' }, { id: 'rating', label: 'Reyting', icon: '' }],
-};
 
 export default function TeacherPanel() {
-  const [sec, setSec] = useState('check');
-  const [tab, setTab] = useState('queue');
-  const queue = useApi<any>('teacher_queue', {}, { pollMs: 15000 });
+  const [sec, setSec] = useState('lessons');
   const sessions = useApi<any[]>('teacher_sessions', {}, { pollMs: 20000 });
   const pick = (id: string) => {
     haptic();
     setSec(id);
-    const first = SUBS[id]?.[0]?.id;
-    if (first) setTab(first);
   };
   // bo'limlar tepada tugma qatori bo'lib chiqmaydi — menyu oynasidan tanlanadi
   useEffect(() => {
@@ -47,73 +37,150 @@ export default function TeacherPanel() {
   return (
     <div className="space-y-3">
       <PlanCard />
-      {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
-      {sec === 'games' && <Games />}
-      {sec !== 'games' && tab === 'queue' && <QueueTab q={queue} />}
-      {sec !== 'games' && tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
-      {sec !== 'games' && tab === 'tests' && <TestsManager />}
-      {sec !== 'games' && tab === 'rating' && <Leaderboard />}
-      {sec !== 'games' && tab === 'live' && <LiveTab s={sessions} />}
-      {sec !== 'games' && tab === 'polls' && <PollTab />}
-      {sec !== 'games' && tab === 'students' && <StudentsTab />}
-      {sec !== 'games' && tab === 'proctor' && <ProctorTab q={queue} />}
+      {sec === 'lessons' && <LessonsManager />}
+      {sec === 'tests' && <TestsManager />}
+      {sec === 'live' && <LiveTab s={sessions} />}
+      {sec === 'polls' && <PollTab />}
+      {sec === 'settings' && <SettingsTab />}
     </div>
   );
 }
 
-function QueueTab({ q }: any) {
-  const [form, setForm] = useState<Record<string, any>>({});
-  if (q.loading) return <Spinner />;
-  if (q.error) return <ErrorBox text={q.error} onRetry={q.reload} />;
-  const recs = q.data?.recitations ?? [];
+/* ---------------- SOZLAMALAR: guruhlar · kurs narxi · shaxsiy havola ---------------- */
+function SettingsTab() {
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 30000 });
+  const [openGroups, setOpenGroups] = useState(false);
+  const [price, setPrice] = useState('');
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [link, setLink] = useState<string>('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const course = useApi<any>('teacher_course_get', {}, { pollMs: 60000 });
 
-  async function review(id: string, status: string) {
-    const f = form[id] ?? {};
+  useEffect(() => {
+    if (course.data) setPrice(String(course.data.price_uzs ?? 0));
+  }, [course.data]);
+
+  async function savePrice() {
+    setPriceBusy(true);
     try {
-      await call('teacher_review', {
-        recitationId: id, status,
-        score: Number(f.score ?? 0), stars: Number(f.stars ?? (status === 'approved' ? 1 : 0)),
-        feedback: f.feedback ?? '',
-      });
-      notifyHaptic('success'); popup('Baholandi ✅'); q.reload();
+      await call('teacher_course_set', { price_uzs: Math.max(0, Math.round(Number(price) || 0)) });
+      notifyHaptic('success');
+      popup('Kurs narxi saqlandi ✅');
+      course.reload();
     } catch (e: any) { popup(e.message); }
+    finally { setPriceBusy(false); }
+  }
+
+  async function getLink() {
+    setLinkBusy(true);
+    try {
+      const r: any = await call('teacher_link_get', {});
+      setLink(r?.link ?? '');
+      if (r?.link) { copyLink(r.link); popup('Shaxsiy havola nusxalandi ✅'); }
+    } catch (e: any) { popup(e.message); }
+    finally { setLinkBusy(false); }
   }
 
   return (
     <div className="space-y-3">
-      {recs.length === 0 && <Empty text="Tekshiruv navbati bo'sh" />}
-      {recs.map((r: any) => (
-        <div key={r.id} className="card p-3 space-y-2">
-          <div className="flex justify-between text-xs">
-            <span className="font-semibold">{r.profiles?.first_name} {r.profiles?.last_name}</span>
-            <span className="text-tg-hint">{fmtDateTime(r.created_at)} · {r.duration_sec}s</span>
+      {/* guruhlar */}
+      <div className="card p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-semibold">Guruhlar</p>
+            <p className="text-[11px] text-tg-hint mt-0.5">
+              O'z guruhingizni boshqaring — o'quvchilar shu guruhga qo'shiladi.
+            </p>
           </div>
-          <p className="text-[11px] text-tg-hint">{r.tasks?.title}</p>
-          {r.video_url && <video src={r.video_url} controls className="w-full rounded-lg max-h-56 bg-black" />}
-          <div className="flex gap-2">
-            <input placeholder="Ball" type="number" className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), score: e.target.value } })} />
-            <input placeholder="★1-3" type="number" min={1} max={3} className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), stars: e.target.value } })} />
-            <input placeholder="Izoh" className="flex-1 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), feedback: e.target.value } })} />
-          </div>
-          <div className="flex gap-2">
-            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg tint-ok text-ok text-xs">Tasdiqlash</button>
-            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg tint-bad text-bad text-xs">Rad etish</button>
-          </div>
+          <button onClick={() => { setOpenGroups((v) => !v); haptic('light'); }}
+            className="btn-ghost px-3 py-2 text-[12.5px]">{openGroups ? 'yopish' : '+ guruh'}</button>
         </div>
-      ))}
-      <div className="card p-3">
-        <p className="text-xs text-tg-hint mb-2">Oxirgi test natijalari</p>
-        {(q.data?.attempts ?? []).length === 0 && <p className="text-xs text-tg-hint">Hali yo'q</p>}
-        {(q.data?.attempts ?? []).map((a: any) => (
-          <div key={a.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
-            <span>{a.profiles?.first_name} · {a.tests?.title}</span>
-            <span className="text-tg-accent">{a.score}/{a.max_score} {a.status === 'auto_finished' && '🚨'}</span>
+        {openGroups && <GroupForm onDone={() => groups.reload()} />}
+        {(groups.data ?? []).length === 0 && !openGroups && (
+          <p className="text-[12px] text-tg-hint">Hali guruh yo'q — «+ guruh» tugmasidan yarating.</p>
+        )}
+        {(groups.data ?? []).map((g: any) => (
+          <div key={g.id} className="flex items-center justify-between rounded-xl bg-tg-surface px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold truncate">{g.name}</p>
+              <p className="text-[11px] text-tg-hint">
+                {(g.group_members ?? []).length} o'quvchi · {g.schedule ?? 'jadval yo‘q'}
+              </p>
+            </div>
+            <button onClick={() => { haptic('light'); popup(`«${g.name}» — ${(g.group_members ?? []).length} o'quvchi`); }}
+              className="text-[11px] px-2 py-1 rounded-lg tint-btn text-tg-accent">a'zolar</button>
           </div>
         ))}
       </div>
+
+      {/* kurs narxi */}
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Kurs narxi</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            O'z kursingiz narxini belgilang — o'quvchilar to'lov sahifasida ko'radi.
+          </p>
+        </div>
+        {course.data?.title && <p className="text-[11px] text-tg-hint">Kurs: {course.data.title}</p>}
+        <div className="flex gap-2">
+          <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)}
+            className="flex-1 bg-tg-surface rounded-xl px-3 py-2.5 text-[14px]" />
+          <button onClick={savePrice} disabled={priceBusy}
+            className="btn-primary px-4 py-2.5 text-[13px] font-semibold disabled:opacity-50">
+            {priceBusy ? 'Saqlanmoqda…' : 'Saqlash'}
+          </button>
+        </div>
+      </div>
+
+      {/* shaxsiy havola */}
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Shaxsiy havola</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            Bu havola o'z talabalaringizga bering — ular ilova orqali sizning guruhingizga qo'shiladi.
+          </p>
+        </div>
+        {link && (
+          <div className="rounded-xl bg-tg-surface px-3 py-2 text-[12px] break-all text-tg-hint">{link}</div>
+        )}
+        <button onClick={getLink} disabled={linkBusy}
+          className="btn-ghost w-full py-2.5 text-[13px] font-medium disabled:opacity-50">
+          {linkBusy ? 'Olingan…' : link ? '🔄 Yangi havola olish' : '🔗 Shaxsiy havola olish'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- guruh yaratish ---------------- */
+function GroupForm({ onDone }: { onDone: () => void }) {
+  const [name, setName] = useState('');
+  const [schedule, setSchedule] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function create() {
+    if (!name.trim()) return popup('Guruh nomini kiriting');
+    setBusy(true);
+    try {
+      await call('group_save', { name, schedule: schedule || null });
+      notifyHaptic('success');
+      popup('Guruh yaratildi ✅');
+      setName(''); setSchedule('');
+      onDone();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="space-y-2 rounded-xl bg-tg-surface p-3">
+      <input value={name} onChange={(e) => setName(e.target.value)}
+        placeholder="Guruh nomi (masalan 102-guruh)"
+        className="w-full bg-tg-surface rounded-lg px-3 py-2 text-[13px]" />
+      <input value={schedule} onChange={(e) => setSchedule(e.target.value)}
+        placeholder="Jadval (Du/Cho/Ju 18:00)"
+        className="w-full bg-tg-surface rounded-lg px-3 py-2 text-[12px]" />
+      <button onClick={create} disabled={busy}
+        className="btn-primary w-full py-2 text-[13px] font-semibold disabled:opacity-50">
+        {busy ? 'Yaratilmoqda…' : 'Guruh yaratish'}
+      </button>
     </div>
   );
 }
@@ -266,11 +333,6 @@ function LiveTab({ s }: any) {
   if (s.error) return <ErrorBox text={s.error} onRetry={s.reload} />;
   const sessions = s.data ?? [];
 
-  async function waive(a: any) {
-    try { await call('teacher_waive', { attendanceId: a.id, studentId: a.student_id }); notifyHaptic('success'); popup('Jarima bekor qilindi'); s.reload(); }
-    catch (e: any) { popup(e.message); }
-  }
-
   return (
     <div className="space-y-3">
       <div className="card p-3 space-y-2">
@@ -294,6 +356,11 @@ function LiveTab({ s }: any) {
           <p className="text-[11px] text-tg-hint">
             Xona avtomatik yaratiladi (meet.jit.si) — o‘quvchi ilovadan chiqmasdan video darsga kiradi.
             Xohlasangiz o‘z Jitsi havolangizni qo‘yishingiz mumkin.
+          </p>
+        ) : form.provider === 'meet' ? (
+          <p className="text-[11px] text-tg-hint">
+            Google Meet havolasini qo‘ying — o‘quvchilarga <b>ilova ichida xona</b> (Jitsi) avtomatik tayinlanadi,
+            Google Meet blocking/503 bo‘lsa ham darsni vaqtida o‘tish mumkin.
           </p>
         ) : null}
         <div className="flex gap-2">
@@ -375,88 +442,6 @@ function LiveTab({ s }: any) {
               <span className="chip tint-warn text-warn text-[11px]">havola yo‘q</span>
             )}
           </div>
-          {(x.attendance ?? []).length === 0 && <p className="text-[11px] text-tg-hint">Davomat yo'q</p>}
-          {(x.attendance ?? []).map((a: any) => (
-            <div key={a.id} className="flex items-center justify-between text-xs py-1">
-              <span>{a.profiles?.first_name} {a.profiles?.last_name}</span>
-              <span className="flex items-center gap-2">
-                <span className={a.status === 'present' ? 'text-ok' : a.status === 'late' ? 'text-warn' : 'text-bad'}>
-                  {a.status} · {a.duration_minutes} daq{a.penalty_points ? ` · −${a.penalty_points}` : ''}
-                </span>
-                {a.penalty_points > 0 && <button onClick={() => waive(a)} className="text-tg-accent">bekor qilish</button>}
-              </span>
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function StudentsTab() {
-  const pupils = useApi<any[]>('teacher_students', {}, { pollMs: 30000 });
-  const nav = useNavigate();
-  // oxirgi faollik — bitta so'rovda (chat_seen)
-  const [seen, setSeen] = useState<Record<string, { online: boolean; lastSeen: string | null }>>({});
-  const ids = (pupils.data ?? []).map((u: any) => u.id).join(',');
-  useEffect(() => {
-    if (!ids) return;
-    let dead = false;
-    call<any>('chat_seen', { userIds: ids.split(',') })
-      .then((r) => { if (!dead) setSeen(r?.seen ?? {}); })
-      .catch(() => { /* jim */ });
-    return () => { dead = true; };
-  }, [ids]);
-
-  if (pupils.loading) return <Spinner />;
-  if (pupils.error) return <ErrorBox text={pupils.error} onRetry={pupils.reload} />;
-  const list = (pupils.data ?? []).filter((u: any) => u.role === 'student');
-  if (!list.length) return <Empty text="O'quvchilar yo'q — ular botga kirganda paydo bo'ladi" />;
-
-  async function dm(u: any) {
-    try { await call('chat_dm_open', { userId: u.id }); haptic(); nav('/chat'); }
-    catch (e: any) { notifyHaptic('error'); popup(e.message); }
-  }
-
-  return (
-    <div className="space-y-2">
-      {list.map((u: any) => (
-        <div key={u.id} className="card p-3 flex items-center gap-2">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold truncate flex items-center gap-1.5">
-              {u.first_name} {u.last_name}
-              {seen[u.id]?.online && <span className="w-2 h-2 rounded-full bg-green-500" title="onlayn" />}
-            </p>
-            <p className="text-[11px] text-tg-hint truncate">
-              @{u.username ?? '—'}{u.group ? ` · ${u.group}` : ''}
-            </p>
-            <p className="text-[11px] truncate">
-              {seen[u.id]?.online
-                ? <span className="text-green-500 font-medium">● hozir onlayn</span>
-                : <span className="text-tg-hint">oxirgi faollik: {timeAgo(seen[u.id]?.lastSeen)}</span>}
-              <span className="text-tg-hint"> · obuna {fmtDate(u.subscription_end)}</span>
-            </p>
-          </div>
-          <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent text-[11px]">💬 yozish</button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ProctorTab({ q }: any) {
-  if (q.loading) return <Spinner />;
-  const logs = q.data?.proctoring ?? [];
-  return (
-    <div className="space-y-2">
-      {logs.length === 0 && <Empty text="Proktoring hodisalari yo'q" />}
-      {logs.map((l: any) => (
-        <div key={l.id} className="card p-3 text-xs flex justify-between">
-          <div>
-            <p className="font-semibold text-warn">{l.event}</p>
-            <p className="text-tg-hint">{l.profiles?.first_name} {l.profiles?.last_name}</p>
-          </div>
-          <span className="text-tg-hint">{fmtDateTime(l.created_at)}</span>
         </div>
       ))}
     </div>

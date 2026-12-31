@@ -86,6 +86,31 @@ Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
   yangilash (reload+boot) va test/dars sinxroni (fullsync). Cloudflare Workers
   Builds ham shu ildiz `package.json`/`wrangler.toml` orqali yashil bo‘ladi.
 
+**v25 (2026-12-31):**
+
+- **Ustoz paneli — boshqaruvga o'tkazildi.** O'quvchilar bajarganlari chiqib turmaydigan
+   antiguo ko‘rinish o‘rnida faqat boshqaruv bo‘limlari: **Darslar · Testlar · Jonli ·
+   So'rovnoma · O'quvchilar** (ichida: Savol-javob / Ro'yxat / Reyting).
+- **Dars ostidagi 3 tugma (botda):** `📄 Sahifa` (bitta bosa ochiladi) ·
+  `📝 Test` (bosilgan zahoti boshlanadi) · `❓ Savol` (savol-javob yozish boshlanadi).
+  Ortiqcha va takroriy tugmalar yo'q.
+- **Vaqtli guruh testlari:** savollar ketma-ket, har biri test vaqti (default 40 soniya)
+  dan keyin avtomatik o'tib ketadi. Vaqtni **bot orqali** o'zgartirasiz:
+  `/vaqt` (ro'yxat) · `/vaqt 3 40` (3-testga 40 soniya).
+- **Savol-javob:** o'quvchi `❓ Savol` tugmasidan savol yozadi → ustoz paneli
+  (Savol-javob) yoki `/javob <id> matn` orqali javob yozadi → javob o'quvchiga Telegram
+  bilan yetib boradi. O'quvchi javoblarni `/qa` (Savol-javob) bo‘limidan ko'radi.
+- **Admin — obuna narxi va karta:** Obunalar → Tariflar bo‘limida obuna narxi va
+  muddati o'zgartiriladi, to'lov karta rasm yuklanadi — o'quvchilar to'lov sahifasida
+  ko'radi. O'quvchilar to'lov qilib **chek rasmini** yuklashda davom etadi (admin
+  To'lovlar bo‘limida tasdiqlaydi).
+- **Meet 503 tuzatildi:** Google Meet sessiyasiga kirish endi **ilova ichida xona
+  (Jitsi)** orqali avtomatik — Telegram ichida meet.google.com 503/blocked bo'lsa ham
+  darsga vaqtida kirish mumkin.
+- **Migration:** `supabase/migrations/0005_quiz_vaqt_qa_card.sql` (SQL Editor'da bir
+  marta yuboring) + `supabase/config.toml` (tg-bot maxDuration 900s — vaqtli test
+  butunlay o'tishi uchun).
+
 **Birinchi kirgan foydalanuvchi avtomatik `admin` bo'ladi**, keyingilar `student`.
 Token hech qachon repo'ga yozilmaydi — faqat Supabase secret sifatida saqlanadi.
 
@@ -123,14 +148,16 @@ copy/paste/contextmenu blok, oyna almashinuvi qayd etiladi → 3 ogohlantirish =
 **Yodlash:** faqat ilova ichida `MediaRecorder` bilan yozish (galereyadan yuklash yo'q), 2 daqiqa
 limit, `recitations` bucketiga yuklanadi, o'qituvchi navbatiga tushadi.
 
-**O'qituvchi:** tekshiruv navbati (ball/yulduz/izoh), dars qo'shish, davomat + jarimani bekor qilish,
-proktoring jurnali.
+**O'qituvchi (boshqaruv panel):** Darslar (qo'shish/tahrirlash), Testlar, Jonli dars
+(rejalashtirish/efir), So'rovnoma, O'quvchilar (Savol-javob javob yozish, ro'yxat, reyting),
+davomat + jarimani bekor qilish, proktoring jurnali.
 
 **Admin panel (5 bo'lim):**
 - **A'zolar** — kim ro'yxatdan o'tgani, izlash/filtrlash, rol berish, bloklash, obunani +30 kun uzaytirish, DM ochish
 - **Guruhlar** — guruh yaratish, o'qituvchi biriktirish, a'zolarni checkbox bilan boshqarish (chat avtomatik sinxron)
 - **Darslar** — to'liq CRUD: modul, video/PDF havola, davomiylik, muddat, vazifa (task/test/yodlash)
-- **Moliya** — cheklarni ko'rish/tasdiqlash, obuna avtomatik uzayadi + bot xabari
+- **Moliya** — cheklarni ko'rish/tasdiqlash, obuna avtomatik uzayadi + bot xabari;
+  **Tariflar** sub-tabi — obuna narxi/muddatini o'zgartirish + to'lov karta yuklash
 - **Analitika** — statistika, tushum, qarzdorlar, audit jurnali
 - Adminlar `Ustoz` tabidan o'qituvchi panelining barcha imkoniyatlariga ham ega.
 

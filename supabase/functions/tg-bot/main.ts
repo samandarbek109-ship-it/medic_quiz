@@ -182,6 +182,8 @@ async function bootOwnerCommands() {
         { command: 'test', description: 'Interaktiv test' },
         { command: 'natija', description: 'Chat reytingi' },
         { command: 'javoblar', description: 'Kim nima belgiladi' },
+        { command: 'vaqt', description: 'Test vaqtini o‘zgartirish' },
+        { command: 'savollar', description: 'Kutilayotgan savollar' },
       ],
     });
   } catch { /* menyu — best effort */ }
@@ -325,7 +327,7 @@ async function isChatAdmin(chatId: number, userId: number): Promise<boolean> {
 /* ---------------- interaktiv test (tugmali) ---------------- */
 const LETTER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-async function sendQuizButton(chatId: number, q: any, prefix: string, explanation?: string): Promise<boolean> {
+async function sendQuizButton(chatId: number, q: any, prefix: string, explanation?: string, openPeriod = 1800): Promise<boolean> {
   const opts: string[] = (q.options ?? []).map((o: any) => cut(String(o), 60)).slice(0, 8);
   if (opts.length < 2) return false;
   const correct = Math.max(0, Math.min(opts.length - 1, Number(q.correct_index ?? 0)));
@@ -337,7 +339,7 @@ async function sendQuizButton(chatId: number, q: any, prefix: string, explanatio
     correct_option_id: correct,
     is_anonymous: false,
     allow_multiple_answers: false,
-    open_period: 1800,
+    open_period: Math.min(86400, Math.max(5, Math.round(openPeriod))),
     ...(explanation ? { explanation: cut(explanation, 190), explanation_parse_mode: 'HTML' } : {}),
   });
   const pollId = String(r?.result?.poll?.id ?? '');
@@ -357,6 +359,31 @@ async function findLesson(no: number): Promise<any | null> {
   return list.find((l: any) => Number(l.order_index) === no)
     ?? list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title)))
     ?? null;
+}
+
+/** faqat aynan shu darsni o‘chiradi — boshqa darslar, testlar bazasi va
+    boshqa narsalarga tegmaydi. (tasks / lesson_progress — shu darsga tegadi,
+    bu to‘g‘ri: ular shu darsga tegishli.) */
+async function deleteLesson(chatId: number, no: number, prof: any) {
+  const lesson = await findLesson(no);
+  if (!lesson) {
+    await api('sendMessage', { chat_id: chatId, text: `❌ ${no}-dars topilmadi — o‘chirilmadi. Dars raqamini tekshiring.` });
+    return;
+  }
+  const { error } = await sb.from('lessons').delete().eq('id', lesson.id);
+  if (error) {
+    await api('sendMessage', { chat_id: chatId, text: `❌ O‘chirishda xatolik: ${cut(String(error.message), 160)}` });
+    return;
+  }
+  await sb.from('audit_logs').insert({
+    actor_id: prof?.id ?? null, action: 'lesson_deleted', entity: 'lesson', entity_id: lesson.id,
+  }).catch(() => { /* jim */ });
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>${cut(String(lesson.title), 60)}</b> o‘chirildi — faqat shu dars o‘chirildi, boshqasi qoldi.`,
+    parse_mode: 'HTML',
+    reply_markup: kb(),
+  });
 }
 
 /** dars raqami yoki "<kitob>-<dars>" bo'yicha testlar ro'yxati */
@@ -498,6 +525,17 @@ async function testIdsFor(dars: number, bookNo = 0): Promise<string[]> {
   return [...ids];
 }
 
+/** savolning testidan guruh test vaqtini (soniya) o'qiydi — admin /vaqt bilan o'zgartirgan */
+async function quizSecFor(testId: string): Promise<number> {
+  const id = String(testId ?? '').trim();
+  if (!id) return 40;
+  try {
+    const { data } = await sb.from('tests').select('quiz_sec').eq('id', id).maybeSingle();
+    const v = Math.round(Number((data as any)?.quiz_sec ?? 0));
+    return Math.min(900, Math.max(5, v || 40));
+  } catch { return 40; }
+}
+
 async function runQuiz(chatId: number, args: string[]) {
   const spec = String(args[0] ?? '').replace(/[^\d-]/g, '');
   const nums = args.map((a) => Number(String(a).replace(/[^\d]/g, ''))).filter((n) => !!n);
@@ -546,11 +584,17 @@ async function runQuiz(chatId: number, args: string[]) {
   const lesson = dars && !bookNo ? await findLesson(dars) : null;
   const title = bookNo ? `${bookNo}-kitob · ${dars}-dars` : (lesson?.title ?? `dars ${dars || 'aralash'}`);
 
+  // har bir savolning vaqti (soniya) — test o'zidan o'zligicha o'qiladi
+  const secs: number[] = [];
+  for (const q of chosen) secs.push(await quizSecFor(String(q.test_id ?? '')));
+  const firstSec = secs[0] ?? 40;
+
   await api('sendMessage', {
     chat_id: chatId,
     text:
       `📝 <b>Interaktiv test</b> — ${title}\n` +
-      `${chosen.length} ta savol · tugmani bosing, javob darhol tekshiriladi.\n` +
+      `${chosen.length} ta savol · har bir savol <b>${firstSec} soniyadan keyin</b> avtomatik o‘tib ketadi.\n` +
+      `Tugmani bosing, javob darhol tekshiriladi.\n` +
       `Javobdan keyin: /natija — reyting · /javoblar — kim nima belgiladi`,
     parse_mode: 'HTML',
   });
@@ -560,14 +604,30 @@ async function runQuiz(chatId: number, args: string[]) {
     lesson_id: lesson?.id ?? null,
     question_ids: chosen.map((q: any) => q.id),
   });
-  logEvt(chatId, 'quiz_start', `${title} · ${chosen.length} savol`);
+  logEvt(chatId, 'quiz_start', `${title} · ${chosen.length} savol · ${firstSec}s`);
 
+  /* ketma-ket, vaqt bilan: 1-savol → kut → 2-savol → … (vaqtni /vaqt buyrug'i o'zgartiradi) */
+  const runStart = Date.now();
+  const LIMIT_MS = 780_000; // 13 daqiqa — edge function timeout (900s) dan pastda qolamiz
   let n = 0;
   for (const q of chosen) {
+    if (Date.now() - runStart > LIMIT_MS) {
+      logEvt(chatId, 'quiz_timeout', `${n}/${chosen.length} savol yuborildi`);
+      break;
+    }
     n += 1;
-    await sendQuizButton(chatId, q, `${n}. `);
-    await sleep(280);
+    await sendQuizButton(chatId, q, `${n}. `, undefined, secs[n - 1] ?? firstSec);
+    if (n < chosen.length) {
+      logEvt(chatId, 'quiz_wait', `${n}/${chosen.length} · ${secs[n - 1] ?? firstSec}s`);
+      await sleep((secs[n - 1] ?? firstSec) * 1000);
+    }
   }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>Test tugadi</b> — ${n} ta savol yuborildi.\n` +
+      `🏅 Reyting: <code>/natija</code> · kim nima belgilagan: <code>/javoblar</code>`,
+    parse_mode: 'HTML',
+  });
 }
 
 async function onQuizAnswer(cq: any, qId: string, idxRaw: string) {
@@ -632,6 +692,235 @@ async function maybeFinishRun(chatId: number, questionId: string) {
     }
     break;
   }
+}
+
+/* ---------------- savol-javob yozish (❓ Savol tugma) ----------------
+   O'quvchi dars ostidagi «❓ Savol» tugmasi bosa → shaxsiy chatda savol yozish boshlanadi.
+   Savol yozilgach ustoz/adminga Telegram xabari + ilova paneli orqali boradi,
+   ustoz javob yozgan zahoti javob o'quvchiga yetkaziladi. */
+async function staffTelegramIds(): Promise<number[]> {
+  const { data } = await sb.from('profiles').select('telegram_id').in('role', ['admin', 'teacher']);
+  return (data ?? []).map((p: any) => Number(p.telegram_id)).filter((n: number) => !!n);
+}
+
+/** «N» yoki «2-5» bo'yicha dars row (sendLesson mantig'iga o'xshash) */
+async function lessonRowByArg(arg: string): Promise<any | null> {
+  const raw = String(arg ?? '').trim();
+  const bookMatch = raw.match(/(\d{1,2})\s*[-–—]\s*(\d{1,3})/);
+  const bookNo = bookMatch ? Number(bookMatch[1]) : 0;
+  const no = bookMatch ? Number(bookMatch[2]) : (Number(raw.replace(/[^\d]/g, '')) || 1);
+  const { data: all } = await sb.from('lessons').select('id,title,order_index').order('order_index').limit(800);
+  const rows: any[] = all ?? [];
+  return (bookNo
+    ? rows.find((l: any) => String(l.title ?? '').replace(/\s+/g, ' ').startsWith(`${bookNo}-kitob · ${no}-dars`))
+    : rows.find((l: any) => Number(l.order_index) === no)
+      ?? rows.find((l: any) => new RegExp(`^${no}\s*-\s*dars`, 'i').test(String(l.title ?? '')))
+  ) ?? null;
+}
+
+/** o'quvchining savol yozilmagan (pending) threadi */
+async function pendingQa(userId: number): Promise<any | null> {
+  const { data: prof } = await sb.from('profiles').select('id').eq('telegram_id', userId).maybeSingle();
+  if (!prof) return null;
+  const { data } = await sb.from('qa_threads')
+    .select('id,lesson_id')
+    .eq('student_id', prof.id).eq('status', 'pending').is('question', null)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return data ?? null;
+}
+
+/** «❓ Savol» tugma bosildi — savol yozish sessiyasini boshlaydi */
+async function startQa(chatId: number, arg: string, userId: number, isPrivate: boolean): Promise<void> {
+  const dmChat = isPrivate ? chatId : userId;
+  const lesson = await lessonRowByArg(arg);
+  const { data: prof } = await sb.from('profiles').select('id,first_name').eq('telegram_id', userId).maybeSingle();
+  if (!prof) {
+    await api('sendMessage', {
+      chat_id: dmChat,
+      text: 'Avval ilovadan kirib ro‘yxatdan o‘ting (yoki bu chatga <code>/start</code> yuboring) — keyin savol yozishingiz mumkin.',
+      parse_mode: 'HTML', reply_markup: kbFor(dmChat),
+    });
+    return;
+  }
+  if (!lesson) {
+    await api('sendMessage', {
+      chat_id: dmChat,
+      text: 'Bu dars topilmadi. Misol: <code>/dars 3</code> yoki <code>/dars 2-5</code>.',
+      parse_mode: 'HTML', reply_markup: kbFor(dmChat),
+    });
+    return;
+  }
+  const { data: thread } = await sb.from('qa_threads')
+    .insert({ student_id: prof.id, lesson_id: lesson.id, chat_id: chatId, question: null, status: 'pending' })
+    .select('id').single();
+  const r: any = await api('sendMessage', {
+    chat_id: dmChat,
+    text:
+      `❓ <b>${lesson.order_index}-dars bo‘yicha savol yozing</b>\n\n` +
+      `Savolingizni bu xabarga reply qilib (yoki shu chatda yozib) yuboring — ustozga darhol boradi,` +
+      ` javob sizga shu yerda chiqadi ✅`,
+    parse_mode: 'HTML',
+    reply_markup: kbFor(dmChat),
+  });
+  if (r?.ok && r?.result?.message_id) {
+    await sb.from('qa_prompts').insert({ thread_id: thread.id, chat_id: dmChat, message_id: r.result.message_id });
+  }
+  logEvt(chatId, 'qa_start', `${lesson.order_index}-dars`);
+}
+
+/** savol keldi — saqlab ustozga yetkazadi */
+async function finishQaQuestion(thread: any, chatId: number, fromId: number, text: string): Promise<boolean> {
+  const q = cut(String(text).trim(), 1500);
+  if (!q) return false;
+  await sb.from('qa_threads').update({ question: q }).eq('id', thread.id);
+  const { data: prof } = await sb.from('profiles').select('first_name,last_name,username').eq('telegram_id', fromId).maybeSingle();
+  const name = [prof?.first_name, prof?.last_name].filter(Boolean).join(' ') || prof?.username || 'O‘quvchi';
+  const { data: lesson } = await sb.from('lessons').select('title,order_index').eq('id', thread.lesson_id).maybeSingle();
+  await notifyStaff(
+    `🙋 <b>${name}</b> savol yozdi · ${lesson?.order_index ?? ''}-dars\n\n` +
+    `<b>Savol:</b> ${cut(q, 700)}\n\n` +
+    `Javob: ilova → Ustoz → Savol-javob (yoki <code>/javob ${thread.id}</code>)`,
+  );
+  logEvt(chatId, 'qa_question', cut(q, 80));
+  return true;
+}
+
+async function notifyStaff(text: string) {
+  const ids = await staffTelegramIds();
+  await Promise.all(ids.map((id) =>
+    api('sendMessage', { chat_id: id, text, parse_mode: 'HTML' }).catch(() => null)));
+}
+
+/** kelib tushgan xabar — savol bo'lsa saqlaydi (yoki e'tiborsiz qoldiradi) */
+async function captureQaQuestion(chatId: number, fromId: number, msg: any): Promise<boolean> {
+  if (!msg) return false;
+  const isPrivate = String(msg.chat?.type ?? '') === 'private';
+  if (isPrivate) {
+    // shaxsiy chat: pending thread bo'lsa — matnli xabar savol hisoblanadi
+    const text = String(msg.text ?? msg.caption ?? '').trim();
+    if (!text || text.startsWith('/')) return false;
+    const pending = await pendingQa(fromId);
+    if (!pending) return false;
+    return finishQaQuestion(pending, chatId, fromId, text);
+  }
+  // guruh: bizning «savolni reply qilib yozing» xabariga reply qilinsa
+  const replyId = msg.reply_to_message?.message_id;
+  const text = String(msg.text ?? msg.caption ?? '').trim();
+  if (!replyId || !text || text.startsWith('/')) return false;
+  const { data: prompt } = await sb.from('qa_prompts')
+    .select('thread_id')
+    .eq('chat_id', chatId).eq('message_id', replyId).limit(1).maybeSingle();
+  if (!prompt) return false;
+  const { data: prof } = await sb.from('profiles').select('id').eq('telegram_id', fromId).maybeSingle();
+  if (!prof) return false;
+  const { data: thread } = await sb.from('qa_threads').select('id').eq('id', prompt.thread_id).maybeSingle();
+  if (!thread || thread.student_id !== prof.id || thread.question) return false;
+  return finishQaQuestion(thread, chatId, fromId, text);
+}
+
+/** ustoz/admin javob yozadi — o'quvchiga yetkaziladi */
+async function answerQa(staffId: number, threadId: string, answer: string): Promise<boolean> {
+  const ans = cut(String(answer ?? '').trim(), 2000);
+  if (!ans) return false;
+  const { data: thread } = await sb.from('qa_threads')
+    .select('id,student_id,question,status').eq('id', threadId).maybeSingle();
+  if (!thread) return false;
+  if (thread.status === 'answered') {
+    await api('sendMessage', { chat_id: staffId, text: 'Bu savolga allaqachon javob yozilgan.' });
+    return false;
+  }
+  await sb.from('qa_threads').update({
+    answer: ans, status: 'answered', answered_at: new Date().toISOString(), teacher_id: staffId,
+  }).eq('id', thread.id);
+  const { data: prof } = await sb.from('profiles').select('telegram_id,first_name').eq('id', thread.student_id).maybeSingle();
+  if (prof?.telegram_id) {
+    await api('sendMessage', {
+      chat_id: prof.telegram_id,
+      text: `✅ <b>Savolingizga javob</b>\n\n❓ ${cut(String(thread.question ?? ''), 500)}\n\n✔️ ${ans}`,
+      parse_mode: 'HTML', reply_markup: kbFor(prof.telegram_id),
+    });
+  }
+  logEvt(staffId, 'qa_answer', cut(ans, 80));
+  return true;
+}
+
+/** /savollar — ustoz/admin: kutilayotgan savollar ro'yxati */
+async function sendQaList(chatId: number): Promise<void> {
+  const { data } = await sb.from('qa_threads')
+    .select('id,question,created_at,profiles!qa_threads_student_id_fkey(first_name,last_name),lessons(title,order_index)')
+    .eq('status', 'pending').is('question', 'not.null')
+    .order('created_at', { ascending: false }).limit(20);
+  if (!(data ?? []).length) {
+    await api('sendMessage', { chat_id: chatId, text: '📭 Kutilayotgan savollar yo‘q 👍' });
+    return;
+  }
+  const lines = (data ?? []).map((t: any, i: number) =>
+    `${i + 1}. <b>${t.lessons?.order_index ?? ''}-dars</b> · ${t.profiles?.first_name ?? ''}\n` +
+    `<code>${t.id}</code>\n${cut(String(t.question ?? ''), 300)}`);
+  for (let i = 0; i < lines.length; i += 2) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `🙋 <b>Kutilayotgan savollar</b> (${(data ?? []).length})\n\n${lines.slice(i, i + 2).join('\n\n')}`,
+      parse_mode: 'HTML',
+    });
+  }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: 'Javob: <code>/javob &lt;id&gt; &lt;javob matni&gt;</code> — ilova → Ustoz → Savol-javob tabidan ham yozish mumkin.',
+    parse_mode: 'HTML',
+  });
+}
+
+/** /vaqt — ustoz/admin: har bir testning guruh test vaqti (soniya) */
+async function sendVaqtList(chatId: number): Promise<void> {
+  const { data } = await sb.from('tests')
+    .select('id,title,quiz_sec,lessons(order_index)')
+    .eq('is_active', true).order('created_at').limit(100);
+  if (!(data ?? []).length) {
+    await api('sendMessage', { chat_id: chatId, text: 'Testlar yo‘q — avval /tuz yoki quiz-bank bilan test yarating.' });
+    return;
+  }
+  const lines = (data ?? []).map((t: any, i: number) =>
+    `${i + 1}. ${t.lessons?.order_index ?? ''}-dars · ${cut(String(t.title ?? ''), 40)} — <b>${t.quiz_sec ?? 40} soniya</b>`);
+  for (let i = 0; i < lines.length; i += 12) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `⏱ <b>Test vaqtlari</b> (guruh testida har bir savol uchun)\n\n${lines.slice(i, i + 12).join('\n')}`,
+      parse_mode: 'HTML',
+    });
+  }
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: 'O‘zgartirish: <code>/vaqt &lt;son&gt; &lt;soniya&gt;</code> — masalan <code>/vaqt 3 40</code>',
+    parse_mode: 'HTML',
+  });
+}
+
+async function setVaqt(chatId: number, numRaw: string, secRaw: string): Promise<void> {
+  const num = Number(String(numRaw ?? '').replace(/[^\d]/g, ''));
+  const sec = Math.round(Number(String(secRaw ?? '').replace(/[^\d]/g, '')));
+  if (!num || !sec) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: 'Misol: <code>/vaqt 3 40</code> — 3-testning har bir savol vaqtini 40 soniyaga o‘rnatish.',
+      parse_mode: 'HTML',
+    });
+    return;
+  }
+  const { data: tests } = await sb.from('tests')
+    .select('id,title,quiz_sec').eq('is_active', true).order('created_at').limit(200);
+  const target = (tests ?? [])[num - 1];
+  if (!target) {
+    await api('sendMessage', { chat_id: chatId, text: `${num}-test topilmadi — /vaqt ni ko‘ring.` });
+    return;
+  }
+  await sb.from('tests').update({ quiz_sec: Math.min(900, Math.max(5, sec)) }).eq('id', target.id);
+  logEvt(chatId, 'quiz_time_set', `${num}-test → ${sec}s`);
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>${num}-test vaqti o‘zgardi</b> — ${target.title}\n⏱ Endi har bir savol <b>${Math.min(900, Math.max(5, sec))} soniyadan keyin</b> o‘tib ketadi.`,
+    parse_mode: 'HTML',
+  });
 }
 
 /** ilovadagi haqiqiy reyting (dars progresi + testlar) — guruhga yuboriladi */
@@ -957,21 +1246,20 @@ async function sendLesson(chatId: number, arg: string) {
       ? video
       : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
     : '';
-  /* dars ostidagi 3 tugma: sahifa (Telegram ichida ochiladi) · shu darsdan test (15 savol) · natijalar */
+  /* dars ostidagi 3 tugma — ortiqchasi yo'q:
+     📄 Sahifa (bitta bosa sahifa ochiladi) · 📝 Test (bosilgan zahoti test boshlanadi) ·
+     ❓ Savol (bosilgan zahoti savol-javob yozish boshlanadi) */
   const titleMatchEarly = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
   const testArg = titleMatchEarly ? `${titleMatchEarly[1]}-${titleMatchEarly[2]}` : String(lessonRef.order_index);
   const lessonUrl = APP ? `${APP.replace(/\/$/, '')}/lessons?lesson=${lessonRef.id}` : '';
-  const openBtn: any = lessonUrl
-    ? (chatId > 0
-        ? { text: '🎬 Dars', web_app: { url: lessonUrl } } /* shaxsiy chatda — Telegram ichida ochiladi */
-        : { text: '🎬 Dars', url: lessonUrl } /* guruh/kanalda web_app ishlamaydi — havola */
-      )
-    : { text: '🎬 Dars', url: videoLink || pageLink || 'https://t.me/Medic_edupoint_bot' };
   const lessonKb = {
     inline_keyboard: [[
-      openBtn,
+      pageLink
+        ? { text: '📄 Sahifa', url: pageLink }                       /* Telegram ichida ochiladi */
+        : (lessonUrl ? { text: '📄 Sahifa', web_app: { url: lessonUrl } }
+                     : { text: '📄 Sahifa', url: pageLink || APP || 'https://t.me/Medic_edupoint_bot' }),
       { text: '📝 Test', callback_data: `ltest|${testArg}` },
-      { text: '🏆 Natijalar', callback_data: `lres|${testArg}` },
+      { text: '❓ Savol', callback_data: `qman|${testArg}` },
     ]],
   };
   const packKb = lessonKb;
@@ -1043,7 +1331,7 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
 
-  /* 3 tugma (🎬 Dars · 📝 Test · 🏆 Natijalar) darsning birinchi xabari ostida — yuqorida biriktirildi */
+  /* 3 tugma (📄 Sahifa · 📝 Test · ❓ Savol) darsning birinchi xabari ostida — yuqorida biriktirildi */
   logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
 }
 
@@ -2187,7 +2475,8 @@ const HELP = (admin: boolean) =>
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
   '/qoida 4 — 4-dars qoidalari\n' +
   '/havolalar — barcha darslarning video va sahifa havolasi\n' +
-  '/holat 3 — 3-darsda nima bor, nima yo‘q\n\n' +
+  '/holat 3 — 3-darsda nima bor, nima yo‘q\n' +
+  '/ochirish 3 — 3-darsni o‘chirish (faqat ustoz, faqat shu dars)\n\n' +
 
   '<b>Bilim sinovi</b>\n' +
   '/bellashuv 3 — jamoaviy bellashuv (A/B jamoa)\n' +
@@ -2229,6 +2518,8 @@ const HELP = (admin: boolean) =>
       '/elon nom | matn — e’lon\n' +
       '/yangila — YouTube darslari va 15 testlik bankni sinxronlash\n' +
       '/promo hammasi — barcha guruhlarga promo\n' +
+      '/vaqt — test vaqtlari ro‘yxati · /vaqt 3 40 — 3-testga 40 soniya\n' +
+      '/savollar — kutilayotgan savollar · /javob <id> matn — javob yozish\n' +
       '/debug — diagnostika\n'
     : '');
 
@@ -3005,9 +3296,18 @@ export default async function handle(req: Request): Promise<Response> {
         await runQuiz(Number(cq.message?.chat?.id ?? 0), [a, '3']);
       }
       else if (kind === 'ltest' && a) {
-        /* dars ostidagi «📝 Test» — shu darsdan 15 savol */
+        /* dars ostidagi «📝 Test» — shu darsdan 15 savol, vaqt bilan ketma-ket */
         await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'Test boshlanmoqda 📝' });
         await runQuiz(Number(cq.message?.chat?.id ?? 0), [a, '15']);
+      }
+      else if (kind === 'qman' && a) {
+        /* dars ostidagi «❓ Savol» — savol-javob yozish sessiyasi */
+        const cqChat = cq.message?.chat ?? {};
+        await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'Savol yozish boshlandi ❓' });
+        await startQa(
+          Number(cqChat.id ?? 0), a, Number(cq.from?.id ?? 0),
+          String(cqChat.type ?? '') === 'private',
+        );
       }
       else if (kind === 'lres' && a) {
         /* dars ostidagi «🏆 Natijalar» — o‘quvchilar shu darsdan qancha ball olgani */
@@ -3198,6 +3498,12 @@ export default async function handle(req: Request): Promise<Response> {
         return new Response('ok');
       }
       if ((msg.photo || msg.document) && !isCmd) return new Response('ok');
+
+      /* «❓ Savol» tugmasi bosilganda «savolni reply qilib yozing» xabari keladi —
+         unga reply qilingan savol matni AI/niyatlarga tushib qolmasin */
+      if (!isCmd && msg.reply_to_message && (await captureQaQuestion(chatId, fromId, msg))) {
+        return new Response('ok');
+      }
 
       const cmd = isCmd ? text.split(/[\s@]/)[0].toLowerCase() : '';
       const rest = isCmd ? text.replace(/^\/\w+(@\w+)?\s*/, '').trim() : text.replace(new RegExp(`@${uname}`, 'gi'), '').trim();
@@ -3400,6 +3706,26 @@ export default async function handle(req: Request): Promise<Response> {
         return new Response('ok');
       }
 
+      /* ustoz/admin: test vaqti · savol-javob */
+      if (cmd === '/vaqt') {
+        if (!canControl && !isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Test vaqtini faqat ustoz/admin o‘zgartiradi.' }); return new Response('ok'); }
+        if (/^\d+/.test(rest)) await setVaqt(chatId, rest.split(/\s+/)[0], rest.split(/\s+/)[1] ?? '');
+        else await sendVaqtList(chatId);
+        return new Response('ok');
+      }
+      if (cmd === '/savollar') {
+        if (!canControl && !isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Savollarni faqat ustoz/admin ko‘radi.' }); return new Response('ok'); }
+        await sendQaList(chatId);
+        return new Response('ok');
+      }
+      if (cmd === '/javob' && rest) {
+        if (!canControl && !isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Javobni faqat ustoz/admin yozadi.' }); return new Response('ok'); }
+        const parts = rest.split(/\s+/);
+        const okQa = await answerQa(chatId, parts[0], parts.slice(1).join(' '));
+        if (!okQa) await api('sendMessage', { chat_id: chatId, text: 'Thread topilmadi yoki javob bo‘sh. <code>/savollar</code> dan ko‘ring.' });
+        return new Response('ok');
+      }
+
       // buyruq emas → AI javob
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
       const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: rest || 'Salom' });
@@ -3495,6 +3821,24 @@ export default async function handle(req: Request): Promise<Response> {
     }
     if (cmd === '/havolalar' || cmd === '/havola' || cmd === '/linklar') { await sendAllLinks(chatId, rest); return new Response('ok'); }
     if (cmd === '/javoblar' || cmd === '/kim') { await sendWho(chatId, Number(rest) || 0); return new Response('ok'); }
+    if (cmd === '/vaqt') {
+      if (!isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Test vaqtini faqat ustoz/admin o‘zgartiradi.' }); return new Response('ok'); }
+      if (/^\d+/.test(rest)) await setVaqt(chatId, rest.split(/\s+/)[0], rest.split(/\s+/)[1] ?? '');
+      else await sendVaqtList(chatId);
+      return new Response('ok');
+    }
+    if (cmd === '/savollar') {
+      if (!isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Savollarni faqat ustoz/admin ko‘radi.' }); return new Response('ok'); }
+      await sendQaList(chatId);
+      return new Response('ok');
+    }
+    if (cmd === '/javob' && rest) {
+      if (!isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Javobni faqat ustoz/admin yozadi.' }); return new Response('ok'); }
+      const parts = rest.split(/\s+/);
+      const okQa = await answerQa(chatId, parts[0], parts.slice(1).join(' '));
+      if (!okQa) await api('sendMessage', { chat_id: chatId, text: 'Thread topilmadi yoki javob bo‘sh. <code>/savollar</code> dan ko‘ring.' });
+      return new Response('ok');
+    }
     if (cmd === '/sorovnoma') { await runPoll(chatId, rest, fromId); return new Response('ok'); }
     if (cmd === '/debug') {
       await api('sendMessage', { chat_id: chatId, text: await debugInfo(chatId, fromId, chatType), parse_mode: 'HTML' });
@@ -3569,6 +3913,52 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
     if (cmd === '/help') {
       await api('sendMessage', { chat_id: chatId, text: HELP(isStaff), parse_mode: 'HTML', reply_markup: kb() });
+      return new Response('ok');
+    }
+
+    /* savol yozish (shaxsiy chatda pending thread bo‘lsa) — AI ga tushib qolmasin */
+    if (!cmd && text.length > 0 && await captureQaQuestion(chatId, fromId, msg)) {
+      return new Response('ok');
+    }
+
+    /* dars so'rovi — «3-dars», «dars 3», «3-sahifa», «sahifa 2»: AI ga tushib
+       «guruhlarga tashlayman» deb javob bermasin — darsni shu chatda yuboramiz */
+    if (!cmd) {
+      const askM = text.match(/(\d{1,3})\s*[-–]?\s*(dars|sahifa|bet|kitob|qoida)\b/i)
+        ?? text.match(/\b(dars|sahifa|bet|kitob|qoida)\s*[-–]?\s*(\d{1,3})\b/i);
+      if (askM) {
+        const num = Number(askM[1] ?? askM[2] ?? 0) || 1;
+        await sendLesson(chatId, String(num));
+        return new Response('ok');
+      }
+      /* o‘chirish so‘rovi — faqat aynan shu dars o‘chiriladi, boshqasi emas */
+      if (/(o‘chir|ochirish|delete|o‘chir|tortish|olib tashla)/i.test(text)) {
+        const delM = text.match(/(\d{1,3})\s*[-–]?\s*(dars|sahifa|bet|kitob|qoida)\b/i)
+          ?? text.match(/\b(dars|sahifa|bet|kitob|qoida)\s*[-–]?\s*(\d{1,3})\b/i);
+        if (delM && isStaff) {
+          const num = Number(delM[1] ?? delM[2] ?? 0) || 1;
+          await deleteLesson(chatId, num, prof);
+          return new Response('ok');
+        }
+        if (isStaff) {
+          await api('sendMessage', {
+            chat_id: chatId,
+            text: 'O‘chirmoqchi bo‘lgan dars raqamini yozing: <code>o‘chir 3-dars</code> (faqat shu dars o‘chiriladi).',
+            parse_mode: 'HTML',
+            reply_markup: kb(),
+          });
+          return new Response('ok');
+        }
+        await api('sendMessage', { chat_id: chatId, text: 'O‘chirishni faqat ustoz/admin qiladi.', reply_markup: kb() });
+        return new Response('ok');
+      }
+    }
+
+    if (cmd === '/ochirish' || cmd === '/delete') {
+      if (!isStaff) { await api('sendMessage', { chat_id: chatId, text: 'O‘chirishni faqat ustoz/admin qiladi.' }); return new Response('ok'); }
+      const num = Number((rest.match(/\d{1,3}/) ?? [])[0] ?? 0) || 0;
+      if (!num) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/ochirish 3</code> — 3-dars o‘chiriladi (faqat shu dars).', parse_mode: 'HTML' }); return new Response('ok'); }
+      await deleteLesson(chatId, num, prof);
       return new Response('ok');
     }
 

@@ -27,7 +27,7 @@ const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Ilova bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
   'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin. ' +
   'MUHIM: sen o‘zing xabar yubora olmaysan — «yuborildi», «qilindi», «bajarildi» deb yozish taqiqlanadi; ' +
-  'faqat tizim bajargan amal natijasini ko‘rsatasan.';
+  'faqat tizim bajargan amal natijasini ko‘rsatasan. ' +\n  'O‘quvchi dars yoki material so‘rasa — «guruhlarga tashlayman», «hammaga yuboraman», «e‘lon qilaman» DEMA. ' +\n  'Darslarni ilovaning «Darslar» bo‘limida ochishlarini, yoki botda <code>/dars 3</code> deb yozishlarini ayt.';
 const STAFF = ['admin', 'teacher'];
 
 const json = (body: unknown, status = 200) =>

@@ -19,7 +19,13 @@ function openLink(url: string) {
   try {
     if (wa?.openLink) { wa.openLink(url); return; }
   } catch { /* ignore */ }
-  window.open(url, '_blank');
+  try { window.open(url, '_blank'); } catch { popup('Ochish mumkin emas — havolani nusxalab oling'); }
+}
+
+/** Google Meet sessiyasining ilova ichida ishlaydigan Jitsi xonasi (503/blocked asossiz) */
+function jitsiRoomUrl(s: any): string {
+  const id = String(s.id ?? 'x').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
+  return `https://meet.jit.si/mq-${id}`;
 }
 
 function providerOf(s: any): string {
@@ -185,6 +191,12 @@ export default function StudentLive() {
       if (provider === 'jitsi') {
         haptic('medium');
         setRoom({ url, title: s.title });
+      } else if (provider === 'meet') {
+        /* Google Meet Telegram ichida 503/blocked bo'lishi mumkin —
+           ilova ichida xona (Jitsi) darhol ochiladi, hech qanday 503 yo'q */
+        haptic('medium');
+        setRoom({ url: jitsiRoomUrl(s), title: s.title });
+        popup('Google Meet ishlamay qolgan holatda — ilova ichida xonaga kirasiz 🎥');
       } else {
         haptic('medium');
         setChooser({ url, title: s.title, provider, id: s.id });
@@ -266,8 +278,8 @@ export default function StudentLive() {
             <div className="sheet-grip" />
             <p className="text-[15px] font-semibold">Darsga qanday kirasiz?</p>
             <p className="text-[12px] text-tg-hint mt-0.5 mb-3">
-              {chooser.provider === 'zoom' ? 'Zoom' : 'Google Meet'} ba’zi qurilmalarda Telegram ichida ochilmaydi.
-              Ilova ichidagi xonada ham qatnashishingiz mumkin.
+              {chooser.provider === 'zoom' ? 'Zoom' : 'Google Meet'} ba’zi qurilmalarda Telegram ichida
+              ochilmaydi (xatolik mumkin). Ilova ichidagi xona — eng ishonchli yo‘l.
             </p>
             <div className="space-y-2">
               <button
@@ -357,7 +369,11 @@ export default function StudentLive() {
                       className="btn-ghost flex-1 h-11 text-[13px] font-medium">🎧 Ovoz</button>
                   )}
                   {url && (
-                    <button onClick={() => (p === 'jitsi' ? setRoom({ url, title: s.title }) : setChooser({ url, title: s.title, provider: p, id: s.id }))}
+                    <button onClick={() => (p === 'jitsi'
+                      ? setRoom({ url, title: s.title })
+                      : p === 'meet'
+                        ? setRoom({ url: jitsiRoomUrl(s), title: s.title })
+                        : setChooser({ url, title: s.title, provider: p, id: s.id }))}
                       className="btn-ghost flex-1 h-11 text-[13px] font-medium">Xonani ochish</button>
                   )}
                   <button onClick={() => copyLink(url)} className="icon-btn" aria-label="havolani nusxalash" title="Nusxalash">
@@ -388,12 +404,12 @@ export default function StudentLive() {
                     : open ? (p === 'jitsi' ? 'Darsga kirish' : `${prov.label} ochish`)
                       : now > end ? 'Dars tugagan' : 'Kirish yopiq'}
                 </button>
-                {url && p === 'jitsi' && open && (
+                {url && (p === 'jitsi' || p === 'meet') && open && (
                   <button disabled={busy === s.id}
                     onClick={async () => {
                       haptic('medium');
                       try { await call('live_join', { sessionId: s.id }); } catch { /* davomat ixtiyoriy */ }
-                      openAudioRoom({ url, title: s.title, listenOnly: !canRun });
+                      openAudioRoom({ url: p === 'meet' ? jitsiRoomUrl(s) : url, title: s.title, listenOnly: !canRun });
                       reload();
                     }}
                     className="icon-btn" style={{ height: 48, width: 48 }} aria-label="faqat tinglash" title="🎧 Tinglash">
