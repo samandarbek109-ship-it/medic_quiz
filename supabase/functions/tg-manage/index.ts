@@ -55,9 +55,24 @@ async function verifyInitData(initData: string): Promise<any> {
   throw new HttpError(401, 'initData imzosi noto`g`ri');
 }
 
+const isAssistant = (me: any) => !!me?.assistant_of;
 const requireStaff = (me: any) => {
-  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  if (!['teacher', 'admin'].includes(me.role) && !isAssistant(me)) {
+    throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  }
 };
+
+/* ---------------- USTOZ ISH MAYDONI (tenant) ---------------- */
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin' && !isAssistant(me)) return String(body?.asUserId ?? '').trim() || null;
+  return ownerOf(me);
+}
+async function groupAllowed(owner: string | null, groupId: string): Promise<boolean> {
+  if (!owner) return true;
+  const { data } = await sb.from('groups').select('id,teacher_id').eq('id', groupId).maybeSingle();
+  return !!data && data.teacher_id === owner;
+}
 
 async function notify(tgIds: (number | undefined)[], text: string) {
   if (!BOT_TOKEN) return;
@@ -75,6 +90,8 @@ async function liveSave(me: any, body: any) {
   requireStaff(me);
   if (!body.title) throw new HttpError(400, 'Jonli dars nomi kerak');
   if (!body.groupId) throw new HttpError(400, 'Guruh tanlanmagan');
+  const owner = scopeOwner(me, body);
+  if (!(await groupAllowed(owner, String(body.groupId)))) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
   const payload: any = {
     title: body.title,
     group_id: body.groupId,
@@ -102,6 +119,11 @@ async function liveSave(me: any, body: any) {
 async function liveDelete(me: any, body: any) {
   requireStaff(me);
   if (!body.sessionId) throw new HttpError(400, 'sessionId kerak');
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: cur } = await sb.from('live_sessions').select('group_id').eq('id', body.sessionId).maybeSingle();
+    if (cur && !(await groupAllowed(owner, String(cur.group_id)))) throw new HttpError(403, 'Bu dars boshqa ustoz guruhida');
+  }
   const { error } = await sb.from('live_sessions').delete().eq('id', body.sessionId);
   if (error) throw new HttpError(500, error.message);
   await sb.from('audit_logs').insert({
@@ -114,6 +136,12 @@ async function liveDelete(me: any, body: any) {
 async function moduleSave(me: any, body: any) {
   requireStaff(me);
   if (!body.title) throw new HttpError(400, 'Bo`lim nomi kerak');
+  const owner = scopeOwner(me, body);
+  if (body.id && owner) {
+    const { data: cur } = await sb.from('modules').select('id,teacher_id').eq('id', body.id).maybeSingle();
+    if (!cur) throw new HttpError(404, 'Bo`lim topilmadi');
+    if (cur.teacher_id && cur.teacher_id !== owner) throw new HttpError(403, 'Bu bo`lim boshqa ustozniki');
+  }
   let courseId = body.courseId;
   if (!courseId) {
     const { data: c } = await sb.from('courses').select('id').eq('is_active', true).limit(1).maybeSingle();
@@ -127,16 +155,24 @@ async function moduleSave(me: any, body: any) {
   }
   const { data: last } = await sb.from('modules').select('order_index').eq('course_id', courseId)
     .order('order_index', { ascending: false }).limit(1).maybeSingle();
-  const { data, error } = await sb.from('modules')
-    .insert({ title: body.title, course_id: courseId, order_index: (last?.order_index ?? 0) + 1 })
+  let newTeacherId: string | null = owner || body.teacherId || null;
+  if (!newTeacherId && me.role !== 'admin') newTeacherId = ownerOf(me);
+  const { data: created, error } = await sb.from('modules')
+    .insert({ title: body.title, course_id: courseId, order_index: (last?.order_index ?? 0) + 1, teacher_id: newTeacherId })
     .select().single();
   if (error) throw new HttpError(500, error.message);
-  return data;
+  return created;
 }
 
 async function moduleDelete(me: any, body: any) {
   requireStaff(me);
   if (!body.moduleId) throw new HttpError(400, 'moduleId kerak');
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: cur } = await sb.from('modules').select('id,teacher_id').eq('id', body.moduleId).maybeSingle();
+    if (!cur) throw new HttpError(404, 'Bo`lim topilmadi');
+    if (cur.teacher_id && cur.teacher_id !== owner) throw new HttpError(403, 'Bu bo`lim boshqa ustozniki');
+  }
   const { count } = await sb.from('lessons').select('id', { count: 'exact', head: true }).eq('module_id', body.moduleId);
   if ((count ?? 0) > 0) throw new HttpError(400, 'Bo`limda darslar bor — avval ularni o`chiring');
   const { error } = await sb.from('modules').delete().eq('id', body.moduleId);
@@ -150,7 +186,8 @@ async function chatRooms(me: any, body: any) {
   const { data: mem } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
   const gids: string[] = (mem ?? []).map((m: any) => m.group_id);
   if (me.role !== 'student') {
-    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', me.id);
+    /* yordamchi ham ustozining guruhlarini ko'radi */
+    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', ownerOf(me));
     for (const g of taught ?? []) if (!gids.includes(g.id)) gids.push(g.id);
   }
 

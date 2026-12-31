@@ -92,13 +92,35 @@ const AI_ACTIONS = new Set(['ai_chat']);
 const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 
 const ADMIN_ACTIONS = new Set([
-  'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set', 'group_leave',
+  'chat_dm_open', 'teacher_students', 'teacher_stats', 'groups_list', 'group_save', 'group_members_set', 'group_leave',
   'teacher_course_get', 'teacher_course_set', 'teacher_link_get', 'admin_teacher_link', 'invite_join',
   'modules_list', 'teacher_lessons', 'lesson_save', 'lesson_delete', 'admin_users', 'admin_set_role',
   'admin_block', 'admin_payments', 'admin_payment_review', 'admin_analytics', 'subscription_set',
-  'admin_plans_get', 'admin_plans_set', 'admin_card_get', 'admin_card_set',
+  'admin_plans_get', 'admin_plans_set', 'admin_card_get', 'admin_card_set', 'admin_teachers',
+  'admin_default_look_set', 'look_get', 'look_save', 'plans_get',
+  'assistants_list', 'assistant_add', 'assistant_remove',
   'ad_list', 'ad_all', 'ad_save', 'ad_delete',
 ]);
+
+/* ---------------- «USTOZ KABINETI» (admin uchun) ----------------
+   Admin istalgan ustoz kabinetiga kiradi: `asUserId` barcha so'rovlarga
+   qo'shiladi va server o'sha ustoz maydoni doirasida javob beradi.
+   Faqat admin uchun — server boshqa rollarda `asUserId` ni e'tiborsiz qoldiradi. */
+const AS_USER_KEY = 'mq_as_teacher';
+let asUser: { id: string; name: string } | null = null;
+try {
+  const raw = localStorage.getItem(AS_USER_KEY);
+  if (raw) asUser = JSON.parse(raw);
+} catch { /* ignore */ }
+
+export function getAsUser(): { id: string; name: string } | null { return asUser; }
+export function setAsUser(next: { id: string; name: string } | null) {
+  asUser = next;
+  try {
+    if (next) localStorage.setItem(AS_USER_KEY, JSON.stringify(next));
+    else localStorage.removeItem(AS_USER_KEY);
+  } catch { /* ignore */ }
+}
 
 /** bitta HTTP urinish (timeout bilan) */
 async function postOnce(url: string, body: string, timeoutMs: number): Promise<any> {
@@ -148,7 +170,7 @@ export async function call<T = any>(
     : STUDY_ACTIONS.has(action) ? FN_STUDY
     : MANAGE_ACTIONS.has(action) ? FN_MANAGE
       : ADMIN_ACTIONS.has(action) ? FN_ADMIN : FN_URL;
-  const body = JSON.stringify({ action, initData, ...payload });
+  const body = JSON.stringify({ action, initData, ...(asUser?.id ? { asUserId: asUser.id } : {}), ...payload });
   const tries = opts.retry === false ? 1 : 2;
   const timeoutMs = opts.timeoutMs ?? 18000;
   let lastErr: any = null;

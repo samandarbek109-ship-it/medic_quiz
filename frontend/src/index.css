@@ -3132,3 +3132,21 @@ html[data-lookbg='1'] .list {
 .qa-q { font-size: 15px; }
 .qa-opt { font-size: 13.5px; padding: 7px 10px; }
 .note-body { font-size: 15.5px; line-height: 1.65; }
+
+/* «Ustoz kabineti» rejimi — admin boshqa ustoz kabinetida ekanini ko'rsatadi */
+.cabinet-bar {
+  position: sticky;
+  top: 56px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 12px 0;
+  padding: 7px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  background: var(--tg-surface);
+  border: 1px solid var(--tg-line);
+  box-shadow: var(--tg-shadow);
+}

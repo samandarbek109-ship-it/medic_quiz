@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { call, fmtDate, fmtDateTime, fixUrl } from '../lib/api';
+import { call, fmtDate, fmtDateTime, fixUrl, fmtSum, avatarUrl, getAsUser } from '../lib/api';
 import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
-import { haptic, notifyHaptic, popup } from '../lib/telegram';
+import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import PlanCard from '../components/PlanCard';
@@ -20,6 +20,7 @@ const SECTIONS: Section[] = [
   { id: 'tests', label: 'Testlar', icon: 'check' },
   { id: 'live', label: 'Jonli', icon: 'video' },
   { id: 'polls', label: 'So‘rovnoma', icon: 'grid' },
+  { id: 'helpers', label: 'Yordamchilar', icon: 'people' },
   { id: 'settings', label: 'Sozlamalar', icon: 'person' },
 ];
 
@@ -43,6 +44,7 @@ export default function TeacherPanel() {
       {sec === 'tests' && <TestsManager />}
       {sec === 'live' && <LiveTab s={sessions} />}
       {sec === 'polls' && <PollTab />}
+      {sec === 'helpers' && <HelpersTab />}
       {sec === 'settings' && <SettingsTab />}
     </div>
   );
@@ -52,19 +54,21 @@ export default function TeacherPanel() {
 function TolovCard({ onNavigate }: { onNavigate: (sec: string) => void }) {
   const course = useApi<any>('teacher_course_get', {}, { pollMs: 60000 });
   const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
-  const students = useApi<any>('teacher_stats', {}, { pollMs: 60000 });
+  const stats = useApi<any>('teacher_stats', {}, { pollMs: 60000 });
 
   const price = course.data?.price_uzs ?? 0;
-  const groupCount = (groups.data ?? []).length;
-  const studentCount = students.data?.total_students ?? (groups.data ?? []).reduce((s: number, g: any) => s + (g.group_members ?? []).length, 0);
-  const revenue = studentCount * price;
+  const fallbackCount = (groups.data ?? []).reduce((s: number, g: any) => s + (g.group_members ?? []).length, 0);
+  const studentCount = stats.data?.total_students ?? fallbackCount;
+  const paid = Number(stats.data?.paid_students ?? 0);
+  const unpaid = Number(stats.data?.unpaid_students ?? 0);
+  const revenue = Number(stats.data?.revenue ?? 0) || studentCount * price;
 
   return (
     <div className="card p-4">
       <p className="text-sm font-semibold mb-3">💳 To'lov holati</p>
       <div className="grid grid-cols-3 gap-2">
         <div className="tint-ok rounded-xl p-3 text-center">
-          <p className="text-[11px] text-tg-hint">Narx</p>
+          <p className="text-[11px] text-tg-hint">Oylik narx</p>
           <p className="text-[15px] font-bold text-tg-accent tabular">{price ? `${price.toLocaleString()} so'm` : '—'}</p>
         </div>
         <div className="tint-btn rounded-xl p-3 text-center">
@@ -72,8 +76,23 @@ function TolovCard({ onNavigate }: { onNavigate: (sec: string) => void }) {
           <p className="text-[15px] font-bold tabular">{studentCount || '—'}</p>
         </div>
         <div className="tint-warn rounded-xl p-3 text-center">
-          <p className="text-[11px] text-tg-hint">Daromad</p>
+          <p className="text-[11px] text-tg-hint">Tushum</p>
           <p className="text-[15px] font-bold text-tg-accent tabular">{revenue ? `${revenue.toLocaleString()} so'm` : '—'}</p>
+        </div>
+      </div>
+      {/* to'lagan / to'lamagan — aniq ko'rinadi */}
+      <div className="flex gap-2 mt-2">
+        <div className="flex-1 rounded-xl tint-ok py-2 text-center">
+          <p className="text-[11px] text-tg-hint">To‘lagan</p>
+          <p className="text-[14px] font-bold text-ok tabular">{paid}</p>
+        </div>
+        <div className="flex-1 rounded-xl tint-bad py-2 text-center">
+          <p className="text-[11px] text-tg-hint">To‘lamagan</p>
+          <p className="text-[14px] font-bold text-bad tabular">{unpaid}</p>
+        </div>
+        <div className="flex-1 rounded-xl bg-tg-surface py-2 text-center">
+          <p className="text-[11px] text-tg-hint">Kutilgan</p>
+          <p className="text-[14px] font-bold tabular">{unpaid && price ? fmtSum(unpaid * price) : '—'}</p>
         </div>
       </div>
       <div className="flex gap-2 mt-3">
@@ -516,6 +535,118 @@ function LiveTab({ s }: any) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ---------------- YORDAMCHILAR ----------------
+   Ustoz o'z ish maydoniga yordamchi qo'shadi: yordamchi ustozning guruhlari,
+   darslari, testlari va o'quvchilari bilan ishlaydi (lekin tarif/to'lov yo'q).
+   Yordamchi botga /start yozgan bo'lishi kerak (profili bazada bo'lsin). */
+function HelpersTab() {
+  const me = useApi<any>('me', {}, { pollMs: 0 });
+  const isAdmin = String(me.data?.profile?.role ?? '') === 'admin';
+  const cabinet = getAsUser();
+  const enabled = !isAdmin || !!cabinet;
+  const list = useApi<any[]>(enabled ? 'assistants_list' : null, {}, { pollMs: 60000 });
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function add() {
+    if (!q.trim()) return popup('Telegram ID yoki @username kiriting');
+    setBusy(true);
+    try {
+      const r: any = await call('assistant_add', { query: q.trim() });
+      notifyHaptic('success');
+      popup(`✅ Yordamchi qo‘shildi: ${r?.first_name ?? ''} ${r?.last_name ?? ''}`.trim());
+      setQ('');
+      list.reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(u: any) {
+    confirmPopup(`«${u.first_name} ${u.last_name ?? ''}» yordamchilikdan chiqarilsinmi?`, async () => {
+      try {
+        await call('assistant_remove', { userId: u.id });
+        notifyHaptic('success');
+        popup('Chiqarildi');
+        list.reload();
+      } catch (e: any) { popup(e.message); }
+    });
+  }
+
+  async function copyLink() {
+    try {
+      const r: any = await call('teacher_link_get', {});
+      if (r?.link) { await navigator.clipboard?.writeText(r.link).catch(() => {}); popup('Havola nusxalandi ✅'); }
+    } catch (e: any) { popup(e.message); }
+  }
+
+  if (isAdmin && !cabinet) {
+    return (
+      <div className="card p-4">
+        <p className="text-sm font-semibold">👥 Yordamchilar</p>
+        <p className="text-[12px] text-tg-hint mt-1">
+          Yordamchilarni boshqarish uchun avval «Admin → Odamlar → Ustozlar» bo‘limidan
+          kerakli ustoz kabinetiga kiring («Kirish» tugmasi).
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4 space-y-2">
+        <div>
+          <p className="text-sm font-semibold">👥 Yordamchilar</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            Yordamchi sizning guruhingiz, darslaringiz va o‘quvchilaringiz bilan ishlay oladi —
+            sizning kabinetingizga o‘z Telegram akkaunti bilan kiradi. Uning shaxsiy havolasi ham
+            ishlaydi (o‘quvchi sizning guruhingizga qo‘shiladi).
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <input value={q} onChange={(e) => setQ(e.target.value)}
+            placeholder="Telegram ID yoki @username"
+            className="flex-1 bg-tg-surface rounded-xl px-3 py-2.5 text-[13px]" />
+          <button onClick={add} disabled={busy}
+            className="btn-primary px-4 py-2.5 text-[13px] font-semibold disabled:opacity-50">
+            {busy ? '…' : 'Qo‘shish'}
+          </button>
+        </div>
+        <p className="text-[11px] text-tg-hint">
+          Yordamchi avval botga <b>/start</b> yozgan bo‘lishi kerak.
+        </p>
+      </div>
+
+      {list.loading && <Spinner />}
+      {list.error && <ErrorBox text={list.error} onRetry={list.reload} />}
+      {(list.data ?? []).length === 0 && !list.loading && <Empty text="Hozircha yordamchi yo‘q" />}
+      {(list.data ?? []).map((u: any) => (
+        <div key={u.id} className="card p-3 flex items-center gap-3">
+          <img src={avatarUrl(u.first_name, u.photo_url)} className="w-9 h-9 rounded-full" alt="" />
+          <div className="flex-1 min-w-0">
+            <p className="text-[13px] font-semibold truncate">{u.first_name} {u.last_name ?? ''}</p>
+            <p className="text-[11px] text-tg-hint truncate">
+              {u.username ? `@${u.username} · ` : ''}tg {u.telegram_id}
+            </p>
+          </div>
+          <button onClick={() => remove(u)} className="px-2 py-1 rounded-lg tint-bad text-bad text-[11px]">
+            chiqarish
+          </button>
+        </div>
+      ))}
+
+      <div className="card p-4 space-y-2">
+        <p className="text-sm font-semibold">Shaxsiy havola</p>
+        <p className="text-[11px] text-tg-hint">
+          Shu havolani yordamchingizga ham bering — u orqali kelgan o‘quvchilar sizning guruhingizga qo‘shiladi.
+        </p>
+        <button onClick={copyLink} className="btn-ghost w-full py-2.5 text-[13px] font-medium">
+          🔗 Havolani nusxalash
+        </button>
+      </div>
     </div>
   );
 }

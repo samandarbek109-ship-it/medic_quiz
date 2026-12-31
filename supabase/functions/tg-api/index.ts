@@ -91,12 +91,39 @@ async function upsertProfile(tg: any) {
   return created;
 }
 
+const isAssistant = (me: any) => !!me?.assistant_of;
 const requireStaff = (me: any) => {
-  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q');
+  if (!['teacher', 'admin'].includes(me.role) && !isAssistant(me)) throw new HttpError(403, 'Ruxsat yo`q');
 };
 const requireAdmin = (me: any) => {
   if (me.role !== 'admin') throw new HttpError(403, 'Faqat admin');
 };
+
+/* ---------------- USTOZ ISH MAYDONI (tenant) ----------------
+   Ustoz / uning yordamchisi (profiles.assistant_of) faqat o'z maydonini ko'radi:
+   guruhlari, o'quvchilari, darslari, testlari. Admin — hammasini.
+   `asUserId` — admin tanlagan ustoz kabineti (o'sha maydon doirasida ishlaydi). */
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin' && !isAssistant(me)) {
+    return String(body?.asUserId ?? '').trim() || null;
+  }
+  return ownerOf(me);
+}
+async function ownedGroupIds(owner: string): Promise<string[]> {
+  const { data } = await sb.from('groups').select('id').eq('teacher_id', owner);
+  return (data ?? []).map((g: any) => String(g.id));
+}
+async function ownedStudentIds(owner: string): Promise<string[]> {
+  const gids = await ownedGroupIds(owner);
+  if (!gids.length) return [];
+  const { data } = await sb.from('group_members').select('student_id').in('group_id', gids);
+  return [...new Set((data ?? []).map((r: any) => String(r.student_id)))];
+}
+async function ownedLessonIds(owner: string): Promise<string[]> {
+  const { data } = await sb.from('lessons').select('id').eq('teacher_id', owner);
+  return (data ?? []).map((l: any) => String(l.id));
+}
 
 /* chek rasmini telegramga yuborish (multipart) */
 async function sendReceiptPhoto(tgIds: number[], bytes: Uint8Array, mime: string, caption: string) {
@@ -127,6 +154,13 @@ async function notify(tgIds: number[], text: string) {
 async function staffTelegramIds() {
   const { data } = await sb.from('profiles').select('telegram_id').in('role', ['teacher', 'admin']).eq('is_blocked', false);
   return (data ?? []).map((r: any) => r.telegram_id);
+}
+/** bitta ustoz maydonining xodimlari: ustozning o'zi + yordamchilari */
+async function ownerStaffTelegramIds(owner: string | null): Promise<number[]> {
+  if (!owner) return await staffTelegramIds();
+  const { data } = await sb.from('profiles').select('telegram_id')
+    .or(`id.eq.${owner},assistant_of.eq.${owner}`).eq('is_blocked', false);
+  return (data ?? []).map((r: any) => Number(r.telegram_id)).filter(Boolean);
 }
 
 /* ---------------- yordamchilar ---------------- */
@@ -282,6 +316,37 @@ async function liveLeave(me: any, body: any) {
   return { durationMinutes: minutes, status, penalty };
 }
 
+/* ---------------- ko'rinish (fon/uslub) ---------------- */
+/** ko'rinish: admin belgilagan standart + foydalanuvchining o'z tanlovi */
+async function lookGet(me: any) {
+  const readSetting = async (key: string) => {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?key=eq.${key}&select=value&limit=1`, {
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      });
+      const j: any = await r.json();
+      return j?.[0]?.value ?? null;
+    } catch { return null; }
+  };
+  const def = await readSetting('default_look');
+  return { default: def, mine: me.look_pref ?? null };
+}
+
+/** o'z ko'rinishini saqlash (profilga) */
+async function lookSave(me: any, body: any) {
+  const l = body?.look ?? {};
+  const themes = ['aura-day', 'aura-night', 'royal', 'sand', 'mint'];
+  const bgs = ['theme', 'madina', 'sea', 'waterfall', 'mountain', 'meadow', 'white', 'black', 'photo'];
+  const dens = ['compact', 'normal', 'large'];
+  const value = {
+    theme: themes.includes(String(l.theme)) ? String(l.theme) : 'aura-night',
+    bg: bgs.includes(String(l.bg)) ? String(l.bg) : 'theme',
+    density: dens.includes(String(l.density)) ? String(l.density) : 'normal',
+  };
+  await sb.from('profiles').update({ look_pref: value, updated_at: new Date().toISOString() }).eq('id', me.id);
+  return { ok: true, look: value };
+}
+
 /* ---------------- chat ---------------- */
 async function broadcastRoom(roomId: string, payload: Record<string, unknown> = {}, event = 'msg') {
   // Realtime push (server tomondan) — mijozda polling zaxira sifatida qoladi
@@ -300,7 +365,8 @@ async function chatRooms(me: any) {
   const { data: memberships } = await sb.from('group_members').select('group_id').eq('student_id', me.id);
   const gids = (memberships ?? []).map((m: any) => m.group_id);
   if (me.role !== 'student') {
-    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', me.id);
+    /* yordamchi ham ustozining guruhlarini ko'radi */
+    const { data: taught } = await sb.from('groups').select('id').eq('teacher_id', ownerOf(me));
     for (const g of taught ?? []) if (!gids.includes(g.id)) gids.push(g.id);
   }
   const { data: myRooms } = await sb.from('chat_room_members').select('room_id').eq('profile_id', me.id);
@@ -499,7 +565,18 @@ async function paymentReceipt(me: any, body: any) {
     method: body.method ?? 'manual', receipt_url: path, status: 'pending', period_days: body.periodDays ?? 30,
   }).select().single();
   if (error) throw new HttpError(500, error.message);
-  const staff = await staffTelegramIds();
+  /* to'lov cheki — o'quvchi ustoziga + adminlarga boradi */
+  let staff = await staffTelegramIds();
+  try {
+    const { data: gm } = await sb.from('group_members').select('groups(teacher_id)').eq('student_id', me.id).limit(5);
+    const ownerIds = [...new Set((gm ?? []).map((r: any) => r.groups?.teacher_id).filter(Boolean))];
+    if (ownerIds.length) {
+      const { data: own } = await sb.from('profiles').select('telegram_id').in('id', ownerIds as string[]);
+      const { data: asst } = await sb.from('profiles').select('telegram_id').in('assistant_of', ownerIds as string[]);
+      const extra = [...(own ?? []), ...(asst ?? [])].map((p: any) => Number(p.telegram_id)).filter(Boolean);
+      staff = [...new Set([...staff, ...extra])];
+    }
+  } catch { /* jim — asosiy ro'yxat qoladi */ }
   const caption =
     `🧾 <b>${me.first_name} ${me.last_name ?? ''}</b> to'lov cheki yubordi\n` +
     `💰 ${Number(body.amount ?? 0).toLocaleString('ru-RU')} so'm · ${body.periodDays ?? 30} kun` +
@@ -522,11 +599,19 @@ async function paymentReceipt(me: any, body: any) {
 /** ustoz/admin: kutilayotgan va barcha savol-javoblar */
 async function qaList(me: any, body: any) {
   requireStaff(me);
-  const { data } = await sb.from('qa_threads')
+  const owner = scopeOwner(me, body);
+  let q = sb.from('qa_threads')
     .select('id,question,answer,status,created_at,answered_at,student_id,teacher_id,lesson_id,profiles!qa_threads_student_id_fkey(first_name,last_name,username,telegram_id),lessons(title,order_index)')
     .eq('status', body.status ?? 'pending')
     .order('created_at', { ascending: false })
     .limit(100);
+  /* ustoz maydoni: faqat o'z o'quvchilari savollari */
+  if (owner) {
+    const ids = await ownedStudentIds(owner);
+    if (!ids.length) return [];
+    q = q.in('student_id', ids);
+  }
+  const { data } = await q;
   return data ?? [];
 }
 
@@ -535,9 +620,14 @@ async function qaAnswer(me: any, body: any) {
   requireStaff(me);
   const answer = String(body.answer ?? '').trim();
   if (!answer) throw new HttpError(400, 'Javob bo‘sh');
+  const owner = scopeOwner(me, body);
   const { data: thread } = await sb.from('qa_threads')
     .select('id,student_id,question,status').eq('id', body.threadId).maybeSingle();
   if (!thread) throw new HttpError(404, 'Savol topilmadi');
+  if (owner) {
+    const ids = await ownedStudentIds(owner);
+    if (!ids.includes(String(thread.student_id))) throw new HttpError(403, 'Bu savol boshqa ustoz o‘quvchisiniki');
+  }
   if (thread.status === 'answered') throw new HttpError(400, 'Bu savolga allaqachon javob yozilgan');
   await sb.from('qa_threads').update({
     answer, status: 'answered', answered_at: new Date().toISOString(), teacher_id: me.id,
@@ -654,6 +744,11 @@ async function proctoringLog(me: any, body: any) {
 
 async function testReset(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const ids = await ownedStudentIds(owner);
+    if (!ids.includes(String(body.studentId))) throw new HttpError(403, 'Bu o‘quvchi sizning guruhingizda emas');
+  }
   await sb.from('test_attempts').update({ status: 'reset' })
     .eq('test_id', body.testId).eq('student_id', body.studentId).in('status', ['submitted', 'auto_finished']);
   await sb.from('audit_logs').insert({ actor_id: me.id, action: 'test_reset', entity: 'test', entity_id: body.testId, meta: { studentId: body.studentId } });
@@ -684,24 +779,46 @@ async function recitationSubmit(me: any, body: any) {
 }
 
 /* ---------------- o'qituvchi ---------------- */
-async function teacherQueue(me: any) {
+async function teacherQueue(me: any, body: any) {
   requireStaff(me);
-  const { data: recs } = await sb.from('recitations')
+  const owner = scopeOwner(me, body);
+  const sids = owner ? await ownedStudentIds(owner) : null;
+  if (owner && !sids!.length) return { recitations: [], progress: [], proctoring: [], attempts: [] };
+
+  let rq = sb.from('recitations')
     .select('*, profiles(first_name,last_name,photo_url), tasks(title)')
     .eq('status', 'pending').order('created_at').limit(50);
+  if (sids) rq = rq.in('student_id', sids);
+  const { data: recs } = await rq;
   const withUrls = await Promise.all((recs ?? []).map(async (r: any) => ({ ...r, video_url: await signed('recitations', r.video_url) })));
-  const { data: progress } = await sb.from('lesson_progress')
+
+  let pq = sb.from('lesson_progress')
     .select('*, profiles(first_name,last_name), lessons(title)').order('updated_at', { ascending: false }).limit(50);
-  const { data: logs } = await sb.from('proctoring_logs')
+  if (sids) pq = pq.in('student_id', sids);
+  const { data: progress } = await pq;
+
+  let lq = sb.from('proctoring_logs')
     .select('*, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(50);
-  const { data: attempts } = await sb.from('test_attempts')
+  if (sids) lq = lq.in('student_id', sids);
+  const { data: logs } = await lq;
+
+  let aq = sb.from('test_attempts')
     .select('id,status,score,max_score,finished_at,profiles(first_name,last_name),tests(title,id)')
     .in('status', ['submitted', 'auto_finished']).order('finished_at', { ascending: false }).limit(50);
+  if (sids) aq = aq.in('student_id', sids);
+  const { data: attempts } = await aq;
   return { recitations: withUrls, progress: progress ?? [], proctoring: logs ?? [], attempts: attempts ?? [] };
 }
 
 async function teacherReview(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: rec } = await sb.from('recitations').select('student_id').eq('id', body.recitationId).maybeSingle();
+    if (!rec) throw new HttpError(404, 'Yozuv topilmadi');
+    const ids = await ownedStudentIds(owner);
+    if (!ids.includes(String(rec.student_id))) throw new HttpError(403, 'Bu yozuv boshqa ustoz o‘quvchisiniki');
+  }
   const { data, error } = await sb.from('recitations').update({
     status: body.status ?? 'approved', score: body.score ?? null, stars: body.stars ?? null,
     feedback: body.feedback ?? null, reviewed_by: me.id, reviewed_at: new Date().toISOString(),
@@ -712,22 +829,42 @@ async function teacherReview(me: any, body: any) {
   return data;
 }
 
-async function teacherSessions(me: any) {
+async function teacherSessions(me: any, body: any) {
   requireStaff(me);
-  const { data } = await sb.from('live_sessions')
+  const owner = scopeOwner(me, body);
+  let q = sb.from('live_sessions')
     .select('id,title,starts_at,duration_min,group_id,attendance(id,status,duration_minutes,penalty_points,student_id,profiles(first_name,last_name))')
     .order('starts_at', { ascending: false }).limit(20);
+  if (owner) {
+    const gids = await ownedGroupIds(owner);
+    if (!gids.length) return [];
+    q = q.in('group_id', gids);
+  }
+  const { data } = await q;
   return data ?? [];
 }
 
 async function teacherAttendance(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: s } = await sb.from('live_sessions').select('group_id').eq('id', body.sessionId).maybeSingle();
+    const gids = await ownedGroupIds(owner);
+    if (!s || !gids.includes(String(s.group_id))) throw new HttpError(403, 'Bu dars boshqa ustoz guruhiniki');
+  }
   const { data } = await sb.from('attendance').select('*, profiles(first_name,last_name,telegram_id)').eq('live_session_id', body.sessionId);
   return data ?? [];
 }
 
 async function teacherWaive(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: att } = await sb.from('attendance').select('student_id, live_session_id').eq('id', body.attendanceId).maybeSingle();
+    if (!att) throw new HttpError(404, 'Davomat topilmadi');
+    const ids = await ownedStudentIds(owner);
+    if (!ids.includes(String(att.student_id))) throw new HttpError(403, 'Bu yozuv boshqa ustoz o‘quvchisiniki');
+  }
   await sb.from('attendance').update({ waived: true, penalty_points: 0 }).eq('id', body.attendanceId);
   await sb.from('penalties').update({ waived: true, waived_by: me.id })
     .eq('student_id', body.studentId).eq('kind', 'attendance').eq('waived', false);
@@ -735,10 +872,59 @@ async function teacherWaive(me: any, body: any) {
   return { ok: true };
 }
 
-async function teacherLessons(me: any) {
+async function teacherLessons(me: any, body: any) {
   requireStaff(me);
-  const { data: lessons } = await sb.from('lessons').select('*, tasks(id,kind,title,deadline_at)').order('order_index');
+  const owner = scopeOwner(me, body);
+  let q = sb.from('lessons').select('*, tasks(id,kind,title,deadline_at)').order('order_index');
+  if (owner) q = q.or(`teacher_id.eq.${owner},teacher_id.is.null`);
+  const { data: lessons } = await q;
   return lessons ?? [];
+}
+
+/* ---------------- dars saqlash (tg-api zaxira yo'li) ----------------
+   Asosiy yo'l — tg-admin `lesson_save`; bu yerdagi nusxa eski murojaatlar uchun. */
+async function lessonSave(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (!body.title) throw new HttpError(400, 'Dars nomi kerak');
+  const payload: any = {
+    title: body.title,
+    description: body.description ?? null,
+    video_url: body.videoUrl || null,
+    pdf_url: body.pdfUrl || null,
+    duration_min: Number(body.durationMin ?? 0),
+    deadline_at: body.deadlineAt ? new Date(body.deadlineAt).toISOString() : null,
+    is_published: body.published !== false,
+  };
+  if (body.id) {
+    const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
+    if (!own) throw new HttpError(404, 'Dars topilmadi');
+    if (owner && own.teacher_id && own.teacher_id !== owner) throw new HttpError(403, 'Bu dars boshqa ustozniki');
+    if (me.role !== 'admin' && own.teacher_id && own.teacher_id !== ownerOf(me)) throw new HttpError(403, 'Bu dars boshqa ustozniki');
+    const { data, error } = await sb.from('lessons').update(payload).eq('id', body.id).select().single();
+    if (error) throw new HttpError(500, error.message);
+    await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_updated', entity: 'lesson', entity_id: body.id });
+    return data;
+  }
+  let moduleId = body.moduleId as string | undefined;
+  if (!moduleId) {
+    let mq = sb.from('modules').select('id').order('order_index');
+    if (owner) mq = mq.or(`teacher_id.eq.${owner},teacher_id.is.null`);
+    const { data: mods } = await mq.limit(10);
+    moduleId = (mods ?? [])[0]?.id;
+  }
+  if (!moduleId) throw new HttpError(400, 'Modul topilmadi');
+  const { data: last } = await sb.from('lessons').select('order_index').eq('module_id', moduleId)
+    .order('order_index', { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await sb.from('lessons').insert({
+    ...payload,
+    module_id: moduleId,
+    teacher_id: owner || body.teacherId || null,
+    order_index: Number(body.orderIndex ?? ((last?.order_index ?? 0) + 1)),
+  }).select().single();
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_created', entity: 'lesson', entity_id: data.id });
+  return data;
 }
 
 /* ---------------- admin ---------------- */
@@ -835,6 +1021,8 @@ Deno.serve(async (req) => {
       chat_send: chatSend,
       chat_read: chatRead,
       chat_delete: chatDelete,
+      look_get: lookGet,
+      look_save: lookSave,
       results,
       finance,
       payment_receipt: paymentReceipt,

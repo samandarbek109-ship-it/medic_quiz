@@ -4,6 +4,7 @@
  * hodisasi tanlangan uslubni BOSIB KETMAYDI (applyLook har doim ustun).
  */
 import { useEffect, useState } from 'react';
+import { call } from './api';
 
 export type Scheme = 'light' | 'dark';
 export type ThemeKey = 'aura-day' | 'aura-night' | 'royal' | 'sand' | 'mint';
@@ -166,13 +167,14 @@ export const BGS: { k: BgKey; name: string; hint: string }[] = [
   { k: 'photo', name: 'O‘z rasmim', hint: 'galereyadan tanlang' },
 ];
 
-/** tabiat fonlari uchun tasvir URL'lar (Unsplash — telefonga yuklanishi oson) */
+/** tabiat fonlari — ilova ichidagi mahalliy rasmlar (tashqi tarmoqsiz, tez ochiladi) */
+const BASE = import.meta.env.BASE_URL || '/';
 export const BG_IMAGES: Partial<Record<BgKey, string>> = {
-  madina: '/bg-madina.jpg',
-  sea: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1200&q=70',
-  waterfall: 'https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?w=1200&q=70',
-  mountain: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1200&q=70',
-  meadow: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=1200&q=70',
+  madina: `${BASE}bg-madina.jpg`,
+  sea: `${BASE}bg-sea.jpg`,
+  waterfall: `${BASE}bg-waterfall.jpg`,
+  mountain: `${BASE}bg-mountain.jpg`,
+  meadow: `${BASE}bg-meadow.jpg`,
 };
 
 export const DENSITIES: { k: Density; name: string; zoom: number }[] = [
@@ -183,20 +185,55 @@ export const DENSITIES: { k: Density; name: string; zoom: number }[] = [
 
 const DEF: Look = { theme: 'aura-night', bg: 'theme', density: 'normal', photo: null };
 
+/** serverdan kelgan standart ko'rinish (admin belgilaydi: app_settings.default_look) */
+let serverDefault: Look | null = null;
+
+function cleanLook(j: any, fallback: Look): Look {
+  return {
+    theme: THEME_MAP[j?.theme as ThemeKey] ? (j.theme as ThemeKey) : fallback.theme,
+    bg: BGS.some((b) => b.k === j?.bg) ? (j.bg as BgKey) : fallback.bg,
+    density: DENSITIES.some((d) => d.k === j?.density) ? (j.density as Density) : fallback.density,
+    photo: typeof j?.photo === 'string' && j.photo.startsWith('data:') ? j.photo : fallback.photo ?? null,
+  };
+}
+
+function hasLocal(): boolean {
+  try { return !!localStorage.getItem(KEY); } catch { return false; }
+}
+
 export function getLook(): Look {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEF };
-    const j = JSON.parse(raw);
-    return {
-      theme: THEME_MAP[j?.theme as ThemeKey] ? (j.theme as ThemeKey) : DEF.theme,
-      bg: BGS.some((b) => b.k === j?.bg) ? (j.bg as BgKey) : DEF.bg,
-      density: DENSITIES.some((d) => d.k === j?.density) ? (j.density as Density) : DEF.density,
-      photo: typeof j?.photo === 'string' && j.photo.startsWith('data:') ? j.photo : null,
-    };
+    if (!raw) return serverDefault ? { ...serverDefault } : { ...DEF };
+    return cleanLook(JSON.parse(raw), serverDefault ?? DEF);
   } catch {
-    return { ...DEF };
+    return serverDefault ? { ...serverDefault } : { ...DEF };
   }
+}
+
+/** serverdan kelgan ko'rinishlarni qo'llash:
+ *  · `mine` — foydalanuvchining o'z tanlovi (qurilmalar orasida ko'chadi)
+ *  · `def`  — admin belgilagan umumiy standart (yangi foydalanuvchi uchun)
+ *  Mahalliy tanlov bo'lsa — u ustun (foydalanuvchini kutilmaganda o'zgartirmaymiz). */
+export function applyRemoteLook(def: any, mine: any): Look {
+  serverDefault = def ? cleanLook(def, DEF) : null;
+  if (mine) {
+    const remote = cleanLook(mine, serverDefault ?? DEF);
+    if (!hasLocal()) {
+      save(remote);
+      applyLook(remote);
+      window.dispatchEvent(new CustomEvent('mq-look', { detail: remote }));
+      return remote;
+    }
+    return getLook();
+  }
+  if (!hasLocal()) {
+    const l = getLook();
+    applyLook(l);
+    window.dispatchEvent(new CustomEvent('mq-look', { detail: l }));
+    return l;
+  }
+  return getLook();
 }
 
 function save(l: Look) {
@@ -290,12 +327,16 @@ export function setLook(patch: Partial<Look>): Look {
   save(next);
   applyLook(next);
   window.dispatchEvent(new CustomEvent('mq-look', { detail: next }));
+  /* tanlov serverga ham yoziladi (boshqa qurilmada ham shu ko'rinish ochiladi) */
+  try {
+    void call('look_save', { look: { theme: next.theme, bg: next.bg, density: next.density } }).catch(() => {});
+  } catch { /* oflayn / guest — jim */ }
   return next;
 }
 
 export function resetLook(): Look {
   try { localStorage.removeItem(KEY); } catch { /* jim */ }
-  const l = { ...DEF };
+  const l: Look = serverDefault ? { ...serverDefault } : { ...DEF };
   save(l);
   applyLook(l);
   window.dispatchEvent(new CustomEvent('mq-look', { detail: l }));

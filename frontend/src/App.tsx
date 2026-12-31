@@ -1,7 +1,8 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { initTelegram, getTgUser, haptic, showBackButton, isInTelegram, popup } from './lib/telegram';
-import { call, hasBackend, avatarUrl } from './lib/api';
+import { call, hasBackend, avatarUrl, getAsUser, setAsUser } from './lib/api';
+import { applyRemoteLook } from './lib/look';
 import { AudioDock } from './components/AudioRoom';
 import { peek } from './lib/cache';
 import { panelSections, type PanelSection } from './lib/panelSections';
@@ -108,7 +109,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 60;
+const APP_V = 61;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -125,12 +126,20 @@ function Shell() {
     catch { return null; }
   });
   const [viewOpen, setViewOpen] = useState(false);
+  /* «ustoz kabineti» — admin boshqa ustoz maydonida ishlayotganda (lib/api dagi asUserId) */
+  const [cabinet, setCabinet] = useState<{ id: string; name: string } | null>(() => getAsUser());
   const [menuOpen, setMenuOpen] = useState(false);
   const [profOpen, setProfOpen] = useState(false);
   const [panelList, setPanelList] = useState<PanelSection[]>([]);
   const setView = (v: 'admin' | 'teacher' | 'student' | null) => {
     setViewAs(v);
     try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* ignore */ }
+    /* rol ko'rinishi o'zgarsa — «ustoz kabineti» rejimidan chiqamiz */
+    if (v !== 'teacher' && getAsUser()) {
+      setAsUser(null);
+      setCabinet(null);
+      try { localStorage.removeItem('mq_cache_v1'); } catch { /* ignore */ }
+    }
     setViewOpen(false);
     haptic('light');
   };
@@ -147,6 +156,19 @@ function Shell() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
+
+  /* serverdagi ko'rinish: admin belgilagan standart + foydalanuvchining o'z tanlovi */
+  useEffect(() => {
+    if (!hasBackend || !isInTelegram()) return;
+    call<any>('look_get')
+      .then((r) => { applyRemoteLook(r?.default, r?.mine); })
+      .catch(() => { /* keshdagi/mahalliy ko'rinish qoladi */ });
+  }, []);
+
+  /* «ustoz kabineti» (asUserId) — faqat admin uchun; boshqa rolga o'tsa tozalanadi */
+  useEffect(() => {
+    if (profile && profile.role !== 'admin' && getAsUser()) setAsUser(null);
+  }, [profile]);
 
   /* ustozning shaxsiy havolasi (?invite=token) — ochilgan zahoti guruhga qo'shiladi */
   useEffect(() => {
@@ -285,6 +307,8 @@ function Shell() {
   // faqat haqiqiy admin ko‘rinishni almashtira oladi
   const role: 'admin' | 'teacher' | 'student' = realRole === 'admin' && viewAs ? viewAs : realRole;
   const blocked = !!profile?.is_blocked;
+  const asUser = cabinet;
+  const inCabinet = realRole === 'admin' && !!asUser;
   const isChat = loc.pathname === '/chat';
   const fullName = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || 'O‘quvchi';
 
@@ -368,6 +392,7 @@ function Shell() {
                 <p className="prof-role">
                   {profile?.username ? `@${profile.username} · ` : ''}
                   {role === 'admin' ? 'admin' : role === 'teacher' ? 'o‘qituvchi' : 'o‘quvchi'}
+                  {inCabinet ? ` · ${asUser?.name} kabineti` : ''}
                 </p>
               </div>
               {realRole === 'admin' && (
@@ -450,6 +475,23 @@ function Shell() {
             </div>
             <button className="act-close" onClick={() => setMenuOpen(false)}>Yopish</button>
           </div>
+        </div>
+      )}
+
+      {inCabinet && (
+        <div className="cabinet-bar">
+          <span className="min-w-0 truncate">👁 <b>{asUser?.name}</b> kabineti</span>
+          <button
+            onClick={() => {
+              setAsUser(null);
+              setCabinet(null);
+              try { localStorage.removeItem('mq_cache_v1'); } catch { /* ignore */ }
+              /* kesh tozalangach ma'lumot yangilanadi */
+              location.reload();
+            }}
+            className="shrink-0 px-2 py-1 rounded-lg bg-tg-surface text-[11px] font-semibold">
+            Chiqish
+          </button>
         </div>
       )}
 

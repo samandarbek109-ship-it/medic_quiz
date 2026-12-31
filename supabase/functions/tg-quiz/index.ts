@@ -52,11 +52,14 @@ async function auth(req: Request, body: any) {
     if (!ok) throw new HttpError(401, 'initData imzosi noto`g`ri');
   }
   const { data: me } = await sb.from('profiles')
-    .select('id,first_name,last_name,username,photo_url,role')
+    .select('id,first_name,last_name,username,photo_url,role,assistant_of')
     .eq('telegram_id', tg.id).maybeSingle();
   if (!me) throw new HttpError(404, 'Profil topilmadi — botga /start yuboring');
   return me;
 }
+
+/* yordamchi (profiles.assistant_of) ham ustoz huquqi bilan ishlaydi */
+const isStaff = (me: any) => ['admin', 'teacher'].includes(String(me?.role ?? '')) || !!me?.assistant_of;
 
 const photo = (p?: string | null) => (!p ? null : /^https?:\/\//i.test(p) ? p : null);
 
@@ -293,7 +296,7 @@ async function lessonPoints(me: any, body: any) {
 
 /* ---------------- 3d) kim qaysi javobni belgilagan (faqat ustoz/admin) ---------------- */
 async function lessonAnswers(me: any, body: any) {
-  if (!['admin', 'teacher'].includes(String(me.role ?? ''))) {
+  if (!isStaff(me)) {
     throw new HttpError(403, 'Bu bo‘lim faqat ustoz/admin uchun');
   }
   const lessonId = String(body.lessonId ?? '');

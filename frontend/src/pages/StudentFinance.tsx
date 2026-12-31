@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { call, fileToBase64, fmtDate, fmtSum } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
-import { PLANS } from '../lib/plans';
+import { plansFrom } from '../lib/plans';
 
 const METHODS = [
   { id: 'click', label: 'Click', icon: '💳', note: 'Click → to‘lov → chek rasm' },
@@ -14,6 +14,8 @@ const METHODS = [
 export default function StudentFinance() {
   const guest = !isInTelegram();
   const { data, loading, error, reload } = useApi<any>(guest ? null : 'finance');
+  /* tariflar narxi serverdan (admin panelda o'zgartiriladi) */
+  const planInfo = useApi<any>(guest ? null : 'plans_get');
   const [now, setNow] = useState(Date.now());
   const [method, setMethod] = useState('click');
   const [busy, setBusy] = useState(false);
@@ -25,6 +27,7 @@ export default function StudentFinance() {
   if (loading) return <Spinner />;
   if (error) return <ErrorBox text={error} onRetry={reload} />;
   if (!data) return <Empty text="Ma'lumot yo'q" />;
+  const plans = plansFrom(planInfo.data?.plans);
 
   const end = data.subscription_end ? new Date(data.subscription_end).getTime() : 0;
   const diff = Math.max(0, end - now);
@@ -78,11 +81,11 @@ export default function StudentFinance() {
       <div className="space-y-2">
         <p className="sec-t px-1">Tariflar</p>
         <div className="space-y-2">
-          {PLANS.map((p) => (
+          {plans.map((p) => (
             <div key={p.key} className="tarif-card" style={{ background: p.grad }}>
               <div className="tarif-top">
                 <span className="tarif-nm">{p.name}</span>
-                <span className="tarif-pr">{fmtSum(p.price)}<i>/oy</i></span>
+                <span className="tarif-pr">{fmtSum(p.price)}<i>/{p.days} kun</i></span>
               </div>
               <p className="tarif-note">{p.note}</p>
               <ul className="tarif-list">

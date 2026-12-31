@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl, fileToBase64 } from '../lib/api';
+import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl, fileToBase64, setAsUser } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
@@ -13,7 +13,7 @@ import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
 
 /* ---------------- ADMIN: 3 ta yirik ikonka ---------------- */
-type View = 'home' | 'people' | 'subs' | 'lessons';
+type View = 'home' | 'people' | 'subs' | 'lessons' | 'look';
 
 export default function AdminPanel() {
   const [view, setView] = useState<View>('home');
@@ -30,6 +30,7 @@ export default function AdminPanel() {
         { id: 'people', label: 'Odamlar', icon: 'people' },
         { id: 'subs', label: 'Obunalar', icon: 'wallet' },
         { id: 'lessons', label: 'Darslar', icon: 'book' },
+        { id: 'look', label: 'Ko‘rinish (fon)', icon: 'spark' },
       ],
       (id: string) => go(id as View),
     );
@@ -62,7 +63,8 @@ export default function AdminPanel() {
             <button className="chip" onClick={() => go('people')}>Ustozlar</button>
             <button className="chip" onClick={() => go('subs')}>To‘lovni tasdiqlash</button>
             <button className="chip" onClick={() => go('lessons')}>Reklama qo‘yish</button>
-            <button className="chip" onClick={() => { haptic('light'); }}>Guruhlar</button>
+            <button className="chip" onClick={() => go('look')}>Ko‘rinish (fon)</button>
+            <button className="chip" onClick={() => go('people')}>Guruhlar</button>
           </div>
         </div>
       </div>
@@ -70,6 +72,15 @@ export default function AdminPanel() {
   }
 
   const back = <button className="admin-back" onClick={() => go('home')}>‹ Admin</button>;
+
+  if (view === 'look') {
+    return (
+      <div className="space-y-3">
+        {back}
+        <LookTab />
+      </div>
+    );
+  }
 
   if (view === 'people') {
     return (
@@ -152,6 +163,7 @@ function PlansTab() {
   const [days, setDays] = useState('');
   const [card, setCard] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tplans, setTplans] = useState<Record<string, { price_uzs: string; days: string }>>({});
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -160,8 +172,31 @@ function PlansTab() {
       setPrice(String(p.price_uzs ?? 0));
       setDays(String(p.subscription_days ?? 30));
       setCard(p.card ?? null);
+      const next: Record<string, { price_uzs: string; days: string }> = {};
+      for (const k of ['start', 'pro', 'business']) {
+        const v = p.plans?.[k] ?? {};
+        next[k] = { price_uzs: String(v.price_uzs ?? 0), days: String(v.days ?? 30) };
+      }
+      setTplans(next);
     }
   }, [plans.data]);
+
+  async function savePlans() {
+    setBusy(true);
+    try {
+      await call('admin_plans_set', {
+        plans: (['start', 'pro', 'business'] as const).map((k) => ({
+          plan: k,
+          price_uzs: Math.max(0, Math.round(Number(tplans[k]?.price_uzs ?? 0) || 0)),
+          days: Math.min(3650, Math.max(1, Math.round(Number(tplans[k]?.days ?? 30) || 30))),
+        })),
+      });
+      notifyHaptic('success');
+      popup('Tarif narxlari saqlandi ✅');
+      plans.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
 
   if (plans.loading && !plans.data) return <Spinner />;
   if (plans.error && !plans.data) return <ErrorBox text={plans.error} onRetry={plans.reload} />;
@@ -222,6 +257,30 @@ function PlansTab() {
         {plans.data?.title && (
           <p className="text-[11px] text-tg-hint">Kurs: {plans.data.title}</p>
         )}
+      </div>
+
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Ustoz tariflari (obuna narxlari)</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            Ustozlar obuna bo‘lish sahifasida ko‘radigan START · PRO · BUSINESS narxlari.
+          </p>
+        </div>
+        {(['start', 'pro', 'business'] as const).map((k) => (
+          <div key={k} className="grid grid-cols-[70px_1fr_80px] gap-2 items-center">
+            <span className="text-[12px] font-semibold uppercase">{k}</span>
+            <input type="number" min={0} value={tplans[k]?.price_uzs ?? ''}
+              onChange={(e) => setTplans({ ...tplans, [k]: { ...(tplans[k] ?? { days: '30' }), price_uzs: e.target.value } })}
+              placeholder="so'm" className="bg-tg-surface rounded-xl px-3 py-2 text-[13px]" />
+            <input type="number" min={1} max={3650} value={tplans[k]?.days ?? ''}
+              onChange={(e) => setTplans({ ...tplans, [k]: { ...(tplans[k] ?? { price_uzs: '0' }), days: e.target.value } })}
+              placeholder="kun" className="bg-tg-surface rounded-xl px-2 py-2 text-[13px] text-center" />
+          </div>
+        ))}
+        <button onClick={savePlans} disabled={busy}
+          className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
+          {busy ? 'Saqlanmoqda…' : 'Tarif narxlarini saqlash'}
+        </button>
       </div>
 
       <div className="card p-4 space-y-3">
@@ -373,7 +432,18 @@ function UsersTab({ role: roleFilter, plans }: { role?: 'teachers' | 'students';
                   {String(u.role) === 'teacher' && (
                     <>
                       <button onClick={() => teacherLink(u)} className="px-2 py-1 rounded-lg bg-tg-surface">🔗 havola</button>
-                      <button onClick={() => { haptic('light'); nav('/teacher'); }} className="px-2 py-1 rounded-lg tint-ok text-ok">👁 panel</button>
+                      <button
+                        onClick={() => {
+                          haptic('light');
+                          setAsUser({ id: u.id, name: `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim() || u.username || 'Ustoz' });
+                          try {
+                            localStorage.setItem('aura_view_as', 'teacher');
+                            localStorage.removeItem('mq_cache_v1');
+                          } catch { /* ignore */ }
+                          /* rol ko'rinishi ham almashadi — to'liq qayta yuklaymiz */
+                          window.location.assign(`${import.meta.env.BASE_URL || '/'}teacher`);
+                        }}
+                        className="px-2 py-1 rounded-lg tint-ok text-ok">👁 kabinet</button>
                     </>
                   )}
                   <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent">💬 yozish</button>
@@ -556,6 +626,111 @@ function StatsTab() {
             <span className="text-tg-hint">{fmtDateTime(a.created_at)}</span>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- STANDART KO'RINISH (butun ilova uchun fon/uslub/o'lcham) ----------------
+   Admin belgilaydi: yangi foydalanuvchilar shu ko'rinishni ko'radi.
+   Har bir foydalanuvchi o'zi «Ko'rinish» sahifasida o'zgartirsa — o'sha ustun turadi. */
+const LOOK_THEMES: { k: string; name: string }[] = [
+  { k: 'aura-day', name: 'Aura · kunduz' },
+  { k: 'aura-night', name: 'Aura · tun' },
+  { k: 'royal', name: 'Royal' },
+  { k: 'sand', name: 'Sand' },
+  { k: 'mint', name: 'Mint' },
+];
+const LOOK_BGS: { k: string; name: string }[] = [
+  { k: 'theme', name: 'Uslub foni' },
+  { k: 'madina', name: 'Madina' },
+  { k: 'sea', name: 'Dengiz' },
+  { k: 'waterfall', name: 'Sharshara' },
+  { k: 'mountain', name: 'Tog‘' },
+  { k: 'meadow', name: 'Dala' },
+  { k: 'white', name: 'Oq' },
+  { k: 'black', name: 'Qora' },
+];
+const LOOK_DENS: { k: string; name: string }[] = [
+  { k: 'compact', name: 'Ixcham' },
+  { k: 'normal', name: 'Qulay' },
+  { k: 'large', name: 'Katta' },
+];
+
+function LookTab() {
+  const plans = useApi<any>('admin_plans_get', {}, { pollMs: 0 });
+  const [look, setLook] = useState<{ theme: string; bg: string; density: string }>({ theme: 'aura-night', bg: 'theme', density: 'normal' });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const d = plans.data?.default_look;
+    if (d) setLook({ theme: d.theme ?? 'aura-night', bg: d.bg ?? 'theme', density: d.density ?? 'normal' });
+  }, [plans.data]);
+
+  async function save() {
+    setBusy(true);
+    try {
+      await call('admin_default_look_set', { look });
+      notifyHaptic('success');
+      popup('Standart ko‘rinish saqlandi ✅');
+      plans.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  if (plans.loading && !plans.data) return <Spinner />;
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Standart ko‘rinish</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            Yangi foydalanuvchilar ilovani shu uslub, fon va o‘lcham bilan ko‘radi.
+            Foydalanuvchi «Ko‘rinish» sahifasida o‘zgartirsa — uning tanlovi ustun bo‘ladi.
+          </p>
+        </div>
+
+        <div>
+          <p className="text-[11px] text-tg-hint mb-1.5">Uslub</p>
+          <div className="flex flex-wrap gap-1.5">
+            {LOOK_THEMES.map((t) => (
+              <button key={t.k} onClick={() => setLook({ ...look, theme: t.k })}
+                className={`px-2.5 py-1.5 rounded-xl text-[12px] ${look.theme === t.k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
+                {t.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[11px] text-tg-hint mb-1.5">Fon</p>
+          <div className="flex flex-wrap gap-1.5">
+            {LOOK_BGS.map((b) => (
+              <button key={b.k} onClick={() => setLook({ ...look, bg: b.k })}
+                className={`px-2.5 py-1.5 rounded-xl text-[12px] ${look.bg === b.k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
+                {b.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[11px] text-tg-hint mb-1.5">O‘lcham</p>
+          <div className="look-seg">
+            {LOOK_DENS.map((d) => (
+              <button key={d.k} onClick={() => setLook({ ...look, density: d.k })}
+                className={look.density === d.k ? 'on' : ''}>
+                {d.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button onClick={save} disabled={busy}
+          className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
+          {busy ? 'Saqlanmoqda…' : 'Standart ko‘rinishni saqlash'}
+        </button>
       </div>
     </div>
   );

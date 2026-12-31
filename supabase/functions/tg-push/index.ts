@@ -65,13 +65,25 @@ async function tgApi(method: string, payload: unknown): Promise<any> {
 
 const cutText = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+/* ---------------- USTOZ ISH MAYDONI (tenant) ---------------- */
+const isAssistant = (me: any) => !!me?.assistant_of;
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin' && !isAssistant(me)) return String(body?.asUserId ?? '').trim() || null;
+  return ownerOf(me);
+}
+
 async function lessonPush(me: any, body: any) {
   const lessonId = String(body.lessonId ?? '');
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
+  const owner = scopeOwner(me, body);
 
   const { data: lesson } = await sb.from('lessons')
-    .select('id,title,video_url,page_url,pdf_url,order_index').eq('id', lessonId).maybeSingle();
+    .select('id,title,video_url,page_url,pdf_url,order_index,teacher_id').eq('id', lessonId).maybeSingle();
   if (!lesson) throw new HttpError(404, 'Dars topilmadi');
+  if (owner && lesson.teacher_id && lesson.teacher_id !== owner) {
+    throw new HttpError(403, 'Bu dars boshqa ustozniki');
+  }
 
   const [{ data: note }, { data: links }] = await Promise.all([
     sb.from('lesson_notes').select('body').eq('lesson_id', lessonId).maybeSingle(),
@@ -183,9 +195,9 @@ Deno.serve(async (req) => {
     const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
     if (!initData) throw new HttpError(401, 'initData yo`q — ilovani Telegram ichida oching');
     const tg = await verifyInitData(initData);
-    const { data: me } = await sb.from('profiles').select('id,role,first_name').eq('telegram_id', tg.id).maybeSingle();
+    const { data: me } = await sb.from('profiles').select('id,role,first_name,assistant_of').eq('telegram_id', tg.id).maybeSingle();
     if (!me) throw new HttpError(404, 'Profil topilmadi — botga /start yuboring');
-    if (!['admin', 'teacher'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q');
+    if (!['admin', 'teacher'].includes(me.role) && !me.assistant_of) throw new HttpError(403, 'Ruxsat yo`q');
 
     const map: Record<string, (me: any, body: any) => Promise<unknown>> = { lesson_push: lessonPush };
     const fn = map[body.action as string];

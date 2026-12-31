@@ -97,7 +97,7 @@ async function auth(req: Request, body: any) {
   return me;
 }
 
-const isStaff = (me: any) => ['admin', 'teacher'].includes(me.role);
+const isStaff = (me: any) => ['admin', 'teacher'].includes(me.role) || !!me?.assistant_of;
 
 /* ---------------- agent profili ---------------- */
 async function agentProfile() {
@@ -218,9 +218,11 @@ async function cmd(me: any, body: any) {
   if (!text) throw new HttpError(400, 'text kerak');
   const agentId = await agentProfile();
 
-  // guruhlar (ustoz faqat o'zi dars beradigan guruhlar)
+  // guruhlar (ustoz / yordamchi faqat o'z maydonidagi guruhlar; admin — `asUserId` bilan istalgani)
+  const ownerOf = (m: any) => String(m?.assistant_of ?? m?.id ?? '');
+  const owner = me.role === 'admin' && !me?.assistant_of ? (String(body?.asUserId ?? '').trim() || null) : ownerOf(me);
   let q = sb.from('groups').select('id,name,teacher_id,chat_rooms(id)');
-  if (me.role === 'teacher') q = q.eq('teacher_id', me.id);
+  if (owner) q = q.eq('teacher_id', owner);
   const { data: groups } = await q;
   const list = (groups ?? []).map((g: any) => ({
     id: g.id, name: g.name, roomId: g.chat_rooms?.[0]?.id ?? g.chat_rooms?.id ?? null,
