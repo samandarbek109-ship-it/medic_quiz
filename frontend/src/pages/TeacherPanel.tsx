@@ -13,25 +13,27 @@ import PlanCard from '../components/PlanCard';
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
 
-// 4 ta yirik bo'lim — qolgani ichida (tugmalar ko'payib ketmasin)
+/* ---------------- USTOZ: boshqaruv bo'limlari ----------------
+   O'quvchilar bajarganlari chiqib turmaydi — faqat boshqaruv: darslar,
+   testlar, jonli dars, so'rovnoma va o'quvchilar (savol-javob, ro'yxat, reyting). */
 const SECTIONS: Section[] = [
-  { id: 'check', label: 'Tekshiruv', icon: 'check' },
-  { id: 'content', label: 'Darslar', icon: 'book' },
+  { id: 'lessons', label: 'Darslar', icon: 'book' },
+  { id: 'tests', label: 'Testlar', icon: 'check' },
   { id: 'live', label: 'Jonli', icon: 'video' },
+  { id: 'polls', label: 'So‘rovnoma', icon: 'grid' },
   { id: 'people', label: "O'quvchilar", icon: 'people' },
-  { id: 'games', label: 'O‘yinlar', icon: 'grid' },
 ];
 const SUBS: Record<string, Section[]> = {
-  check: [{ id: 'queue', label: 'Navbat', icon: '' }, { id: 'proctor', label: 'Proktoring', icon: '' }],
-  content: [{ id: 'lessons', label: 'Darslar', icon: '' }, { id: 'tests', label: 'Testlar', icon: '' }],
-  live: [{ id: 'live', label: 'Jonli dars', icon: '' }, { id: 'polls', label: 'So‘rovnoma', icon: '' }],
-  people: [{ id: 'students', label: 'Ro‘yxat', icon: '' }, { id: 'rating', label: 'Reyting', icon: '' }],
+  people: [
+    { id: 'qa', label: 'Savol-javob', icon: '' },
+    { id: 'students', label: 'Ro‘yxat', icon: '' },
+    { id: 'rating', label: 'Reyting', icon: '' },
+  ],
 };
 
 export default function TeacherPanel() {
-  const [sec, setSec] = useState('check');
-  const [tab, setTab] = useState('queue');
-  const queue = useApi<any>('teacher_queue', {}, { pollMs: 15000 });
+  const [sec, setSec] = useState('lessons');
+  const [tab, setTab] = useState('qa');
   const sessions = useApi<any[]>('teacher_sessions', {}, { pollMs: 20000 });
   const pick = (id: string) => {
     haptic();
@@ -47,73 +49,75 @@ export default function TeacherPanel() {
   return (
     <div className="space-y-3">
       <PlanCard />
-      {sec !== 'games' && <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />}
-      {sec === 'games' && <Games />}
-      {sec !== 'games' && tab === 'queue' && <QueueTab q={queue} />}
-      {sec !== 'games' && tab === 'lessons' && <LessonsManager onChanged={queue.reload} />}
-      {sec !== 'games' && tab === 'tests' && <TestsManager />}
-      {sec !== 'games' && tab === 'rating' && <Leaderboard />}
-      {sec !== 'games' && tab === 'live' && <LiveTab s={sessions} />}
-      {sec !== 'games' && tab === 'polls' && <PollTab />}
-      {sec !== 'games' && tab === 'students' && <StudentsTab />}
-      {sec !== 'games' && tab === 'proctor' && <ProctorTab q={queue} />}
+      {sec !== 'lessons' && sec !== 'tests' && sec !== 'live' && sec !== 'polls' && (
+        <SubTabs items={SUBS[sec] ?? []} value={tab} onChange={(v) => { haptic('light'); setTab(v); }} />
+      )}
+      {sec === 'lessons' && <LessonsManager />}
+      {sec === 'tests' && <TestsManager />}
+      {sec === 'live' && <LiveTab s={sessions} />}
+      {sec === 'polls' && <PollTab />}
+      {sec === 'people' && tab === 'qa' && <QaTab />}
+      {sec === 'people' && tab === 'students' && <StudentsTab />}
+      {sec === 'people' && tab === 'rating' && <Leaderboard />}
     </div>
   );
 }
 
-function QueueTab({ q }: any) {
-  const [form, setForm] = useState<Record<string, any>>({});
-  if (q.loading) return <Spinner />;
-  if (q.error) return <ErrorBox text={q.error} onRetry={q.reload} />;
-  const recs = q.data?.recitations ?? [];
+/* ---------------- savol-javob (o'quvchilar savol yozadi, ustoz javob yozadi) ---------------- */
+function QaTab() {
+  const threads = useApi<any[]>('qa_list', {}, { pollMs: 20000 });
+  const [form, setForm] = useState<Record<string, string>>({});
 
-  async function review(id: string, status: string) {
-    const f = form[id] ?? {};
+  if (threads.loading) return <Spinner />;
+  if (threads.error) return <ErrorBox text={threads.error} onRetry={threads.reload} />;
+  const list = threads.data ?? [];
+
+  async function answer(t: any) {
+    const a = (form[t.id] ?? '').trim();
+    if (!a) return popup('Javobni yozing');
     try {
-      await call('teacher_review', {
-        recitationId: id, status,
-        score: Number(f.score ?? 0), stars: Number(f.stars ?? (status === 'approved' ? 1 : 0)),
-        feedback: f.feedback ?? '',
-      });
-      notifyHaptic('success'); popup('Baholandi ✅'); q.reload();
+      await call('qa_answer', { threadId: t.id, answer: a });
+      notifyHaptic('success');
+      popup('Javob yuborildi ✅ O‘quvchiga Telegram orqali yetkazildi');
+      threads.reload();
     } catch (e: any) { popup(e.message); }
   }
 
   return (
     <div className="space-y-3">
-      {recs.length === 0 && <Empty text="Tekshiruv navbati bo'sh" />}
-      {recs.map((r: any) => (
-        <div key={r.id} className="card p-3 space-y-2">
+      <p className="text-[11px] text-tg-hint px-1">
+        Savollarni o‘quvchilar dars ostidagi <b>❓ Savol</b> tugmasidan yoki botga yozib yuboradi.
+        Javob yozgan zahoti o‘quvchiga Telegram xabari boradi.
+      </p>
+      {list.length === 0 && <Empty text="Kutilayotgan savollar yo‘q 👍" />}
+      {list.map((t: any) => (
+        <div key={t.id} className="card p-3 space-y-2">
           <div className="flex justify-between text-xs">
-            <span className="font-semibold">{r.profiles?.first_name} {r.profiles?.last_name}</span>
-            <span className="text-tg-hint">{fmtDateTime(r.created_at)} · {r.duration_sec}s</span>
+            <span className="font-semibold">
+              {t.profiles?.first_name} {t.profiles?.last_name}
+              {t.lessons?.order_index ? ` · ${t.lessons.order_index}-dars` : ''}
+            </span>
+            <span className="text-tg-hint">{fmtDateTime(t.created_at)}</span>
           </div>
-          <p className="text-[11px] text-tg-hint">{r.tasks?.title}</p>
-          {r.video_url && <video src={r.video_url} controls className="w-full rounded-lg max-h-56 bg-black" />}
-          <div className="flex gap-2">
-            <input placeholder="Ball" type="number" className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), score: e.target.value } })} />
-            <input placeholder="★1-3" type="number" min={1} max={3} className="w-16 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), stars: e.target.value } })} />
-            <input placeholder="Izoh" className="flex-1 bg-tg-surface rounded-lg px-2 py-1 text-xs"
-              onChange={(e) => setForm({ ...form, [r.id]: { ...(form[r.id] ?? {}), feedback: e.target.value } })} />
-          </div>
-          <div className="flex gap-2">
-            <button onClick={() => review(r.id, 'approved')} className="flex-1 py-1.5 rounded-lg tint-ok text-ok text-xs">Tasdiqlash</button>
-            <button onClick={() => review(r.id, 'rejected')} className="flex-1 py-1.5 rounded-lg tint-bad text-bad text-xs">Rad etish</button>
-          </div>
+          <p className="text-[13px] whitespace-pre-wrap">{t.question}</p>
+          {t.status === 'answered' ? (
+            <p className="text-[12px] text-ok whitespace-pre-wrap">✔️ {t.answer}</p>
+          ) : (
+            <>
+              <textarea
+                placeholder="Javobni yozing — yuborilgan zahoti o‘quvchiga boradi…"
+                value={form[t.id] ?? ''}
+                onChange={(e) => setForm({ ...form, [t.id]: e.target.value })}
+                rows={2}
+                className="w-full bg-tg-surface rounded-xl px-3 py-2 text-[13px] resize-none"
+              />
+              <button onClick={() => answer(t)} className="btn-primary w-full py-2 text-[13px] font-semibold">
+                Javob yuborish
+              </button>
+            </>
+          )}
         </div>
       ))}
-      <div className="card p-3">
-        <p className="text-xs text-tg-hint mb-2">Oxirgi test natijalari</p>
-        {(q.data?.attempts ?? []).length === 0 && <p className="text-xs text-tg-hint">Hali yo'q</p>}
-        {(q.data?.attempts ?? []).map((a: any) => (
-          <div key={a.id} className="flex justify-between text-xs py-1.5 border-b border-tg-line last:border-0">
-            <span>{a.profiles?.first_name} · {a.tests?.title}</span>
-            <span className="text-tg-accent">{a.score}/{a.max_score} {a.status === 'auto_finished' && '🚨'}</span>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -295,6 +299,11 @@ function LiveTab({ s }: any) {
             Xona avtomatik yaratiladi (meet.jit.si) — o‘quvchi ilovadan chiqmasdan video darsga kiradi.
             Xohlasangiz o‘z Jitsi havolangizni qo‘yishingiz mumkin.
           </p>
+        ) : form.provider === 'meet' ? (
+          <p className="text-[11px] text-tg-hint">
+            Google Meet havolasini qo‘ying — o‘quvchilarga <b>ilova ichida xona</b> (Jitsi) avtomatik tayinlanadi,
+            Google Meet blocking/503 bo‘lsa ham darsni vaqtida o‘tish mumkin.
+          </p>
         ) : null}
         <div className="flex gap-2">
           <input value={form.roomUrl} onChange={(e) => setForm({ ...form, roomUrl: e.target.value })}
@@ -403,7 +412,8 @@ function StudentsTab() {
     if (!ids) return;
     let dead = false;
     call<any>('chat_seen', { userIds: ids.split(',') })
-      .then((r) => { if (!dead) setSeen(r?.seen ?? {}); })
+      .then((r) => { if (!dead) setSeen(r?.seen ?? {}); }
+      )
       .catch(() => { /* jim */ });
     return () => { dead = true; };
   }, [ids]);
@@ -438,25 +448,6 @@ function StudentsTab() {
             </p>
           </div>
           <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent text-[11px]">💬 yozish</button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ProctorTab({ q }: any) {
-  if (q.loading) return <Spinner />;
-  const logs = q.data?.proctoring ?? [];
-  return (
-    <div className="space-y-2">
-      {logs.length === 0 && <Empty text="Proktoring hodisalari yo'q" />}
-      {logs.map((l: any) => (
-        <div key={l.id} className="card p-3 text-xs flex justify-between">
-          <div>
-            <p className="font-semibold text-warn">{l.event}</p>
-            <p className="text-tg-hint">{l.profiles?.first_name} {l.profiles?.last_name}</p>
-          </div>
-          <span className="text-tg-hint">{fmtDateTime(l.created_at)}</span>
         </div>
       ))}
     </div>

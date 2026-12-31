@@ -486,6 +486,84 @@ async function adDelete(me: any, body: any) {
   return { ok: true };
 }
 
+/* ---------------- OBONA NARXI VA TO'LOV KARTASI ---------------- */
+const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+
+/** app_settings (system jadval) dan qiymat o'qish — loader'dagi kabi raw REST */
+async function appSetting(key: string): Promise<any> {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/app_settings?key=eq.${key}&select=value&limit=1`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
+    });
+    const j: any = await r.json();
+    return j?.[0]?.value ?? null;
+  } catch { return null; }
+}
+
+/** faol kurs obuna narxi + muddati + to'lov kartasi */
+async function adminPlansGet(me: any) {
+  requireAdmin(me);
+  const { data: course } = await sb.from('courses').select('price_uzs,subscription_days,title')
+    .eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const card = await appSetting('payment_card');
+  return {
+    price_uzs: course?.price_uzs ?? 0,
+    subscription_days: course?.subscription_days ?? 30,
+    title: course?.title ?? null,
+    card: card?.dataUrl ?? null,
+  };
+}
+
+/** obuna narxi va muddatini o'zgartirish (faqat admin) */
+async function adminPlansSet(me: any, body: any) {
+  requireAdmin(me);
+  const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0) || 0));
+  const days = Math.min(3650, Math.max(1, Math.round(Number(body.subscription_days ?? 30) || 30)));
+  const { data: course } = await sb.from('courses').select('id').eq('is_active', true)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!course) throw new HttpError(404, 'Faol kurs topilmadi');
+  await sb.from('courses').update({ price_uzs: price, subscription_days: days }).eq('id', course.id);
+  await sb.from('audit_logs').insert({
+    actor_id: me.id, action: 'subscription_price_set', entity: 'course', entity_id: course.id,
+    meta: { price_uzs: price, subscription_days: days },
+  });
+  return { ok: true, price_uzs: price, subscription_days: days };
+}
+
+/** to'lov kartasi — admin yuklaydigan rasm (data URL) */
+async function adminCardGet(me: any) {
+  requireAdmin(me);
+  const card = await appSetting('payment_card');
+  return { card: card?.dataUrl ?? null, updated_at: card?.updated_at ?? null };
+}
+
+async function adminCardSet(me: any, body: any) {
+  requireAdmin(me);
+  const dataUrl = String(body.card ?? '').trim();
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(dataUrl)) {
+    throw new HttpError(400, 'Rasm bo‘lishi kerak (png/jpg/webp)');
+  }
+  const b64 = dataUrl.split(',')[1] ?? '';
+  // ~2.5 MB limit
+  if (b64.length > 3_400_000) throw new HttpError(400, 'Rasm juda katta (2.5 MB dan kam bo‘lishi kerak)');
+  const value = { dataUrl, updated_at: new Date().toISOString() };
+  try {
+    await fetch(`${SB_URL}/rest/v1/app_settings`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify([{ key: 'payment_card', value }]),
+    });
+  } catch (e) {
+    throw new HttpError(500, 'Kartani saqlay olmadim: ' + String(e));
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'payment_card_set', entity: 'app_settings', entity_id: 'payment_card' });
+  return { ok: true, card: dataUrl };
+}
+
 /* ---------------- ROUTER ---------------- */
 export default async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -517,6 +595,10 @@ export default async function handle(req: Request): Promise<Response> {
       admin_payment_review: adminPaymentReview,
       admin_analytics: adminAnalytics,
       subscription_set: subscriptionSet,
+      admin_plans_get: adminPlansGet,
+      admin_plans_set: adminPlansSet,
+      admin_card_get: adminCardGet,
+      admin_card_set: adminCardSet,
       ad_list: adList,
       ad_all: adAll,
       ad_save: adSave,

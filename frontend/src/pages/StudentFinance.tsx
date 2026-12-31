@@ -45,7 +45,10 @@ export default function StudentFinance() {
     setBusy(true);
     try {
       const b64 = await fileToBase64(f);
-      await call('payment_receipt', { amount: data.price_uzs, method, fileBase64: b64, mime: f.type });
+      await call('payment_receipt', {
+        amount: data.price_uzs, method, fileBase64: b64, mime: f.type,
+        periodDays: data.period_days ?? 30,
+      });
       notifyHaptic('success');
       popup('Chek yuborildi — admin tasdiqlashini kuting ✅');
       reload();
@@ -95,7 +98,10 @@ export default function StudentFinance() {
       </div>
 
       <div className="card p-4 space-y-2">
-        <p className="text-sm font-semibold">To'lov qilish · {fmtSum(data.price_uzs)}</p>
+        <p className="text-sm font-semibold">
+          To'lov qilish · {fmtSum(data.price_uzs)}
+          <span className="text-[11px] font-normal text-tg-hint ml-1">· {data.period_days ?? 30} kunlik obuna</span>
+        </p>
         <div className="grid grid-cols-2 gap-2">
           {METHODS.map((m) => (
             <button key={m.id} onClick={() => { setMethod(m.id); haptic(); }}
@@ -110,6 +116,12 @@ export default function StudentFinance() {
             </button>
           ))}
         </div>
+        {data.card && (
+          <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-tg-surface">
+            <img src={data.card} alt="to'lov karta" className="w-24 h-16 rounded-lg object-cover bg-black/5" />
+            <span className="text-[11.5px] text-tg-hint">To'lov uchun kartani ko'rib chiqing</span>
+          </div>
+        )}
         <input ref={fileRef} type="file" accept="image/*,.pdf" hidden onChange={upload} />
         <button disabled={busy} onClick={() => fileRef.current?.click()} className="btn-primary w-full py-2.5 text-sm disabled:opacity-50">
           {busy ? 'Yuborilmoqda…' : '🧾 To\'lov chekini yuklash'}

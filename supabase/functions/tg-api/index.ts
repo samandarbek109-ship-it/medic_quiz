@@ -17,6 +17,8 @@ const sb = createClient(
 );
 const BOT_TOKEN = Deno.env.get('BOT_TOKEN') ?? '';
 const TRIAL_DAYS = Number(Deno.env.get('TRIAL_DAYS') ?? 7);
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SUPABASE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -458,13 +460,28 @@ async function results(me: any) {
 }
 
 /* ---------------- moliya ---------------- */
+/** to'lov kartasi (admin yuklagan) — app_settings dan o'qiymiz */
+async function paymentCard(): Promise<string | null> {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?key=eq.payment_card&select=value&limit=1`, {
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+    });
+    const j: any = await r.json();
+    return j?.[0]?.value?.dataUrl ?? null;
+  } catch { return null; }
+}
+
 async function finance(me: any) {
-  const { data: payments } = await sb.from('payments').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
-  const { data: course } = await sb.from('courses').select('price_uzs').eq('is_active', true).limit(1).maybeSingle();
+  const [{ data: payments }, { data: course }] = await Promise.all([
+    sb.from('payments').select('*').eq('student_id', me.id).order('created_at', { ascending: false }),
+    sb.from('courses').select('price_uzs,subscription_days').eq('is_active', true).limit(1).maybeSingle(),
+  ]);
   return {
     subscription_end: me.subscription_end,
     is_blocked: me.is_blocked,
     price_uzs: course?.price_uzs ?? 0,
+    period_days: course?.subscription_days ?? 30,
+    card: await paymentCard(),
     payments: payments ?? [],
   };
 }
@@ -499,6 +516,56 @@ async function paymentReceipt(me: any, body: any) {
     await notify(staff, caption);
   }
   return data;
+}
+
+/* ---------------- savol-javob ---------------- */
+/** ustoz/admin: kutilayotgan va barcha savol-javoblar */
+async function qaList(me: any, body: any) {
+  requireStaff(me);
+  const { data } = await sb.from('qa_threads')
+    .select('id,question,answer,status,created_at,answered_at,student_id,teacher_id,lesson_id,profiles!qa_threads_student_id_fkey(first_name,last_name,username,telegram_id),lessons(title,order_index)')
+    .eq('status', body.status ?? 'pending')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  return data ?? [];
+}
+
+/** ustoz/admin: javob yozish — o'quvchiga Telegram orqali yetkaziladi */
+async function qaAnswer(me: any, body: any) {
+  requireStaff(me);
+  const answer = String(body.answer ?? '').trim();
+  if (!answer) throw new HttpError(400, 'Javob bo‘sh');
+  const { data: thread } = await sb.from('qa_threads')
+    .select('id,student_id,question,status').eq('id', body.threadId).maybeSingle();
+  if (!thread) throw new HttpError(404, 'Savol topilmadi');
+  if (thread.status === 'answered') throw new HttpError(400, 'Bu savolga allaqachon javob yozilgan');
+  await sb.from('qa_threads').update({
+    answer, status: 'answered', answered_at: new Date().toISOString(), teacher_id: me.id,
+  }).eq('id', thread.id);
+  const { data: prof } = await sb.from('profiles').select('telegram_id,first_name').eq('id', thread.student_id).maybeSingle();
+  if (prof?.telegram_id && BOT_TOKEN) {
+    await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: prof.telegram_id,
+        text: `✅ <b>Savolingizga javob</b>\n\n❓ ${String(thread.question ?? '').slice(0, 500)}\n\n✔️ ${answer}`,
+        parse_mode: 'HTML',
+      }),
+    }).catch(() => null);
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'qa_answered', entity: 'qa_thread', entity_id: thread.id });
+  return { ok: true };
+}
+
+/** o'quvchi: o'zining savol-javoblari */
+async function qaMine(me: any) {
+  const { data } = await sb.from('qa_threads')
+    .select('id,question,answer,status,created_at,answered_at,lesson_id,lessons(title,order_index)')
+    .eq('student_id', me.id)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  return data ?? [];
 }
 
 /* ---------------- testlar ---------------- */
@@ -771,6 +838,9 @@ Deno.serve(async (req) => {
       results,
       finance,
       payment_receipt: paymentReceipt,
+      qa_list: qaList,
+      qa_answer: qaAnswer,
+      qa_mine: qaMine,
       test_get: testGet,
       test_start: testStart,
       test_submit: testSubmit,

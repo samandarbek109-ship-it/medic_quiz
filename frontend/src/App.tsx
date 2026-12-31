@@ -14,6 +14,7 @@ const Games = lazy(() => import('./pages/Games'));
 const ChatPage = lazy(() => import('./pages/StudentChat'));
 const StudentResults = lazy(() => import('./pages/StudentResults'));
 const StudentFinance = lazy(() => import('./pages/StudentFinance'));
+const StudentQa = lazy(() => import('./pages/StudentQa'));
 const Tests = lazy(() => import('./pages/Tests'));
 const Recitation = lazy(() => import('./pages/Recitation'));
 const Book = lazy(() => import('./pages/Book'));
@@ -308,6 +309,7 @@ function Shell() {
     { to: '/live', icon: '🎥', name: 'Jonli darslar' },
     ...(role === 'student' ? [] : [{ to: '/tests', icon: '📝', name: 'Testlar bazasi' }]),
     { to: '/finance', icon: '💳', name: 'To‘lov va obuna' },
+    ...(role === 'student' ? [{ to: '/qa', icon: '❓', name: 'Savol-javob' }] : []),
   ];
 
   return (
@@ -473,6 +475,7 @@ function Shell() {
             <Route path="/chat" element={<ChatPage role={role} />} />
             <Route path="/results" element={<StudentResults />} />
             <Route path="/finance" element={<StudentFinance />} />
+            <Route path="/qa" element={<StudentQa />} />
             <Route path="/tests" element={<Tests />} />
             <Route path="/lessons" element={<StudentLessons />} />
             <Route path="/recitation" element={<Recitation />} />

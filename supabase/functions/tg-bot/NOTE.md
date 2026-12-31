@@ -176,3 +176,44 @@ Dars testi: katta yozuv + javobdan keyin avtomatik keyingi savol (HTML-quiz uslu
    har kuni 12:00 promo). Quiz-bank ham shu fayldagi bir martalik chaqiriq bilan tushadi.
 3. Kod `main`ga merge bo‘lgach bot yangi runtime’ni GitHub’dan oladi
    (`?reload=1` bilan darhol). Qo‘lda ham: `?cron=fullsync`.
+
+## v25 (2026-12-31): boshqaruv panel · 3 tugma · vaqtli test · savol-javob · karta
+
+**1) Dars ostidagi 3 tugma (exact, ortiqchasi yo‘q).** Har bir darsning birinchi
+xabari ostida faqat 3 ta inline tugma:
+
+| Tugma | Ishtirish |
+|---|---|
+| 📄 Sahifa | Bir bosa — sahifa ochiladi (Telegram ichida) |
+| 📝 Test | Bir bosa — shu darsdan test **darhol boshlanadi** |
+| ❓ Savol | Bir bosa — **savol-javob yozish sessiyasi boshlanadi** |
+
+Eski `🎬 Dars` / `🏆 Natijalar` tugmalari olib tashlandi (takrorlanish yo‘q).
+Natijalar hali ham `/natija`, `/javoblar` buyruqlar orqali mavjud.
+
+**2) Vaqtli ketma-ket test.** `📝 Test` yoki `/test` bosilganda savollar ketma-ket
+yo‘llanadi: 1-savol → kut → 2-savol → … Har bir savolning vaqti testning
+`quiz_sec` ustunidan o‘qiladi (default 40 soniya). Vaqtni **bot orqali** o‘zgartirasiz:
+
+```
+/vaqt            → barcha testlar ro‘yxati + ularning vaqti
+/vaqt 3 40       → 3-testning har bir savol vaqtini 40 soniyaga o‘rnatish
+```
+
+Runtime‘ning ishlash muddati `supabase/config.toml` da `maxDuration = 900`
+(15 daqiqa) qilib o‘rnatildi — vaqtli test butunlay o‘tishi uchun.
+
+**3) Savol-javob yozish.** O‘quvchi `❓ Savol` tugmasi bosa → shaxsiy chatda
+«N-dars bo‘yicha savol yozing» xabari keladi. Savolni shu chatda yozib (guruhda
+bo‘lsa — xabarga reply qilib) yuboradi → ustoz/adminga Telegram xabari boradi,
+ilova → Ustoz → Savol-javob tabidan javob yoziladi → javob o‘quvchiga Telegram
+bilan yetkaziladi. `/savollar` (ro‘yxat) va `/javob <id> matn` (javob) — ustoz uchun.
+
+**4) Meet 503 tuzatildi.** Google Meet sessiyasiga qo‘shilganda endi **ilova ichida
+xona (Jitsi) avtomatik ochiladi** — Telegram ichida meet.google.com 503/blocked
+bo‘lsa ham darsga vaqtida kirish mumkin. «Xonani ochish» va 🎧 tinglash tugmalari
+ham Meet uchun in-app xonaga ishlaydi.
+
+**5) Migration.** `supabase/migrations/0005_quiz_vaqt_qa_card.sql`:
+`tests.quiz_sec`, `courses.subscription_days`, `qa_threads`, `qa_prompts`
+(RLS yopiq — faqat service_role). SQL Editor‘da bir marta yuboring.

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl } from '../lib/api';
+import { call, fmtDate, fmtDateTime, fmtSum , avatarUrl, fileToBase64 } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { haptic, notifyHaptic, popup, confirmPopup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
@@ -103,7 +103,7 @@ export default function AdminPanel() {
           onChange={(v) => { haptic('light'); setSubsTab(v as any); }}
         />
         {subsTab === 'payments' && <FinanceTab />}
-        {subsTab === 'plans' && <UsersTab role="teachers" plans />}
+        {subsTab === 'plans' && <PlansTab />}
         {subsTab === 'stats' && <StatsTab />}
       </div>
     );
@@ -140,6 +140,109 @@ function AdminHead({ stats }: { stats?: boolean }) {
         <div className="mini-stat"><b>{s.users ?? '—'}</b><span>foydalanuvchi</span></div>
         <div className="mini-stat"><b>{s.teachers ?? '—'}</b><span>ustoz</span></div>
         <div className="mini-stat"><b>{s.lessons ?? '—'}</b><span>dars</span></div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- OBONA NARXI VA TO'LOV KARTASI ---------------- */
+function PlansTab() {
+  const plans = useApi<any>('admin_plans_get', {}, { pollMs: 30000 });
+  const [price, setPrice] = useState('');
+  const [days, setDays] = useState('');
+  const [card, setCard] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const p = plans.data;
+    if (p) {
+      setPrice(String(p.price_uzs ?? 0));
+      setDays(String(p.subscription_days ?? 30));
+      setCard(p.card ?? null);
+    }
+  }, [plans.data]);
+
+  if (plans.loading && !plans.data) return <Spinner />;
+  if (plans.error && !plans.data) return <ErrorBox text={plans.error} onRetry={plans.reload} />;
+
+  async function save() {
+    setBusy(true);
+    try {
+      await call('admin_plans_set', {
+        price_uzs: Math.max(0, Math.round(Number(price) || 0)),
+        subscription_days: Math.min(3650, Math.max(1, Math.round(Number(days) || 30))),
+      });
+      notifyHaptic('success');
+      popup('Obuna narxi saqlandi ✅');
+      plans.reload();
+    } catch (e: any) { popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadCard(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setBusy(true);
+    try {
+      const b64 = await fileToBase64(f);
+      await call('admin_card_set', { card: `data:${f.type};base64,${b64}` });
+      notifyHaptic('success');
+      popup('Karta yuklandi ✅');
+      plans.reload();
+    } catch (err: any) { popup(err.message); }
+    finally { setBusy(false); e.target.value = ''; }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Obuna narxi</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            O'quvchilar to'lov qilgan obuna narxi — o'zgartirsangiz ilovadagi to'lov sahifasi ham yangilanadi.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label className="text-[11px] text-tg-hint">Narx (so'm / obuna)</label>
+            <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)}
+              className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[14px]" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-[11px] text-tg-hint">Muddat (kun)</label>
+            <input type="number" min={1} max={3650} value={days} onChange={(e) => setDays(e.target.value)}
+              className="w-full bg-tg-surface rounded-xl px-3 py-2.5 text-[14px]" />
+          </div>
+        </div>
+        <button onClick={save} disabled={busy}
+          className="btn-primary w-full py-3 text-[14px] font-semibold disabled:opacity-50">
+          {busy ? 'Saqlanmoqda…' : 'Narxni saqlash'}
+        </button>
+        {plans.data?.title && (
+          <p className="text-[11px] text-tg-hint">Kurs: {plans.data.title}</p>
+        )}
+      </div>
+
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">To'lov karta</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            Rasm yuklang — o'quvchilar to'lov sahifasida ko'radi.
+          </p>
+        </div>
+        {card && (
+          <div className="flex items-center gap-3">
+            <img src={card} alt="to'lov karta" className="w-28 h-18 rounded-xl object-cover bg-tg-surface" />
+            <span className="text-[12px] text-tg-hint">Yuklangan ✅</span>
+          </div>
+        )}
+        {!card && <p className="text-[12px] text-tg-hint">Hozircha karta yuklanmagan.</p>}
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={uploadCard} />
+        <button disabled={busy} onClick={() => fileRef.current?.click()}
+          className="btn-ghost w-full py-2.5 text-[13px] font-medium disabled:opacity-50">
+          {busy ? 'Yuklanmoqda…' : '💳 Karta yuklash'}
+        </button>
       </div>
     </div>
   );
