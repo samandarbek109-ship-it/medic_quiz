@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { BGS, DENSITIES, THEMES, makePhoto, resetLook, useLook, type BgKey, type Density, type ThemeKey } from '../lib/look';
+import { BGS, BG_IMAGES, DENSITIES, THEMES, makePhoto, resetLook, useLook, type BgKey, type Density, type ThemeKey } from '../lib/look';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
 /**
@@ -40,6 +40,9 @@ export default function Look() {
 
   const bgThumb = (k: BgKey) => {
     if (k === 'madina') return { backgroundImage: `url("${import.meta.env.BASE_URL}bg-madina.jpg")` };
+    if (k === 'sea' || k === 'waterfall' || k === 'mountain' || k === 'meadow') {
+      return { backgroundImage: `url("${BG_IMAGES[k]}")` };
+    }
     if (k === 'photo') return look.photo ? { backgroundImage: `url("${look.photo}")` } : {};
     if (k === 'white') return { background: '#ffffff' };
     if (k === 'black') return { background: '#000000' };

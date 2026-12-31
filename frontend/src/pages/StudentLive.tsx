@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call, fmtDateTime } from '../lib/api';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, getWebApp, haptic, notifyHaptic, popup } from '../lib/telegram';
@@ -119,6 +120,7 @@ function RoomFrame({ url, title, onClose }: { url: string; title: string; onClos
 
 export default function StudentLive() {
   const guest = !isInTelegram();
+  const nav = useNavigate();
   const { data, loading, error, reload } = useApi<any[]>(guest ? null : 'live_list');
   /* ustoz/admin: bir tugmada efir */
   const [role, setRole] = useState('');
@@ -182,25 +184,12 @@ export default function StudentLive() {
       await call('live_join', { sessionId: s.id });
       setActive({ id: s.id, startedAt: Date.now() });
       notifyHaptic('success');
-      const url = roomUrlOf(s);
-      const provider = providerOf(s);
-      if (!url) {
-        popup('Havola hali qo‘yilmagan — ustozga ayting');
-        return;
-      }
-      if (provider === 'jitsi') {
-        haptic('medium');
-        setRoom({ url, title: s.title });
-      } else if (provider === 'meet') {
-        /* Google Meet Telegram ichida 503/blocked bo'lishi mumkin —
-           ilova ichida xona (Jitsi) darhol ochiladi, hech qanday 503 yo'q */
-        haptic('medium');
-        setRoom({ url: jitsiRoomUrl(s), title: s.title });
-        popup('Google Meet ishlamay qolgan holatda — ilova ichida xonaga kirasiz 🎥');
-      } else {
-        haptic('medium');
-        setChooser({ url, title: s.title, provider, id: s.id });
-      }
+      /* jonli dars faqat guruh ichida chatda ochiladi — telegramdagi kabi
+         mikrofon/kamera/yozib olish tugmalari guruh chati ichida bo'ladi */
+      setRoom(null);
+      setChooser(null);
+      popup('🎥 Jonli dars guruh chati ichida ochiladi');
+      nav('/chat');
       reload();
     } catch (e: any) { notifyHaptic('error'); popup(e.message); }
     finally { setBusy(null); }

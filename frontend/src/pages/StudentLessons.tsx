@@ -5,7 +5,6 @@ import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
-import AdBanner from '../components/Ads';
 import { BookRule } from './Book';
 import { bookPageNo } from '../lib/book';
 
@@ -798,48 +797,7 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* bosh karta: halqali progress + keyingi dars */}
-      <section className="home-hero">
-        <div className="hh-row">
-          <div className="hh-txt">
-            <p className="hh-k">Kurs progressi</p>
-            <p className="hh-v">{done}<i> / {total || '—'} dars</i></p>
-            <p className="hh-s">
-              {total === 0
-                ? 'Darslar yuklanmoqda…'
-                : done >= total
-                  ? 'Barcha darslar tugatilgan. Barakalla! 🎉'
-                  : nextLesson
-                    ? `Keyingi: ${nextLesson.title}`
-                    : 'Keyingi dars tez orada ochiladi.'}
-            </p>
-          </div>
-          <div className="hh-ring">
-            <svg viewBox="0 0 44 44" aria-hidden="true">
-              <circle className="trk" cx="22" cy="22" r="19" />
-              <circle
-                className="fil"
-                cx="22" cy="22" r="19"
-                style={{ strokeDasharray: ring, strokeDashoffset: ring * (1 - pct / 100) }}
-              />
-            </svg>
-            <span className="hh-pct">{pct}<i>%</i></span>
-          </div>
-        </div>
-        {nextLesson && (
-          <button
-            className="hh-cta"
-            onClick={() => { setOpenId(nextLesson.id); haptic(); }}
-          >
-            <span>▶</span>
-            <span className="nm">Davom etish</span>
-            <span className="arw">›</span>
-          </button>
-        )}
-      </section>
-
-      {!guest && <AdBanner />}
-
+      {/* tepa: AI + O'yin — yonma-yon, boshqa hech narsa yo'q */}
       {!guest && (
         <div className="home-tiles">
           <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
@@ -855,6 +813,7 @@ export default function StudentLessons() {
         </div>
       )}
 
+      {/* YouTube darslari — pastda, ekranga to'liq yoyilgan, faqat bir marta */}
       {!guest && (
         <YouTubeLessons
           renderLesson={(no: number, bookNo?: number) => {
@@ -883,8 +842,6 @@ export default function StudentLessons() {
           }}
         />
       )}
-
-
 
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
 

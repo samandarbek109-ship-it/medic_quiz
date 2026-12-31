@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { call, fmtDate, fmtDateTime, fixUrl } from '../lib/api';
 import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
@@ -6,6 +6,7 @@ import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import PlanCard from '../components/PlanCard';
+import YouTubeLessons from '../components/YouTubeLessons';
 
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
@@ -148,29 +149,59 @@ function SettingsTab() {
           {linkBusy ? 'Olingan…' : link ? '🔄 Yangi havola olish' : '🔗 Shaxsiy havola olish'}
         </button>
       </div>
+
+      {/* YouTube arslarini sinxronize qilish — ustoz YouTube'dan arslarni topib bazaga kiritadi */}
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">YouTube arslarini sinxronize qilish</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            YouTube kanalingizdagi barcha arslarni avtomatik toping va bazaga kiriting.
+            Yangi arslar qo'shilganda ularni avtomatik sinxronize qilinadi.
+          </p>
+        </div>
+        <YouTubeLessons staff />
+      </div>
     </div>
   );
 }
 
-/* ---------------- guruh yaratish ---------------- */
+/* ---------------- guruh yaratish — rasm yoki harf bilan ---------------- */
 function GroupForm({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [schedule, setSchedule] = useState('');
+  const [avatar, setAvatar] = useState<string>(''); // data URL yoki harf
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const onFile = (f: File | null | undefined) => {
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => setAvatar(String(reader.result ?? ''));
+    reader.readAsDataURL(f);
+  };
+
   async function create() {
     if (!name.trim()) return popup('Guruh nomini kiriting');
     setBusy(true);
     try {
-      await call('group_save', { name, schedule: schedule || null });
+      await call('group_save', { name, schedule: schedule || null, avatar: avatar || null });
       notifyHaptic('success');
       popup('Guruh yaratildi ✅');
-      setName(''); setSchedule('');
+      setName(''); setSchedule(''); setAvatar('');
       onDone();
     } catch (e: any) { popup(e.message); }
     finally { setBusy(false); }
   }
   return (
     <div className="space-y-2 rounded-xl bg-tg-surface p-3">
+      <div className="flex items-center gap-2">
+        <button onClick={() => fileRef.current?.click()} className="group-avatar-btn" title="rasm yoki harf">
+          {avatar ? <img src={avatar} alt="" className="w-9 h-9 rounded-full object-cover" /> : <span>👥</span>}
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
+          onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <span className="text-[11px] text-tg-hint">Rasm tanlash yoki harf yozish mumkin</span>
+      </div>
       <input value={name} onChange={(e) => setName(e.target.value)}
         placeholder="Guruh nomi (masalan 102-guruh)"
         className="w-full bg-tg-surface rounded-lg px-3 py-2 text-[13px]" />

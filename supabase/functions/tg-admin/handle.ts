@@ -191,7 +191,7 @@ async function groupsList(me: any) {
   requireStaff(me);
   // tenant izolyatsiya: ustoz faqat o'z guruhlarini ko'radi, admin — hammasini
   let q = sb.from('groups')
-    .select('id,name,schedule,is_active,course_id,teacher_id,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username))')
+    .select('id,name,schedule,is_active,course_id,teacher_id,avatar,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username))')
     .order('name');
   if (me.role !== 'admin') q = q.eq('teacher_id', me.id);
   const { data } = await q;
@@ -208,6 +208,7 @@ async function groupSave(me: any, body: any) {
     course_id: body.courseId || null,
     teacher_id: teacherId,
     schedule: body.schedule ?? null,
+    avatar: body.avatar ?? null,
   };
   if (body.id) {
     if (me.role !== 'admin') {
@@ -245,6 +246,24 @@ async function groupMembersSet(me: any, body: any) {
   }
   await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_members_updated', entity: 'group', entity_id: body.groupId, meta: { count: ids.length } });
   return { ok: true, count: ids.length };
+}
+
+/** guruhdan chiqish — o'quvchi/ustoz guruhdan chiqadi (chat ham yo'qoladi) */
+async function groupLeave(me: any, body: any) {
+  const gid = String(body.groupId ?? '');
+  if (!gid) throw new HttpError(400, 'groupId kerak');
+  const { data: grp } = await sb.from('groups').select('id,teacher_id').eq('id', gid).maybeSingle();
+  if (!grp) throw new HttpError(404, 'Guruh topilmadi');
+  // ustoz o'z guruhidan chiqa olmaydi (admin bo'lsa mumkin)
+  if (grp.teacher_id && grp.teacher_id !== me.id && me.role !== 'admin') {
+    throw new HttpError(403, 'Ustoz o‘z guruhidan chiqa olmaydi');
+  }
+  await sb.from('group_members').delete().eq('group_id', gid).eq('student_id', me.id);
+  await sb.from('chat_rooms').delete().eq('group_id', gid).eq('kind', 'group').eq('title', `${grp.teacher_id ?? 'guruh'} — umumiy chat`).catch(() => null);
+  const { data: room } = await sb.from('chat_rooms').select('id').eq('group_id', gid).limit(1).maybeSingle();
+  if (room) await sb.from('chat_room_members').delete().eq('room_id', room.id).eq('profile_id', me.id);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'group_left', entity: 'group', entity_id: gid });
+  return { ok: true };
 }
 
 /* ---------------- USTOZ: shaxsiy sozlamalar ---------------- */
@@ -688,6 +707,7 @@ export default async function handle(req: Request): Promise<Response> {
       groups_list: groupsList,
       group_save: groupSave,
       group_members_set: groupMembersSet,
+      group_leave: groupLeave,
       teacher_course_get: teacherCourseGet,
       teacher_course_set: teacherCourseSet,
       teacher_link_get: teacherLinkGet,
