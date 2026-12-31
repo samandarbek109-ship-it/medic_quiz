@@ -1268,13 +1268,24 @@ async function sendWho(chatId: number, lessonNo: number) {
 const isYt = (u: string) => /youtu\.be|youtube\.com/i.test(u);
 
 async function sendLesson(chatId: number, arg: string) {
-  /* «2-5» = 2-kitob, 5-dars; «5» = 1-kitobdagi 5-dars (order_index bo'yicha) */
+  /* «2-kitob» = 2-kitob; «2-5» = 2-kitob 5-dars; «5» = 1-kitob 5-dars */
   const rawArg = String(arg ?? '').trim();
-  const bookMatch = rawArg.match(/(\d{1,2})\s*[-–—]\s*(\d{1,3})/);
-  const bookNo = bookMatch ? Number(bookMatch[1]) : 0;
-  const no = bookMatch
-    ? Number(bookMatch[2])
-    : (parseDarsNo(rawArg) || Number(rawArg.replace(/[^\d]/g, '')) || 1);
+  let bookNo = 0;
+  let no = 0;
+  const bookK = rawArg.match(/(\d{1,2})\s*-kitob/i);
+  if (bookK) {
+    bookNo = Number(bookK[1]);
+    const rest = rawArg.replace(/^\d{1,2}\s*-kitob\s*/i, '').trim();
+    no = parseDarsNo(rest) || 1;
+  } else {
+    const bookMatch = rawArg.match(/(\d{1,2})\s*[-–—]\s*(\d{1,3})/);
+    if (bookMatch) {
+      bookNo = Number(bookMatch[1]);
+      no = Number(bookMatch[2]);
+    } else {
+      no = parseDarsNo(rawArg) || Number(rawArg.replace(/[^\d]/g, '')) || 1;
+    }
+  }
   const { data: all } = await sb.from('lessons')
     .select('id,title,order_index,video_url,page_url,pdf_url,video_tg').order('order_index').limit(800);
   const rows: any[] = all ?? [];
@@ -1292,109 +1303,66 @@ async function sendLesson(chatId: number, arg: string) {
     return;
   }
   const lessonRef: any = { id: lesson.id, title: lesson.title, order_index: lesson.order_index };
-  const { data: note } = await sb.from('lesson_notes').select('body').eq('lesson_id', lessonRef.id).maybeSingle();
   const video = String(lesson.video_url ?? '').trim();
   const page = String(lesson.page_url ?? '').trim();
-  const bp = bookFor(Number(lessonRef.order_index));
-  const rules = cut(String(note?.body ?? '').trim(), 1400) ||
-    (bp ? cut(bookText(bp), 1400) : '');
   const fileId = video.startsWith('tg:') ? video.slice(3) : '';
-  const tgFile = (u: string) => (u.startsWith('tg:') ? u.slice(3) : u);
-  /* dars javobi — faqat nechanchi dars va nechanchi sahifaligi bir marta, boshqa yozuv yo'q */
+
+  /* dars javobi — faqat nechanchi dars va nechanchi sahifa, boshqa yozuv yo'q */
   const head = `📚 ${lessonRef.order_index}-dars · ${lessonRef.page_no ?? ''}${lessonRef.page_no ? '-sahifa' : ''}`;
 
-  /* ikkala havola — video va sahifa — bitta joyda, ikkisi ham ochiladi */
+  /* sahifa havolasi — keyboard orqali tez ochiladi */
   const pageLink = page ? `${FN}/tg-file?lesson=${lessonRef.id}&kind=page` : '';
   const videoLink = video
     ? isYt(video) || /^https?:/i.test(video)
       ? video
       : `${FN}/tg-file?lesson=${lessonRef.id}&kind=video`
     : '';
-  /* dars ostidagi 2 tugma — Sahifa va Test birikkan (bir qatorda), Savol yo'q */
+  /* 2 tugma — Sahifa + Test, boshqa hech narsa yo'q */
   const titleMatchEarly = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
   const testArg = titleMatchEarly ? `${titleMatchEarly[1]}-${titleMatchEarly[2]}` : String(lessonRef.order_index);
   const lessonUrl = APP ? `${APP.replace(/\/$/, '')}/lessons?lesson=${lessonRef.id}` : '';
   const lessonKb = {
     inline_keyboard: [[
       pageLink
-        ? { text: '📄 Sahifa', url: pageLink }                       /* Telegram ichida ochiladi */
+        ? { text: '📄 Sahifa', url: pageLink }
         : (lessonUrl ? { text: '📄 Sahifa', web_app: { url: lessonUrl } }
                      : { text: '📄 Sahifa', url: pageLink || APP || 'https://t.me/Medic_edupoint_bot' }),
       { text: '📝 Test', callback_data: `ltest|${testArg}` },
     ]],
   };
-  const packKb = lessonKb;
-  /* cap — faqat nechanchi dars va nechanchi sahifa, boshqa yozuv yo'q */
   const cap = head;
 
-  /* 1) video — Telegram ichida darhol ijro etiladi */
+  /* faqat video — sahifa va qoida alohida tashlamaymiz */
   let sentVideo = false;
   if (fileId) {
     const r: any = await api('sendVideo', {
       chat_id: chatId, video: fileId, caption: cap, parse_mode: 'HTML',
-      supports_streaming: true, width: 1280, height: 720, reply_markup: packKb,
+      supports_streaming: true, width: 1280, height: 720, reply_markup: lessonKb,
     });
     sentVideo = !!r?.ok;
   } else if (video && !isYt(video)) {
     const r: any = await api('sendVideo', {
-      chat_id: chatId, video, caption: cap, parse_mode: 'HTML', supports_streaming: true, reply_markup: packKb,
+      chat_id: chatId, video, caption: cap, parse_mode: 'HTML', supports_streaming: true, reply_markup: lessonKb,
     });
     sentVideo = !!r?.ok;
   } else if (video) {
     const r: any = await api('sendMessage', {
       chat_id: chatId, text: `${head}\n\n🎬 <a href="${videoLink}">Videoni ochish</a>`,
-      parse_mode: 'HTML', disable_web_page_preview: false, reply_markup: packKb,
+      parse_mode: 'HTML', disable_web_page_preview: false, reply_markup: lessonKb,
     });
     sentVideo = !!r?.ok;
   }
   if (!sentVideo) {
     await api('sendMessage', {
       chat_id: chatId,
-      text:
-        `${head}\n\n🎬 <i>Bu darsning videosi hali yuklanmagan.</i>` +
-        (pageLink ? `\n📄 <a href="${pageLink}">Sahifani ochish</a>` : ''),
+      text: `${head}\n\n🎬 <i>Bu darsning videosi hali yuklanmagan.</i>`,
       parse_mode: 'HTML',
-      reply_markup: packKb,
+      reply_markup: lessonKb,
     });
   }
 
-  /* 2) sahifa — rasm/PDF ko‘rinishida, Telegram ichida ochiladi */
-  await sleep(250);
-  if (page) {
-    await sendSahifa(chatId, page, lessonRef);
-  } else {
-    await api('sendMessage', {
-      chat_id: chatId,
-      text:
-        `📄 <b>Sahifa</b> hali yuklanmagan.\n` +
-        `<i>Kanalga sahifa rasmini</i> <code>${lessonRef.order_index}-dars</code> <i>izohi bilan tashlasangiz — shu yerga birikadi.</i>`,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-      reply_markup: kbFor(chatId),
-    });
-  }
-
-  /* 3) qoida */
-  await sleep(250);
-  if (rules) {
-    await api('sendMessage', {
-      chat_id: chatId,
-      text: `📖 <b>Qoida</b> · ${cut(String(lessonRef.title ?? ''), 70)}\n\n${rules}`,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-      reply_markup: kbFor(chatId),
-    });
-  } else {
-    await api('sendMessage', {
-      chat_id: chatId, text: `📖 <b>Qoida</b> hali qo‘shilmagan — ustoz tez orada yuklaydi.`, parse_mode: 'HTML',
-    });
-  }
-
-
-  /* 3 tugma (📄 Sahifa · 📝 Test · ❓ Savol) darsning birinchi xabari ostida — yuqorida biriktirildi */
-  logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
+  logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo' + String.fromCharCode(0x2018) + 'q)'}`);
 }
-
 /** /havolalar — barcha darslarning havolalari (bazadan, bir zumda) */
 async function sendAllLinks(chatId: number, arg = '') {
   const { data: all } = await sb.from('lessons')
