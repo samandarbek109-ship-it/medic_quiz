@@ -120,6 +120,18 @@ export function isInTelegram(){ return !!getWebApp()?.initData }
 export function getTgUser(): TgUser | null { return getWebApp()?.initDataUnsafe?.user ?? null }
 export function getInitData(): string { return getWebApp()?.initData ?? '' }
 
+/** Mini App «direct link» parametri: t.me/<bot>?startapp=lesson_<id> → «lesson_<id>».
+    Telegram uni initData ichida (start_param) va URL'da (tgWebAppStartParam) beradi. */
+export function getStartParam(): string {
+  try {
+    const wa = getWebApp();
+    const fromTg = String(wa?.initDataUnsafe?.start_param ?? wa?.initDataUnsafe?.startapp ?? '').trim();
+    if (fromTg) return fromTg;
+    const q = new URLSearchParams(window.location.search);
+    return String(q.get('tgWebAppStartParam') ?? q.get('startapp') ?? '').trim();
+  } catch { return ''; }
+}
+
 export function haptic(type: 'light'|'medium'|'heavy'|'success'|'error'|'warning' = 'light'){
   try{ getWebApp()?.HapticFeedback?.impactOccurred?.(type); }catch{}
 }

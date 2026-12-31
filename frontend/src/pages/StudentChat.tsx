@@ -1288,6 +1288,32 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     return () => clearInterval(t);
   }, [roomId]);
 
+  /* jonli dars: guruh chati ochilganda, faol jonli session bo'lsa CallScreen ishga tushadi
+     (telegramdagi kabi — mikrofon/kamera/yozib olish/chatdan chiqish) */
+  const [liveSession, setLiveSession] = useState<any>(null);
+  useEffect(() => {
+    if (!roomId) { setLiveSession(null); return; }
+    let dead = false;
+    const check = () => {
+      call<any[]>('live_list').then((rows) => {
+        if (dead) return;
+        const live = (rows ?? []).find((s: any) => s.is_live && s.group_id);
+        setLiveSession(live ?? null);
+      }).catch(() => {});
+    };
+    check();
+    const iv = setInterval(check, 15000);
+    return () => { dead = true; clearInterval(iv); };
+  }, [roomId]);
+
+  /* jonli dars faol bo'lsa — CallScreen ishga tushadi (guruh chati ichida) */
+  useEffect(() => {
+    if (liveSession && roomCall.status !== 'live') {
+      const t = setTimeout(() => roomCall.join(false), 400);
+      return () => clearTimeout(t);
+    }
+  }, [liveSession, roomCall.status]);
+
   useEffect(() => {
     if (!roomId) return;
     let cancelled = false;
@@ -1649,27 +1675,45 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
         )}
         <div className="list">
           {(rooms.data ?? []).map((r: any) => (
-            <button key={r.id} onClick={() => { setRoomId(r.id); haptic(); }} className="chat-list-row">
-              <span className="w-11 h-11 rounded-full tint-accent text-tg-accent grid place-items-center text-[17px] font-semibold flex-none">
-                {r.kind === 'dm' ? '👤' : '👥'}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="flex items-center gap-2">
-                  <span className="flex-1 text-[15px] font-medium truncate">{r.title}</span>
-                  <span className="text-[12px] text-tg-hint flex-none">
-                    {r.last_message?.created_at ? timeOf(r.last_message.created_at) : ''}
+            <div key={r.id} className="chat-list-row-wrap">
+              <button onClick={() => { setRoomId(r.id); haptic(); }} className="chat-list-row">
+                <span className="w-11 h-11 rounded-full tint-accent text-tg-accent grid place-items-center text-[17px] font-semibold flex-none">
+                  {r.kind === 'dm' ? '👤' : '👥'}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1 text-[15px] font-medium truncate">{r.title}</span>
+                    <span className="text-[12px] text-tg-hint flex-none">
+                      {r.last_message?.created_at ? timeOf(r.last_message.created_at) : ''}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1 text-[13.5px] text-tg-hint truncate">{preview(r.last_message) || 'Xabar yo‘q'}</span>
+                    {r.unread > 0 && (
+                      <span className="flex-none min-w-[20px] h-[20px] px-1.5 rounded-full bg-tg-btn text-tg-btnText text-[11px] font-semibold grid place-items-center">
+                        {r.unread}
+                      </span>
+                    )}
                   </span>
                 </span>
-                <span className="flex items-center gap-2">
-                  <span className="flex-1 text-[13.5px] text-tg-hint truncate">{preview(r.last_message) || 'Xabar yo‘q'}</span>
-                  {r.unread > 0 && (
-                    <span className="flex-none min-w-[20px] h-[20px] px-1.5 rounded-full bg-tg-btn text-tg-btnText text-[11px] font-semibold grid place-items-center">
-                      {r.unread}
-                    </span>
-                  )}
-                </span>
-              </span>
-            </button>
+              </button>
+              <button
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  haptic('light');
+                  try {
+                    await call('group_leave', { groupId: r.group_id });
+                    popup('Guruhdan chiqdingiz');
+                    setRoomId(null);
+                    setMsgs([]);
+                    rooms.reload();
+                  } catch (err: any) { notifyHaptic('error'); popup(err.message); }
+                }}
+                className="chat-del-btn"
+                aria-label="guruhdan chiqish"
+                title="Guruhdan chiqish"
+              >✕</button>
+            </div>
           ))}
         </div>
       </div>
@@ -1685,7 +1729,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     else groups.push({ day: d, label: dayLabel(m.created_at), items: [m] });
   });
 
-  const inCall = roomCall.status === 'live';
+  const inCall = roomCall.status === 'live' || !!liveSession;
   const liveOthers = Object.keys(roomCall.others).length;
 
   // o'qilganlik: a'zolarning eng oxirgi "o'qildi" vaqti

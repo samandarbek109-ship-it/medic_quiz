@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 
 export type Scheme = 'light' | 'dark';
 export type ThemeKey = 'aura-day' | 'aura-night' | 'royal' | 'sand' | 'mint';
-export type BgKey = 'theme' | 'white' | 'black' | 'madina' | 'photo';
+export type BgKey = 'theme' | 'white' | 'black' | 'madina' | 'sea' | 'waterfall' | 'mountain' | 'meadow' | 'photo';
 export type Density = 'compact' | 'normal' | 'large';
 
 export type Look = { theme: ThemeKey; bg: BgKey; density: Density; photo: string | null };
@@ -157,10 +157,23 @@ export const THEME_MAP: Record<ThemeKey, Theme> = THEMES.reduce((m, t) => ({ ...
 export const BGS: { k: BgKey; name: string; hint: string }[] = [
   { k: 'theme', name: 'Uslub foni', hint: 'tanlangan uslub bilan uyg‘un' },
   { k: 'madina', name: 'Madina shahri', hint: 'kechki shahar manzarasi' },
+  { k: 'sea', name: 'Dengiz', hint: 'osoyish dengiz, sath' },
+  { k: 'waterfall', name: 'Sharshara', hint: 'suv jilg‘asi, sershamol' },
+  { k: 'mountain', name: 'Tog‘', hint: 'baland tog‘lar, bulut' },
+  { k: 'meadow', name: 'Dala', hint: 'yashil dala, gulzor' },
   { k: 'white', name: 'Oq fon', hint: 'eng toza, eng yorug‘' },
   { k: 'black', name: 'Qora fon', hint: 'tunda ko‘zni charchatmaydi' },
   { k: 'photo', name: 'O‘z rasmim', hint: 'galereyadan tanlang' },
 ];
+
+/** tabiat fonlari uchun tasvir URL'lar (Unsplash — telefonga yuklanishi oson) */
+export const BG_IMAGES: Partial<Record<BgKey, string>> = {
+  madina: '/bg-madina.jpg',
+  sea: 'https://images.unsplash.com/photo-1505142468610-359e7d316be0?w=1200&q=70',
+  waterfall: 'https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?w=1200&q=70',
+  mountain: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1200&q=70',
+  meadow: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=1200&q=70',
+};
 
 export const DENSITIES: { k: Density; name: string; zoom: number }[] = [
   { k: 'compact', name: 'Ixcham', zoom: 1 },
@@ -248,7 +261,8 @@ export function applyLook(l: Look = getLook()) {
   const on = l.bg !== 'theme';
   root.dataset.lookbg = on ? '1' : '0';
   const img =
-    l.bg === 'madina' ? `url("${import.meta.env.BASE_URL}bg-madina.jpg")`
+    (l.bg === 'madina' || l.bg === 'sea' || l.bg === 'waterfall' || l.bg === 'mountain' || l.bg === 'meadow')
+      ? `url("${BG_IMAGES[l.bg] ?? ''}")`
       : l.bg === 'photo' && l.photo ? `url("${l.photo}")` : 'none';
   const solid = l.bg === 'white' ? '#ffffff' : l.bg === 'black' ? '#000000' : 'transparent';
   const base = th.pal['--tg-bg'] || '#000';

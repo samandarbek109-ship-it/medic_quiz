@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { call, fmtDate, fmtDateTime, fixUrl } from '../lib/api';
 import { ProviderPicker, ProviderIcon, copyLink } from '../components/LiveProvider';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
@@ -6,6 +6,7 @@ import { haptic, notifyHaptic, popup } from '../lib/telegram';
 import LessonsManager from '../components/LessonsManager';
 import TestsManager from '../components/TestsManager';
 import PlanCard from '../components/PlanCard';
+import YouTubeLessons from '../components/YouTubeLessons';
 
 import { SubTabs, type Section } from '../components/Sections';
 import { panelSections } from '../lib/panelSections';
@@ -29,19 +30,60 @@ export default function TeacherPanel() {
     haptic();
     setSec(id);
   };
-  // bo'limlar tepada tugma qatori bo'lib chiqmaydi — menyu oynasidan tanlanadi
   useEffect(() => {
     panelSections.publish(SECTIONS, pick);
   });
 
   return (
     <div className="space-y-3">
+      {/* to'lov holati — ustozga darhol ko'rinib turadi */}
+      <TolovCard onNavigate={setSec} />
       <PlanCard />
       {sec === 'lessons' && <LessonsManager />}
       {sec === 'tests' && <TestsManager />}
       {sec === 'live' && <LiveTab s={sessions} />}
       {sec === 'polls' && <PollTab />}
       {sec === 'settings' && <SettingsTab />}
+    </div>
+  );
+}
+
+/* ---------------- to'lov holati — eng muhim ma'lumotlar sodda ko'rinishda ---------------- */
+function TolovCard({ onNavigate }: { onNavigate: (sec: string) => void }) {
+  const course = useApi<any>('teacher_course_get', {}, { pollMs: 60000 });
+  const groups = useApi<any[]>('groups_list', {}, { pollMs: 60000 });
+  const students = useApi<any>('teacher_stats', {}, { pollMs: 60000 });
+
+  const price = course.data?.price_uzs ?? 0;
+  const groupCount = (groups.data ?? []).length;
+  const studentCount = students.data?.total_students ?? (groups.data ?? []).reduce((s: number, g: any) => s + (g.group_members ?? []).length, 0);
+  const revenue = studentCount * price;
+
+  return (
+    <div className="card p-4">
+      <p className="text-sm font-semibold mb-3">💳 To'lov holati</p>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="tint-ok rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">Narx</p>
+          <p className="text-[15px] font-bold text-tg-accent tabular">{price ? `${price.toLocaleString()} so'm` : '—'}</p>
+        </div>
+        <div className="tint-btn rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">O'quvchilar</p>
+          <p className="text-[15px] font-bold tabular">{studentCount || '—'}</p>
+        </div>
+        <div className="tint-warn rounded-xl p-3 text-center">
+          <p className="text-[11px] text-tg-hint">Daromad</p>
+          <p className="text-[15px] font-bold text-tg-accent tabular">{revenue ? `${revenue.toLocaleString()} so'm` : '—'}</p>
+        </div>
+      </div>
+      <div className="flex gap-2 mt-3">
+        <button onClick={() => { haptic('light'); onNavigate('settings'); }} className="btn-ghost flex-1 py-2 text-[12.5px]">
+           Narxni o'zgartirish
+        </button>
+        <button onClick={() => { haptic('light'); onNavigate('settings'); }} className="btn-ghost flex-1 py-2 text-[12.5px]">
+          Guruhlar
+        </button>
+      </div>
     </div>
   );
 }
@@ -148,29 +190,59 @@ function SettingsTab() {
           {linkBusy ? 'Olingan…' : link ? '🔄 Yangi havola olish' : '🔗 Shaxsiy havola olish'}
         </button>
       </div>
+
+      {/* YouTube arslarini sinxronize qilish — ustoz YouTube'dan arslarni topib bazaga kiritadi */}
+      <div className="card p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold">YouTube arslarini sinxronize qilish</p>
+          <p className="text-[11px] text-tg-hint mt-0.5">
+            YouTube kanalingizdagi barcha arslarni avtomatik toping va bazaga kiriting.
+            Yangi arslar qo'shilganda ularni avtomatik sinxronize qilinadi.
+          </p>
+        </div>
+        <YouTubeLessons staff />
+      </div>
     </div>
   );
 }
 
-/* ---------------- guruh yaratish ---------------- */
+/* ---------------- guruh yaratish — rasm yoki harf bilan ---------------- */
 function GroupForm({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [schedule, setSchedule] = useState('');
+  const [avatar, setAvatar] = useState<string>(''); // data URL yoki harf
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const onFile = (f: File | null | undefined) => {
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => setAvatar(String(reader.result ?? ''));
+    reader.readAsDataURL(f);
+  };
+
   async function create() {
     if (!name.trim()) return popup('Guruh nomini kiriting');
     setBusy(true);
     try {
-      await call('group_save', { name, schedule: schedule || null });
+      await call('group_save', { name, schedule: schedule || null, avatar: avatar || null });
       notifyHaptic('success');
       popup('Guruh yaratildi ✅');
-      setName(''); setSchedule('');
+      setName(''); setSchedule(''); setAvatar('');
       onDone();
     } catch (e: any) { popup(e.message); }
     finally { setBusy(false); }
   }
   return (
     <div className="space-y-2 rounded-xl bg-tg-surface p-3">
+      <div className="flex items-center gap-2">
+        <button onClick={() => fileRef.current?.click()} className="group-avatar-btn" title="rasm yoki harf">
+          {avatar ? <img src={avatar} alt="" className="w-9 h-9 rounded-full object-cover" /> : <span>👥</span>}
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
+          onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <span className="text-[11px] text-tg-hint">Rasm tanlash yoki harf yozish mumkin</span>
+      </div>
       <input value={name} onChange={(e) => setName(e.target.value)}
         placeholder="Guruh nomi (masalan 102-guruh)"
         className="w-full bg-tg-surface rounded-lg px-3 py-2 text-[13px]" />

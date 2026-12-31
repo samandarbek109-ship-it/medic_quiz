@@ -3,9 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { call, guestCatalog, fmtDate, tgMedia, tgFileUrl } from '../lib/api';
 import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
-import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import { isInTelegram, haptic, notifyHaptic, popup, getStartParam } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
-import AdBanner from '../components/Ads';
 import { BookRule } from './Book';
 import { bookPageNo } from '../lib/book';
 
@@ -603,9 +602,13 @@ export default function StudentLessons() {
   const cat = guest ? guestCat : data;
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
-  /* botdagi «🎬 Dars» tugmasi: ?lesson=<id> bilan kelsa — shu darsni darhol ochamiz */
+  /* botdagi «📄 Sahifa» / «🎬 Dars» tugmasi: ?lesson=<id> yoki Mini App
+     direct-link (?startapp=lesson_<id> → start_param) bilan kelsa — shu dars ochiladi */
   useEffect(() => {
-    const lid = new URLSearchParams(window.location.search).get('lesson');
+    const q = new URLSearchParams(window.location.search);
+    const sp = getStartParam();
+    const fromStart = sp.startsWith('lesson_') ? sp.slice(7) : '';
+    const lid = q.get('lesson') || fromStart;
     if (lid && (cat?.lessons ?? []).some((l: any) => l.id === lid)) setOpenId(lid);
   }, [cat]);
 
@@ -798,68 +801,12 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* bosh karta: halqali progress + keyingi dars */}
-      <section className="home-hero">
-        <div className="hh-row">
-          <div className="hh-txt">
-            <p className="hh-k">Kurs progressi</p>
-            <p className="hh-v">{done}<i> / {total || '—'} dars</i></p>
-            <p className="hh-s">
-              {total === 0
-                ? 'Darslar yuklanmoqda…'
-                : done >= total
-                  ? 'Barcha darslar tugatilgan. Barakalla! 🎉'
-                  : nextLesson
-                    ? `Keyingi: ${nextLesson.title}`
-                    : 'Keyingi dars tez orada ochiladi.'}
-            </p>
-          </div>
-          <div className="hh-ring">
-            <svg viewBox="0 0 44 44" aria-hidden="true">
-              <circle className="trk" cx="22" cy="22" r="19" />
-              <circle
-                className="fil"
-                cx="22" cy="22" r="19"
-                style={{ strokeDasharray: ring, strokeDashoffset: ring * (1 - pct / 100) }}
-              />
-            </svg>
-            <span className="hh-pct">{pct}<i>%</i></span>
-          </div>
-        </div>
-        {nextLesson && (
-          <button
-            className="hh-cta"
-            onClick={() => { setOpenId(nextLesson.id); haptic(); }}
-          >
-            <span>▶</span>
-            <span className="nm">Davom etish</span>
-            <span className="arw">›</span>
-          </button>
-        )}
-      </section>
-
-      {!guest && <AdBanner />}
-
-      {!guest && (
-        <div className="home-tiles">
-          <button className="tile tile-ai" onClick={() => { haptic('light'); nav('/agent'); }}>
-            <span className="tile-ico">🤖</span>
-            <span className="tile-t">AI ustoz</span>
-            <span className="tile-s">Savol bering — darhol javob</span>
-          </button>
-          <button className="tile tile-game" onClick={() => { haptic('light'); nav('/games'); }}>
-            <span className="tile-ico">🎮</span>
-            <span className="tile-t">So‘z o‘yini</span>
-            <span className="tile-s">Lug‘atni mustahkamlash</span>
-          </button>
-        </div>
-      )}
-
+      {/* YouTube darslari — tepa, ekranga to'liq yoyilgan, faqat bir marta.
+          Pastda yana Darslar ro'yxati chiqmaydi — YouTube darslar yetadi. */}
       {!guest && (
         <YouTubeLessons
           renderLesson={(no: number, bookNo?: number) => {
             const list: any[] = cat?.lessons ?? [];
-            // faqat shu kitob+raqamli dars: 2-kitob 5-darsi 1-kitob 5-darsi bilan aralashmaydi
             const hit = list.find((l: any) => {
               const title = String(l.title ?? '').replace(/\s+/g, ' ');
               if (bookNo && bookNo !== 1) return title.startsWith(`${bookNo}-kitob · ${no}-dars`);
@@ -884,47 +831,8 @@ export default function StudentLessons() {
         />
       )}
 
-
-
+      {/* faqat video ochilganda — Darslar ro'yxati chiqmaydi */}
       {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
-
-      {lessons.length > 0 && (
-        <div className="sec-head">
-          <span className="sec-t">Darslar</span>
-          <span className="sec-n">{done}/{total || lessons.length}</span>
-        </div>
-      )}
-
-      {groups.map((g) => (
-      <div key={g.title} className="mod-group">
-        {groups.length > 1 && <p className="mod-title">{g.title}</p>}
-      <div className="lesson-list">
-        {g.items.map(({ l, i }) => (
-          <button
-            key={l.id}
-            onClick={() => { setOpenId(l.id); haptic(); }}
-            className={`lcard ${l.completed ? 'done' : ''}`}
-          >
-            <span className="lcard-num">
-              {l.completed ? '✓' : i + 1}
-            </span>
-            <span className="lcard-body">
-              <span className="lcard-title">{l.title}</span>
-              <span className="lcard-meta">
-                <span>{l.module_title || 'Dars'}</span>
-                <span className="sep" />
-                <span>{l.duration_min} daq</span>
-                <span className="sep" />
-                <span className={l.overdue ? 'bad' : ''}>{fmtDate(l.deadline_at)}</span>
-              </span>
-            </span>
-            {l.stars > 0 && <span className="lcard-star">★{l.stars}</span>}
-            <span className="lcard-go">›</span>
-          </button>
-        ))}
-      </div>
-      </div>
-      ))}
     </div>
   );
 }
