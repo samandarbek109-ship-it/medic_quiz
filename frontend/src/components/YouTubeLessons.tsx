@@ -18,7 +18,20 @@ function meta(title: string) {
   };
 }
 
-const titlePart = (t: string) => t.split('|')[0].split(' Arab tili')[0].split(' Мадина')[0].trim();
+/** sarlavhadagi xom belgilarni tozalash (\" · \n · &quot; va h.k.) */
+const cleanTitle = (t: string) => String(t ?? '')
+  .replace(/\\n/g, ' ')
+  .replace(/\\"/g, '"')
+  .replace(/&nbsp;/g, ' ')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'")
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const titlePart = (t: string) => cleanTitle(t).split('|')[0].split(' Arab tili')[0].split(' Мадина')[0].trim();
 
 /** darslarni kitoblar bo'yicha guruhlash: 1-kitob, 2-kitob, Grammatika */
 function group(videos: YtVideo[]): Group[] {
@@ -49,7 +62,7 @@ function group(videos: YtVideo[]): Group[] {
  */
 export default function YouTubeLessons({ staff = false, renderLesson }: {
   staff?: boolean;
-  renderLesson?: (lessonNo: number) => React.ReactNode;
+  renderLesson?: (lessonNo: number, bookNo?: number) => React.ReactNode;
 }) {
   const cached = useMemo<{ videos: YtVideo[]; channel: any } | null>(() => {
     try {
@@ -72,10 +85,10 @@ export default function YouTubeLessons({ staff = false, renderLesson }: {
   // ilova ichidagi pleyer (YouTube'ga chiqib ketmaydi)
   const [player, setPlayer] = useState<YtVideo | null>(null);
 
-  async function load() {
+  async function load(force = false) {
     setLoading(true); setErr(null);
     try {
-      const r = await youtubeFeed();
+      const r = await youtubeFeed(force);
       setVideos(r.videos);
       setChannel(r.channel ?? channel);
       if (r.error && !r.videos.length) setErr(r.error);
@@ -85,6 +98,35 @@ export default function YouTubeLessons({ staff = false, renderLesson }: {
     } finally { setLoading(false); }
   }
   useEffect(() => { load(); }, []);
+
+  /* Ustoz yangi video yuklasa — ochiq turgan sahifa ham 5 daqiqada yangilanadi
+     (server keshidan yengil tekshiruv; og'ir qayta qidiruv faqat ↻ tugmasida) */
+  useEffect(() => {
+    const t = setInterval(() => {
+      youtubeFeed(false)
+        .then((r) => {
+          if (r.videos?.length) {
+            setVideos(r.videos);
+            setChannel(r.channel ?? null);
+            try { localStorage.setItem(CACHE_KEY, JSON.stringify({ videos: r.videos, channel: r.channel })); } catch { /* ignore */ }
+          }
+        })
+        .catch(() => { /* tarmoq xatosi — ro'yxat eski holatda qoladi */ });
+    }, 5 * 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function refresh() {
+    setBusy(true);
+    try {
+      await load(true);
+      notifyHaptic('success');
+      popup('Darslar yangilandi ✅');
+    } catch {
+      notifyHaptic('error');
+      popup('Yangilab bo‘lmadi — birozdan keyin ↻ ni bosing');
+    } finally { setBusy(false); }
+  }
 
   const groups = useMemo(() => group(videos), [videos]);
   const activeKey = groups.some((g) => g.key === book) ? book : groups[0]?.key ?? 'b1';
@@ -147,6 +189,10 @@ export default function YouTubeLessons({ staff = false, renderLesson }: {
             </p>
           </div>
         </div>
+        <button className="yt-more" onClick={() => { void refresh(); }} disabled={busy}
+          aria-label="darslarni yangilash" title="YouTube’dan yangilab tekshirish">
+          {busy ? '…' : '↻'}
+        </button>
         {staff && (
           <button className="yt-more" onClick={() => { setOpenChannel((v) => !v); haptic('light'); }} aria-label="kanal">
             ⚙︎
@@ -219,7 +265,7 @@ export default function YouTubeLessons({ staff = false, renderLesson }: {
             </div>
             <div className="yt-lesson-body">
               {renderLesson
-                ? renderLesson(Number(player.lesson ?? 0))
+                ? renderLesson(Number(player.lesson ?? 0), player.book ?? undefined)
                 : <p className="text-[12px] text-tg-hint px-3 py-2">Bu video uchun dars materiallari topilmadi.</p>}
             </div>
           </div>

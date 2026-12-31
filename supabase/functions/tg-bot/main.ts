@@ -23,8 +23,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bookFor, bookText } from './book.ts';
 import { RULE_Q } from './seed.ts';
 import { LESSONS } from './lessons.ts';
+import { cleanPayload, esc } from './tgtext.ts';
 
-export const version = 'v23';
+export const version = 'v24';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -202,6 +203,7 @@ async function boot() {
         { command: 'kunlik', description: 'Kunlik dars: so‘z, ibora, grammatika, savol' },
         { command: 'audio', description: 'Audio kitoblar: ro‘yxat va yuborish' },
         { command: 'test', description: 'Haqiqiy quiz (guruhda)' },
+        { command: 'promo', description: 'Kurs haqida 1 daqiqalik mini-dars' },
         { command: 'reyting', description: 'Ilovadagi reyting guruhga' },
         { command: 'natija', description: 'Chat reytingi' },
         { command: 'javoblar', description: 'Kim qaysi javobni belgiladi' },
@@ -779,12 +781,27 @@ async function sendWho(chatId: number, lessonNo: number) {
 const isYt = (u: string) => /youtu\.be|youtube\.com/i.test(u);
 
 async function sendLesson(chatId: number, arg: string) {
-  const no = parseDarsNo(String(arg)) || Number(String(arg).replace(/[^\d]/g, '')) || 1;
+  /* «2-5» = 2-kitob, 5-dars; «5» = 1-kitobdagi 5-dars (order_index bo'yicha) */
+  const rawArg = String(arg ?? '').trim();
+  const bookMatch = rawArg.match(/(\d{1,2})\s*[-–—]\s*(\d{1,3})/);
+  const bookNo = bookMatch ? Number(bookMatch[1]) : 0;
+  const no = bookMatch
+    ? Number(bookMatch[2])
+    : (parseDarsNo(rawArg) || Number(rawArg.replace(/[^\d]/g, '')) || 1);
   const { data: all } = await sb.from('lessons')
-    .select('id,title,order_index,video_url,page_url,pdf_url,video_tg').order('order_index').limit(300);
-  const lesson: any = (all ?? []).find((l: any) => Number(l.order_index) === no) ?? null;
+    .select('id,title,order_index,video_url,page_url,pdf_url,video_tg').order('order_index').limit(800);
+  const rows: any[] = all ?? [];
+  const lesson: any = (bookNo
+    ? rows.find((l: any) => String(l.title ?? '').replace(/\s+/g, ' ').startsWith(`${bookNo}-kitob · ${no}-dars`))
+    : rows.find((l: any) => Number(l.order_index) === no)
+      ?? rows.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title ?? ''))))
+    ?? null;
   if (!lesson) {
-    await api('sendMessage', { chat_id: chatId, text: 'Dars topilmadi. Misol: <code>/dars 3</code>', parse_mode: 'HTML' });
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: 'Dars topilmadi. Misol: <code>/dars 3</code> yoki <code>/dars 2-5</code> (2-kitob, 5-dars).',
+      parse_mode: 'HTML',
+    });
     return;
   }
   const lessonRef: any = { id: lesson.id, title: lesson.title, order_index: lesson.order_index };
@@ -883,13 +900,27 @@ async function sendLesson(chatId: number, arg: string) {
   }
 
 
-  /* 5) ilova tugmasi */
+  /* 5) shu darsning 4 bo'limi: qoida (yuqorida keldi) · test · fleshkard · reyting */
   await sleep(200);
+  const titleMatch = String(lessonRef.title ?? '').match(/^(\d{1,2})-kitob · (\d{1,3})-dars/);
+  const testArg = titleMatch ? `${titleMatch[1]}-${titleMatch[2]}` : String(lessonRef.order_index);
+  const appUrl = APP || 'https://t.me/Medic_edupoint_bot';
   await api('sendMessage', {
     chat_id: chatId,
-    text: `📝 Test va flehkardlar shu dars ichida — ilovada davom eting.`,
+    text:
+      `📖 Qoida · 📝 15 test · 🗂 Fleshkard · 🏆 Reyting\n` +
+      `Testlarni hozir shu yerda boshlashingiz mumkin — to‘liq dars ilovada.`,
     parse_mode: 'HTML',
-    reply_markup: kbFor(chatId),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: '📝 Test ishlash', callback_data: `ptest|${testArg}` },
+          { text: '🗂 Fleshkard', url: appUrl },
+          { text: '🏆 Reyting', url: appUrl },
+        ],
+        ...kbFor(chatId).inline_keyboard,
+      ],
+    },
   });
   logEvt(chatId, 'lesson_pack', `${lessonRef.order_index}-dars${video ? '' : ' (video yo‘q)'}`);
 }
@@ -1014,6 +1045,312 @@ async function seedRuleQuestions(): Promise<string> {
     if (!error) added++;
   }
   return `${added} savol qo‘shildi · ${skipped} o‘tkazib yuborildi`;
+}
+
+/* ---------------- HTML quiz bankdan 15 savolli testlar (har bo'limga) ----------------
+   Manba: frontend/public/seed/quiz-bank.json (ustoz bergan HTML quiz uslubi —
+   4 kitob × 12 bo‘lim × 15 savol = 720). Bot uni GitHub'dan o'qiydi va bazaga
+   idempotent yozadi: mavjud test/savol takrorlanmaydi. 1-kitob bo'limlari
+   tegishli darslarga (lesson_tests) ulanadi; 2-kitob bo'limlari — YouTube
+   sinxronida yaratilgan darslarga ulanadi. */
+const QUIZ_BANK_URL =
+  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/frontend/public/seed/quiz-bank.json';
+
+async function ensureLessonTestLink(lessonId: string, testId: string): Promise<boolean> {
+  try {
+    const { data } = await sb.from('lesson_tests').select('*')
+      .eq('lesson_id', lessonId).eq('test_id', testId).limit(1).maybeSingle();
+    if (data) return false;
+    const { error } = await sb.from('lesson_tests').insert({ lesson_id: lessonId, test_id: testId });
+    return !error;
+  } catch { return false; }
+}
+
+async function seedQuizBank(): Promise<string> {
+  let bank: any = null;
+  try {
+    const r = await fetch(QUIZ_BANK_URL, { cache: 'no-store' });
+    if (!r.ok) return `quiz-bank yuklanmadi: HTTP ${r.status}`;
+    bank = await r.json().catch(() => null);
+  } catch (e) { return `quiz-bank yuklanmadi: ${cut(String(e), 120)}`; }
+  const books: any[] = bank?.books ?? [];
+  if (!books.length) return 'quiz-bank bo‘sh';
+
+  const { data: lessonRows } = await sb.from('lessons').select('id,order_index').limit(600);
+  const byOrder = new Map<number, string>(
+    (lessonRows ?? []).map((l: any) => [Number(l.order_index), String(l.id)]),
+  );
+
+  let testsNew = 0, testsUpd = 0, qAdded = 0, linksAdded = 0, sections = 0;
+  for (const book of books) {
+    for (const sec of book.sections ?? []) {
+      sections += 1;
+      const title = cut(`${book.book}-kitob · ${sec.title}`, 200);
+      const covers: number[] = (sec.lessons ?? []).map((n: any) => Number(n)).filter((n: number) => !!n);
+      const base: any = {
+        title, book_no: Number(book.book), section_no: Number(sec.no),
+        covers, kind: 'single', is_active: true, duration_sec: 900,
+      };
+      const { data: existing } = await sb.from('tests').select('id,lesson_id')
+        .eq('book_no', base.book_no).eq('section_no', base.section_no).limit(1).maybeSingle();
+      let testId: string | null = existing?.id ? String(existing.id) : null;
+
+      if (!testId) {
+        const firstLessonId = Number(book.book) === 1 && covers.length ? (byOrder.get(covers[0]) ?? null) : null;
+        const { data, error } = await sb.from('tests')
+          .insert({ ...base, lesson_id: firstLessonId }).select('id').single();
+        if (error || !data) {
+          return `test yaratilmadi (${title}): ${cut(String(error?.message ?? 'xato'), 140)} — supabase/migrations/0004 tekshiring`;
+        }
+        testId = String((data as any).id);
+        testsNew += 1;
+      } else {
+        const patch: any = { ...base };
+        if (Number(book.book) === 1 && covers.length && byOrder.get(covers[0])) {
+          patch.lesson_id = byOrder.get(covers[0]);
+        }
+        const { error } = await sb.from('tests').update(patch).eq('id', testId);
+        if (error) return `test yangilanmadi (${title}): ${cut(String(error.message), 140)}`;
+        testsUpd += 1;
+      }
+
+      const { data: qs } = await sb.from('questions')
+        .select('body,order_index').eq('test_id', testId).limit(500);
+      const have = new Set((qs ?? []).map((q: any) => String(q.body)));
+      let nextOrder = (qs ?? []).reduce((m: number, q: any) => Math.max(m, Number(q.order_index ?? 0)), -1) + 1;
+      const rows: any[] = [];
+      for (const q of sec.questions ?? []) {
+        if (!q?.q || have.has(String(q.q))) continue;
+        const opts: string[] = (q.opts ?? []).map((o: any) => String(o));
+        if (opts.length < 2) continue;
+        rows.push({
+          test_id: testId, body: String(q.q), options: opts,
+          correct_index: Math.max(0, Math.min(Number(q.ans ?? 0), opts.length - 1)),
+          points: 1, order_index: nextOrder,
+        });
+        nextOrder += 1;
+        have.add(String(q.q));
+      }
+      if (rows.length) {
+        const { error } = await sb.from('questions').insert(rows);
+        if (error) return `savollar yozilmadi (${title}): ${cut(String(error.message), 140)}`;
+        qAdded += rows.length;
+      }
+
+      if (Number(book.book) === 1) {
+        for (const ln of covers) {
+          const lid = byOrder.get(ln);
+          if (lid && (await ensureLessonTestLink(lid, testId))) linksAdded += 1;
+        }
+      }
+    }
+  }
+  logEvt(null, 'quizbank_seed', `${sections} bo'lim · ${qAdded} savol · ${linksAdded} bog'lanish`);
+  return `${sections} bo‘lim · ${testsNew} yangi test · ${testsUpd} tekshirildi · ${qAdded} savol qo‘shildi · ${linksAdded} bog‘lanish`;
+}
+
+/* ---------------- YouTube'dan darslarni avtomatik sinxronlash ----------------
+   Ustoz kanalga yangi video yuklagach, cron (tg-youtube-feed yangilanishi bilan)
+   shu funksiyani chaqiradi: bazada yo'q, kitob/dars raqami aniq videolar
+   lessons jadvaliga qo'shiladi (1-kitob darslari allaqachon bor — o'tkaziladi),
+   2-kitob va keyingi kitob darslari shu bo'lim testlariga ulanadi. */
+async function syncYouTubeLessons(announce = true): Promise<string> {
+  let feed: any = null;
+  try {
+    const r = await fetch(`${FN}/tg-youtube-feed?refresh=1`, { cache: 'no-store' });
+    feed = await r.json().catch(() => null);
+  } catch { /* pastda bo'sh qaytamiz */ }
+  const videos: any[] = feed?.videos ?? [];
+  if (!videos.length) return `youtube feed bo‘sh${feed?.error ? ` (${feed.error})` : ''}`;
+
+  const { data: lessons } = await sb.from('lessons')
+    .select('id,title,order_index,video_url').limit(800);
+  const rows: any[] = lessons ?? [];
+  const byVideo = new Map<string, any>(
+    rows.map((l: any) => [String(l.video_url ?? '').trim().toLowerCase(), l]).filter(([k]) => !!k),
+  );
+  const byOrder = new Map<number, any>(rows.map((l: any) => [Number(l.order_index), l]));
+  const byTitle = new Set(rows.map((l: any) => String(l.title ?? '')));
+  let maxOrder = rows.reduce((m: number, l: any) => Math.max(m, Number(l.order_index ?? 0)), 0);
+
+  const { data: mods } = await sb.from('modules')
+    .select('id,title,order_index,course_id').order('order_index');
+  const modByTitle = new Map<string, string>((mods ?? []).map((m: any) => [String(m.title), String(m.id)]));
+  let courseId = (mods ?? [])[0]?.course_id ?? null;
+  if (!courseId) {
+    try {
+      const { data: cs } = await sb.from('courses').select('id').limit(1);
+      courseId = (cs ?? [])[0]?.id ?? null;
+    } catch { /* modul yaratilmasa dars ham yaratilmaydi — keyingi sinxronda qayta uriniladi */ }
+  }
+  async function moduleFor(book: number, lesson: number): Promise<string | null> {
+    const from = Math.floor((lesson - 1) / 10) * 10 + 1;
+    const title = `${book}-kitob · ${from}–${from + 9}-darslar`;
+    const have = modByTitle.get(title);
+    if (have) return have;
+    const { data, error } = await sb.from('modules')
+      .insert({ title, order_index: book * 10000 + from, course_id: courseId })
+      .select('id').single();
+    if (error || !data) return null;
+    modByTitle.set(title, String((data as any).id));
+    return String((data as any).id);
+  }
+
+  const sorted = [...videos].sort((a: any, b: any) =>
+    (Number(a.book ?? 99) - Number(b.book ?? 99)) ||
+    (Number(a.lesson ?? 9999) - Number(b.lesson ?? 9999)) ||
+    (Number(a.page ?? 9999) - Number(b.page ?? 9999)));
+  let created = 0, existed = 0, skipped = 0;
+  const fresh: any[] = [];
+
+  for (const v of sorted) {
+    const url = String(v.url ?? '').trim();
+    const book = Number(v.book ?? 0);
+    const lessonNo = Number(v.lesson ?? 0);
+    const page = v.page ? Number(v.page) : 0;
+    if (!url || !book || !lessonNo) { skipped += 1; continue; }
+    if (byVideo.has(url.toLowerCase())) { existed += 1; continue; }
+    if (book === 1 && byOrder.has(lessonNo)) { existed += 1; continue; }
+    const title = `${book}-kitob · ${lessonNo}-dars${page ? ` · ${page}-sahifa` : ''}`;
+    if (byTitle.has(title)) { existed += 1; continue; }
+
+    const moduleId = await moduleFor(book, lessonNo);
+    maxOrder += 1;
+    const { data, error } = await sb.from('lessons').insert({
+      title, video_url: url, module_id: moduleId, order_index: maxOrder,
+      is_published: true, duration_min: 15,
+    }).select('id,title').single();
+    if (error || !data) { skipped += 1; maxOrder -= 1; continue; }
+    created += 1;
+    fresh.push({ ...(data as any), url });
+    byVideo.set(url.toLowerCase(), data);
+    byTitle.add(title);
+
+    try {
+      const { data: tests } = await sb.from('tests').select('id')
+        .eq('book_no', book).eq('is_active', true).contains('covers', [lessonNo]).limit(1);
+      const tid = (tests ?? [])[0]?.id;
+      if (tid) await ensureLessonTestLink(String((data as any).id), String(tid));
+    } catch { /* test hali seed qilinmagan bo'lishi mumkin — keyingi sinxron ulaydi */ }
+  }
+
+  /* Yangi darslar kam bo'lsa — kanallarga qisqa xabar (ko'p bo'lsa jim, sinxron yozuvi kifoya) */
+  if (announce && fresh.length && fresh.length <= 3) {
+    for (const c of await managedChannels()) {
+      for (const f of fresh) {
+        await api('sendMessage', {
+          chat_id: c.chat_id,
+          text: `🆕 <b>Yangi dars chiqdi</b>\n\n${esc(f.title)}\n\nVideo ilovada ham shu dars ichida — qoida, test va fleshkard bilan birga.`,
+          parse_mode: 'HTML', disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: [[{ text: '🎬 Videoni ochish', url: f.url }]] },
+        });
+        await sleep(400);
+      }
+    }
+  }
+
+  logEvt(null, 'yt_sync', `yangi ${created} · bor ${existed} · o'tkazildi ${skipped}`);
+  return `yangi ${created} dars · bor ${existed} · o‘tkazildi ${skipped}`;
+}
+
+async function fullSync(): Promise<string> {
+  const a = await seedQuizBank();
+  const b = await syncYouTubeLessons();
+  return `quizbank: ${a} · youtube: ${b}`;
+}
+
+/* ---------------- Reklama-promo: har guruhga qiymat bilan (mini-dars + test) ----------------
+   «Qo‘shiling» deb yalinmaydi — avval bugungi so‘z/savolni shu joyning o'zida beradi,
+   keyin ilovadagi dars/test/reytingni ko'rsatadi. Bot qo'shilgan har bir chatga
+   yuboriladi: qo'shilganda (my_chat_member), /promo bilan va kunlik cron bilan. */
+function promoText(lessonsCount: number, questionsCount: number): string {
+  const letters = ['A', 'B', 'C', 'D', 'E'];
+  const w = BANK_WORDS[pickIdx(BANK_WORDS.length, 21)];
+  const t = BANK_TESTS[pickIdx(BANK_TESTS.length, 11)];
+  const g = BANK_GRAMMAR[pickIdx(BANK_GRAMMAR.length, 3)];
+  return [
+    `🌿 <b>1 daqiqada arab tili · ${fmtDate()}</b>`,
+    '',
+    `<b>${esc(w.ar)}</b> — <b>${esc(w.uz)}</b>`,
+    `<i>${esc(w.tr)}</i>`,
+    `<i>Misol:</i> ${esc(w.ex)} — ${esc(w.exUz)}`,
+    '',
+    '🧠 <b>Mini-savol</b>',
+    esc(t.q),
+    `Javob: <tg-spoiler>${letters[t.a]}) ${esc(t.opts[t.a])}</tg-spoiler>`,
+    `<i>${esc(t.why)}</i>`,
+    '',
+    '📖 <b>Ilovada dars atrofida hammasi bir joyda:</b>',
+    `• <b>${lessonsCount}</b> video dars — har birida sahifa va qoida`,
+    `• Har darsdan <b>15 test</b> (bazada hozir ${questionsCount} savol)`,
+    '• Fleshkard, reyting, jonli dars va AI ustoz',
+    `• Bugungi qoida: ${esc(g.title)} — ${esc(g.body)}`,
+    '',
+    '👇 Birinchi darsni shu yerda ochib ko‘ring — bir daqiqada o‘zingiz baho berasiz.',
+  ].join('\n');
+}
+
+async function promoCounts(): Promise<{ lc: number; qc: number }> {
+  let lc = LESSONS.length;
+  let qc = 720;
+  try {
+    const a: any = await sb.from('lessons').select('id', { count: 'exact', head: true });
+    if (typeof a?.count === 'number' && a.count > 0) lc = a.count;
+    const b: any = await sb.from('questions').select('id', { count: 'exact', head: true });
+    if (typeof b?.count === 'number' && b.count > 0) qc = b.count;
+  } catch { /* son aniqlanmasa — taxminiy bazaviy sonlar qoladi */ }
+  return { lc, qc };
+}
+
+async function sendPromo(chatId: number): Promise<boolean> {
+  const { lc, qc } = await promoCounts();
+  const appBtn = chatId > 0 && APP
+    ? { text: '📖 Ilovani ochish', web_app: { url: APP } }
+    : { text: '📖 Ilovani ochish', url: APP || 'https://t.me/Medic_edupoint_bot' };
+  const r: any = await api('sendMessage', {
+    chat_id: chatId,
+    text: promoText(lc, qc),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: '🎬 1-darsni shu yerda ko‘rish', callback_data: 'dars|1' },
+          { text: '📝 Mini-test', callback_data: 'ptest|1' },
+        ],
+        [appBtn],
+      ],
+    },
+  });
+  logEvt(chatId, 'promo', r?.ok ? 'yuborildi' : cut(String(r?.description ?? 'xato'), 100), !!r?.ok);
+  return !!r?.ok;
+}
+
+async function promoPostedToday(): Promise<boolean> {
+  const d = tgNow();
+  const start = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 5 * 3600 * 1000,
+  ).toISOString();
+  try {
+    const { data } = await sb.from('bot_events')
+      .select('created_at').eq('kind', 'promo_post')
+      .gte('created_at', start).limit(1);
+    return !!data?.length;
+  } catch { return false; }
+}
+
+/** barcha guruh+kanallarga promo (force=false bo'lsa kuniga bir marta) */
+async function promoBroadcast(force = false): Promise<string> {
+  const chats = await myChats();
+  if (!chats.length) return 'chat yo‘q';
+  if (!force && (await promoPostedToday())) return 'bugun yuborilgan';
+  let sent = 0;
+  for (const c of chats) {
+    if (await sendPromo(Number(c.chat_id))) sent += 1;
+    await sleep(450);
+  }
+  logEvt(null, 'promo_post', `promo ${sent}/${chats.length}`);
+  return `${sent}/${chats.length} chatga yuborildi`;
 }
 
 /* ---------------- jamoaviy bellashuv (guruhda) ---------------- */
@@ -1751,6 +2088,7 @@ const HELP = (admin: boolean) =>
   '/audio — audio kitoblar · /audio 3 — yuborish\n' +
   '/video 3 havola — darsga video qo‘shish\n' +
   '/guruhlar — bot turgan chatlar\n' +
+  '/promo — bugungi mini-dars (so‘z + savol)\n' +
   '/adminga matn — ustozga xabar\n\n' +
 
   '<b>Material yuklash</b>\n' +
@@ -1767,6 +2105,8 @@ const HELP = (admin: boolean) =>
       '/settings — sozlamalar\n' +
       '/live [nom] — jonli efir · /live tugat\n' +
       '/elon nom | matn — e’lon\n' +
+      '/yangila — YouTube darslari va 15 testlik bankni sinxronlash\n' +
+      '/promo hammasi — barcha guruhlarga promo\n' +
       '/debug — diagnostika\n'
     : '');
 
@@ -2432,6 +2772,18 @@ export default async function handle(req: Request): Promise<Response> {
         const msg = await seedRuleQuestions();
         return new Response(`seed rules: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       }
+      if (what === 'quizbank') {
+        const msg = await seedQuizBank();
+        return new Response(`seed quizbank: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      if (what === 'syncyt' || what === 'youtube') {
+        const msg = await syncYouTubeLessons();
+        return new Response(`seed youtube: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      if (what === 'fullsync') {
+        const msg = await fullSync();
+        return new Response(`seed fullsync: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
       return new Response('seed: noma’lum', { status: 400 });
     }
     if (reqUrl.searchParams.get('hook')) {
@@ -2510,6 +2862,10 @@ export default async function handle(req: Request): Promise<Response> {
         await api('answerCallbackQuery', { callback_query_id: cq.id });
         await sendLesson(Number(cq.message?.chat?.id ?? 0), a);
       }
+      else if (kind === 'ptest' && a) {
+        await api('answerCallbackQuery', { callback_query_id: cq.id });
+        await runQuiz(Number(cq.message?.chat?.id ?? 0), [a, '3']);
+      }
       else if (kind === 'v' && a && b !== undefined) await onVote(cq, a, b);
       else await api('answerCallbackQuery', { callback_query_id: cq.id });
     } catch {
@@ -2525,16 +2881,15 @@ export default async function handle(req: Request): Promise<Response> {
     if (['member', 'administrator'].includes(status)) {
       await rememberChat(mc.chat, mc.from?.id);
       logEvt(mc.chat.id, 'join', `${mc.chat.title ?? ''} · ${status}`);
+      /* Qo'shilgan har bir guruh/kanalga avval qiymat: bugungi mini-dars + test */
+      await sendPromo(Number(mc.chat.id));
       await api('sendMessage', {
         chat_id: mc.chat.id,
         text:
-          'Assalomu alaykum! 🤖 Men <b>AI Ustoz</b> — bu chatni boshqaraman.\n\n' +
-          '/test 1 5 — BOSIB BELGILAYDIGAN test (tugmali)\n' +
-          '/test 2-5 5 — 2-kitob, 5-darsdan\n' +
-          '/natija — reyting · /javoblar — kim nima belgiladi\n' +
-          '/sorovnoma savol | v1 | v2 — so‘rovnoma\n' +
-          '/qoida 4 — dars qoidalari · /guruhlar — chatlar\n\n' +
-          '<i>Buyruqsiz xabarlarga aralashmayman.</i>',
+          'Bu yerda buyruqlar:\n' +
+          '<code>/dars 3</code> — video dars · <code>/test 3 5</code> — test\n' +
+          '<code>/reyting</code> — ballar · <code>/promo</code> — bugungi mini-dars\n' +
+          '<i>Oddiy xabarlarga aralashmayman — buyruq yozsangiz yoki @belgi bilan murojaat qilsangiz, javob beraman.</i>',
         parse_mode: 'HTML',
       });
     } else if (['left', 'kicked'].includes(status)) {
@@ -2605,7 +2960,20 @@ export default async function handle(req: Request): Promise<Response> {
     }
     if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
     if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
-    if (cmd === '/start' || cmd === '/help') {
+    if (cmd === '/promo' || cmd === '/reklama') {
+      if (/hammasi|barcha|all/i.test(rest) && adminOk) {
+        const res = await promoBroadcast(true);
+        await api('sendMessage', { chat_id: chatId, text: `📤 Promo: ${res}` });
+      } else {
+        await sendPromo(chatId);
+      }
+      return new Response('ok');
+    }
+    if (cmd === '/start') {
+      await sendPromo(chatId);
+      return new Response('ok');
+    }
+    if (cmd === '/help') {
       await api('sendMessage', { chat_id: chatId, text: HELP(adminOk), parse_mode: 'HTML' });
       return new Response('ok');
     }
@@ -2758,7 +3126,24 @@ export default async function handle(req: Request): Promise<Response> {
       return new Response('ok');
     }
       if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
-      if (cmd === '/start' || cmd === '/help') {
+      if (cmd === '/promo' || cmd === '/reklama') {
+        if (/hammasi|barcha|all/i.test(rest)) {
+          if (!canControl && !isStaff) {
+            await api('sendMessage', { chat_id: chatId, text: 'Hammaga yuborishni faqat ustoz/admin qiladi.' });
+          } else {
+            const res = await promoBroadcast(true);
+            await api('sendMessage', { chat_id: chatId, text: `📤 Promo: ${res}` });
+          }
+        } else {
+          await sendPromo(chatId);
+        }
+        return new Response('ok');
+      }
+      if (cmd === '/start') {
+        await sendPromo(chatId);
+        return new Response('ok');
+      }
+      if (cmd === '/help') {
         await api('sendMessage', { chat_id: chatId, text: HELP(canControl), parse_mode: 'HTML' });
         return new Response('ok');
       }
@@ -2907,16 +3292,42 @@ export default async function handle(req: Request): Promise<Response> {
       await api('sendMessage', {
         chat_id: chatId,
         text:
-          'Assalomu alaykum! 📖\n<b>Arab tili — o‘quv platformasi</b>\n\n' +
-          'Darslar, testlar, jonli darslar, guruh chati — hammasi shu ilovada.\n\n' +
-          '💳 <b>To‘lov qildingizmi?</b> Chek rasmini shu chatga yuboring — ustozga darhol boradi.\n\n' +
-          '🤖 <b>AI ustoz:</b> /ai savol deb yozing.\n' +
-          '📝 <b>Interaktiv test:</b> /test 1 3 — tugmani bosib javob berasiz.\n' +
-          '🔗 <b>Barcha havolalar:</b> /havolalar — video + sahifa\n' +
-          '⚔️ <b>Jamoaviy bellashuv:</b> /bellashuv 3\n\n' +
-          'Pastdagi tugma orqali kiring 👇',
+          'Assalomu alaykum! 🌿\n<b>Arab tili — Edupoint</b>\n\n' +
+          'Bu yerda darsni shu chatning o‘zida ochasiz: video, sahifa, qoida — keyin 15 test va fleshkard.\n\n' +
+          '🎬 <code>/dars 1</code> — birinchi video dars\n' +
+          '📝 <code>/test 1 3</code> — uchta mini-test, javobni tugmadan berasiz\n' +
+          '📘 <code>/promo</code> — bugungi 1 daqiqalik dars\n' +
+          '🤖 <code>/ai savol</code> — AI ustozga savol\n\n' +
+          '💳 To‘lov chekini rasm qilib shu chatga yuboring — ustozga darhol boradi.\n\n' +
+          'To‘liq ilova — pastdagi tugmada 👇',
         parse_mode: 'HTML', reply_markup: kb(),
       });
+      return new Response('ok');
+    }
+
+    if (cmd === '/promo' || cmd === '/reklama') {
+      if (/hammasi|barcha|all/i.test(rest)) {
+        if (!isStaff) {
+          await api('sendMessage', { chat_id: chatId, text: 'Hammaga yuborishni faqat ustoz/admin qiladi.' });
+        } else {
+          const res = await promoBroadcast(true);
+          await api('sendMessage', { chat_id: chatId, text: `📤 Promo: ${res}` });
+        }
+      } else {
+        await sendPromo(chatId);
+      }
+      return new Response('ok');
+    }
+
+    if (cmd === '/yangila') {
+      if (!isStaff) {
+        await api('sendMessage', { chat_id: chatId, text: 'Yangilashni faqat ustoz/admin qiladi.' });
+        return new Response('ok');
+      }
+      await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+      const res = await fullSync();
+      await api('sendMessage', { chat_id: chatId, text: `🔄 Yangilandi: ${res}` });
+      logEvt(chatId, 'manual_sync', cut(res, 200));
       return new Response('ok');
     }
 

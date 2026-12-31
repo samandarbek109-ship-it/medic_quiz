@@ -2999,3 +2999,51 @@ html[data-lookbg='1'] .list {
 .tarif-note { font-size: 12px; opacity: .88; margin-top: 3px; }
 .tarif-list { margin: 9px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
 .tarif-list li { font-size: 12.5px; opacity: .93; }
+
+/* ============================================================
+   v24 (2026-12-31): yumaloq profil + 4 bo'lim + katta test yozuvlari
+   (oxirgi qatlam — oldingi .avatar 14px/18px qoidalarini yengadi)
+   ============================================================ */
+/* profil rasmi har joyda to'liq yumaloq: tepa bar, profil oynasi, ro'yxatlar */
+.avatar { border-radius: 50%; }
+.hg .prof { border-radius: 50%; width: 42px; height: 42px; }
+.hg .prof .avatar {
+  width: 42px; height: 42px; border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(var(--aura-brand-rgb), .45), 0 4px 12px -6px rgba(13, 25, 50, .55);
+}
+.prof-top .avatar {
+  width: 64px; height: 64px; border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(var(--aura-brand-rgb), .45), 0 8px 20px -10px rgba(13, 25, 50, .6);
+}
+.avatar-initials, .avatar-initials.sm { border-radius: 50%; }
+.rank-ava img { border-radius: 50%; }
+
+/* video ostida yonma-yon 4 ta bo'lim: Qoida · Test · Fleshkard · Reyting */
+.lesson-acts.four { gap: 7px; }
+.lesson-acts.four .lesson-act {
+  padding: 13px 4px 11px;
+  min-height: 62px;
+  border-radius: 18px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.lesson-acts.four .lesson-act > span:first-child { font-size: 23px; line-height: 1.1; }
+
+/* HTML-quiz uslubi: savol va javoblar katta, aniq */
+.quiz-opt {
+  font-size: 16px;
+  line-height: 1.45;
+  padding: 15px 14px;
+  min-height: 56px;
+  border-radius: 17px;
+}
+.quiz-opt-lb { width: 31px; height: 31px; border-radius: 11px; font-size: 14px; font-weight: 800; }
+.quiz-fb { font-size: 15px; line-height: 1.55; padding: 12px 13px; border-radius: 14px; }
+.flashcard { min-height: 200px; }
+.flashcard-text { font-size: 21px; line-height: 1.45; }
+.flashcard-tag { font-size: 11.5px; }
+.qa-q { font-size: 15px; }
+.qa-opt { font-size: 13.5px; padding: 7px 10px; }
+.note-body { font-size: 15.5px; line-height: 1.65; }

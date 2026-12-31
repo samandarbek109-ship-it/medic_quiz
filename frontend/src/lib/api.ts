@@ -260,8 +260,8 @@ export function avatarUrl(name?: string | null, photo?: string | null): string {
     `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">` +
     `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
     `<stop offset="0" stop-color="#3d6ff5"/><stop offset="1" stop-color="#7b5cf6"/></linearGradient></defs>` +
-    `<rect width="96" height="96" rx="28" fill="url(#g)"/>` +
-    `<text x="48" y="62" font-size="44" font-family="-apple-system,system-ui,Segoe UI,sans-serif" ` +
-    `font-weight="600" fill="#ffffff" text-anchor="middle">${initial}</text></svg>`;
+    `<circle cx="48" cy="48" r="48" fill="url(#g)"/>` +
+    `<text x="48" y="63" font-size="42" font-family="-apple-system,system-ui,Segoe UI,sans-serif" ` +
+    `font-weight="700" fill="#ffffff" text-anchor="middle">${initial}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

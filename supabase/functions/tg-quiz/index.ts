@@ -60,6 +60,26 @@ async function auth(req: Request, body: any) {
 
 const photo = (p?: string | null) => (!p ? null : /^https?:\/\//i.test(p) ? p : null);
 
+/** Bazadagi matndagi xom teglar, "\n" literal va entitylarni tozalash.
+ *  multiline=true bo'lsa qatorlar saqlanadi (qoida matni uchun). */
+function cleanText(v: unknown, multiline = false): string {
+  let s = String(v ?? '')
+    .replace(/\\"/g, '"')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  s = multiline
+    ? s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/[ \t]+\n/g, '\n')
+    : s.replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim();
+  return s;
+}
+const cleanList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : []).map((o: any) => cleanText(o));
+
 function starsFor(score: number, max: number) {
   const pct = max > 0 ? (score / max) * 100 : 0;
   return pct >= 90 ? 3 : pct >= 75 ? 2 : pct > 0 ? 1 : 0;
@@ -121,8 +141,8 @@ async function lessonQuiz(me: any, body: any) {
     })),
     questions: (qs ?? []).map((q: any) => ({
       id: q.id,
-      body: q.body,
-      options: q.options ?? [],
+      body: cleanText(q.body),
+      options: cleanList(q.options),
       correct: Number(q.correct_index ?? 0),
       points: Number(q.points ?? 1),
       audio_url: q.audio_url ?? null,
@@ -187,7 +207,7 @@ async function cardsList(me: any, body: any) {
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
   const { data: custom } = await sb.from('flashcards')
     .select('id,front,back,order_index').eq('lesson_id', lessonId).order('order_index');
-  let cards = (custom ?? []).map((c: any) => ({ id: c.id, front: c.front, back: c.back }));
+  let cards = (custom ?? []).map((c: any) => ({ id: c.id, front: cleanText(c.front), back: cleanText(c.back) }));
   if (!cards.length) {
     // o'qituvchi karta kiritmagan bo'lsa — dars savollaridan avtomatik karta
     const test = await activeTest(lessonId);
@@ -196,7 +216,7 @@ async function cardsList(me: any, body: any) {
         .select('id,body,options,correct_index,order_index').eq('test_id', test.id).order('order_index');
       cards = (qs ?? [])
         .filter((q: any) => Array.isArray(q.options) && q.options[q.correct_index])
-        .map((q: any) => ({ id: `q-${q.id}`, front: q.body, back: String(q.options[q.correct_index]) }));
+        .map((q: any) => ({ id: `q-${q.id}`, front: cleanText(q.body), back: cleanText(q.options[q.correct_index]) }));
     }
   }
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -225,7 +245,7 @@ async function lessonNote(me: any, body: any) {
   const lessonId = String(body.lessonId ?? '');
   if (!lessonId) throw new HttpError(400, 'lessonId kerak');
   const { data } = await sb.from('lesson_notes').select('body').eq('lesson_id', lessonId).maybeSingle();
-  return { body: data?.body ?? null };
+  return { body: data?.body ? cleanText(data.body, true) : null };
 }
 
 /* ---------------- 3c) dars bo'yicha kim qancha ball olgan ---------------- */
@@ -326,8 +346,8 @@ async function lessonAnswers(me: any, body: any) {
     .filter((q: any) => picks.has(String(q.id)))
     .map((q: any) => ({
       id: q.id,
-      body: q.body,
-      options: q.options ?? [],
+      body: cleanText(q.body),
+      options: cleanList(q.options),
       correct: Number(q.correct_index ?? 0),
       picks: (picks.get(String(q.id)) ?? []).slice(0, 40),
     }));

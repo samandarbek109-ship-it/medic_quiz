@@ -67,6 +67,22 @@ Supabase secrets (Project Settings → Edge Functions → Secrets):
 
 Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
 
+**v24 (2026-12-31):**
+
+- Bot matnlari tozalandi — xom `<b>`/`\n`/`**` belgilar endi chiqmaydi
+  (`supabase/functions/tg-bot/tgtext.ts`, barcha chiqishlar markaziy tozalanadi).
+- `/promo` — bugungi so‘z+savol bilan mini-dars; bot qo‘shilgan barcha
+  guruh/kanallarga (qo‘shilganda va kunlik cron bilan, `?cron=promo`).
+- Darslar avtomatik sinxronlanadi: ustoz YouTube’ga yangi video yuklasa,
+  `?cron=syncyt` uni bazaga (2-kitob ham) qo‘shadi; ilovada ↻ yangilash bor.
+- Har kitob bo‘limiga 15 tadan test: ustoz HTML-quiz banki (720 savol)
+  `?cron=quizbank` / `?cron=fullsync` bilan bazaga yoziladi.
+- Dars videosi ostida yonma-yon 4 bo‘lim: **Qoida · Test · Fleshkard · Reyting**;
+  testda yozuvlar katta, javobdan keyin savol o‘zi almashadi.
+- Profil rasmi hamma joyda to‘liq yumaloq (tepadagi tugma ham profilni ochadi).
+- Bir martalik sozlash: `supabase/migrations/0004_promo_sync_quizbank.sql` +
+  `supabase/cron_setup.sql` (SQL Editor’da, YOUR_* to‘ldirib).
+
 **Birinchi kirgan foydalanuvchi avtomatik `admin` bo'ladi**, keyingilar `student`.
 Token hech qachon repo'ga yozilmaydi — faqat Supabase secret sifatida saqlanadi.
 

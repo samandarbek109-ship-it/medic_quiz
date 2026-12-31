@@ -136,3 +136,43 @@ endi hech qanday deploy ishga tushirmaydi.
 - Jamoaviy bellashuv: `battles`, `battle_polls`, `battle_answers`;
   `/bellashuv N` (5 so‘rovnoma, A/B jamoa avtomatik), `/bellashuv natija`.
 - build-bot.sh endi `book.ts` va `seed.ts` ni ham vaqtincha nusxalab bundle qiladi.
+
+## v24 (2026-12-31): toza matn · promo · avtomatik sinxron · har darsga 15 test
+
+**1) Xom belgilar yo‘qoldi (`tgtext.ts`).** Foydalanuvchi botdan `<b>`, `"\n"`, `**`
+kabi belgilarni ko‘rayotgan edi. Endi `api()` orqali chiqadigan har bir matn
+`cleanPayload()` dan o‘tadi: parse_mode bo‘lmasa-yu matnda teg bo‘lsa — HTML
+qo‘shiladi; ruxsatsiz teglar tashlanadi, `&`/`<` escape qilinadi, teglar
+balanslanadi; oddiy rejim/boshqaruv maydonlari (profil tavsifi, so‘rovnoma
+savoli/variantlari, tugma yozuvlari) dan teglar umuman olib tashlanadi.
+Tuzatishlar: `battleFinish` dagi takroriy `const rows` (bundle yig‘ilmasdi).
+
+**2) Promo — «qo‘shiling» demay, qiymat beradi (`/promo`, `promoBroadcast`).**
+Bot guruh/kanalga qo‘shilganda, guruhda `/start` va `/promo` yozilganda hamda
+`?cron=promo` bilan bot turgan BARCHA chatlarga (`bot_groups`) bugungi so‘z +
+mini-savol (javob spoilerda) + qoida bor xabar yuboriladi. Tugmalar:
+1-dars shu chatda (`dars|1`), mini-test (`ptest|1`), ilova.
+`/promo hammasi` — faqat ustoz/admin; kunlik cron’da kuniga bir marta himoyasi bor.
+
+**3) Darslarning avtomatik sinxroni (`syncYouTubeLessons`, `?cron=syncyt`).**
+Ustoz YouTube’ga yangi video yuklasa, sinxron uni `lessons`ga qo‘shadi
+(2-kitob ham: sarlavhadan kitob/dars raqami), mavjud video/dars takrorlanmaydi.
+Yangi dars 1–3 ta bo‘lsa — kanallarga «Yangi dars chiqdi» xabari ham boradi.
+Ilovada: YouTube ro‘yxatida ↻ tugmasi (majburiy yangilash) + 5 daqiqalik yengil
+avto-tekshuv; dars video ostida 4 bo‘lim (Qoida/Test/Fleshkard/Reyting).
+
+**4) Har bo‘limga 15 test (`seedQuizBank`, `?cron=quizbank`).**
+Ustoz bergan HTML-quiz (`frontend/public/seed/quiz-bank.json`): 4 kitob × 12
+bo‘lim × 15 savol. Bot GitHub’dan o‘qib, `tests(book_no, section_no, covers)` +
+savollarga idempotent yozadi; 1-kitob bo‘limlari tegishli darslarga ulanadi,
+2-kitob bo‘limlari — sinxronda yaratilgan darslarga. `?cron=fullsync` = ikkalasi.
+Dars testi: katta yozuv + javobdan keyin avtomatik keyingi savol (HTML-quiz uslubi).
+`/dars 2-5` — 2-kitob 5-darsi; `/test 2-5 5` avvalgidek ishlaydi.
+
+**Ishga tushirish (bir marta):**
+1. `supabase/migrations/0004_promo_sync_quizbank.sql` ni SQL Editor’da yuboring
+   (ustunlar bazada allaqachon bo‘lsa — no-op).
+2. `supabase/cron_setup.sql` dagi YOUR_* ni to‘ldirib yuboring (har 30 daq sinxron,
+   har kuni 12:00 promo). Quiz-bank ham shu fayldagi bir martalik chaqiriq bilan tushadi.
+3. Kod `main`ga merge bo‘lgach bot yangi runtime’ni GitHub’dan oladi
+   (`?reload=1` bilan darhol). Qo‘lda ham: `?cron=fullsync`.

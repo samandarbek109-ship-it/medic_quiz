@@ -10,6 +10,22 @@ function shuffle<T>(a: T[]): T[] {
   return r;
 }
 
+/** savol/variantdagi xom teg va literal belgilarni tozalash */
+function cleanQ(v: unknown): string {
+  return String(v ?? '')
+    .replace(/\\n/g, ' ')
+    .replace(/\\"/g, '"')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export default function Tests() {
   const guest = !isInTelegram();
   const [params] = useSearchParams();
@@ -206,12 +222,12 @@ export default function Tests() {
 
         {questions.map((q, qi) => (
           <div key={q.id} className="card p-4">
-            <p className="text-sm font-medium mb-2">{qi + 1}. {q.body}</p>
-            <div className="space-y-1.5">
+            <p className="text-[17px] font-semibold leading-snug mb-2.5">{qi + 1}. {cleanQ(q.body)}</p>
+            <div className="space-y-2">
               {q.opts.map(({ o, i }: any) => (
                 <button key={i} onClick={() => { setAnswers((a) => ({ ...a, [q.id]: i })); haptic(); }}
-                  className={`w-full text-left text-sm px-3 py-2 rounded-xl ${answers[q.id] === i ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
-                  {o}
+                  className={`w-full text-left text-[15.5px] font-medium leading-snug px-3.5 py-3 rounded-xl ${answers[q.id] === i ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface'}`}>
+                  {cleanQ(o)}
                 </button>
               ))}
             </div>

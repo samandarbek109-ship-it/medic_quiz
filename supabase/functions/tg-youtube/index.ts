@@ -65,7 +65,14 @@ const requireStaff = (me: any) => {
 const ENT: Record<string, string> = {
   '&amp;': '&', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&lt;': '<', '&gt;': '>', '&nbsp;': ' ',
 };
-const unescape = (s: string) => s.replace(/&(amp|quot|#39|apos|lt|gt|nbsp);/g, (m) => ENT[m] ?? m);
+const unescape = (s: string) => s
+  .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(Number(d)))
+  .replace(/&(amp|quot|#39|apos|lt|gt|nbsp);/g, (m) => ENT[m] ?? m)
+  .replace(/\\"/g, '"')
+  .replace(/\\n/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 /** @handle, havola yoki UC... dan kanal identifikatorini ajratib oladi. */
 function parseChannelInput(input: string): { kind: 'id' | 'handle'; value: string } | null {
