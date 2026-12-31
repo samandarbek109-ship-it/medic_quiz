@@ -797,7 +797,8 @@ export default function StudentLessons() {
 
   return (
     <div className="space-y-3">
-      {/* YouTube darslari — tepa, ekranga to'liq yoyilgan, faqat bir marta */}
+      {/* YouTube darslari — tepa, ekranga to'liq yoyilgan, faqat bir marta.
+          Pastda yana Darslar ro'yxati chiqmaydi — YouTube darslar yetadi. */}
       {!guest && (
         <YouTubeLessons
           renderLesson={(no: number, bookNo?: number) => {
@@ -826,44 +827,8 @@ export default function StudentLessons() {
         />
       )}
 
-      {/* Darslar ro'yxati — faqat YouTube darslari ostida, bitta marta */}
-      {lessons.length > 0 && (
-        <div className="sec-head">
-          <span className="sec-t">Darslar ro‘yxati</span>
-          <span className="sec-n">{done}/{total || lessons.length}</span>
-        </div>
-      )}
-
-      {groups.map((g) => (
-      <div key={g.title} className="mod-group">
-        {groups.length > 1 && <p className="mod-title">{g.title}</p>}
-      <div className="lesson-list">
-        {g.items.map(({ l, i }) => (
-          <button
-            key={l.id}
-            onClick={() => { setOpenId(l.id); haptic(); }}
-            className={`lcard ${l.completed ? 'done' : ''}`}
-          >
-            <span className="lcard-num">
-              {l.completed ? '✓' : i + 1}
-            </span>
-            <span className="lcard-body">
-              <span className="lcard-title">{l.title}</span>
-              <span className="lcard-meta">
-                <span>{l.module_title || 'Dars'}</span>
-                <span className="sep" />
-                <span>{l.duration_min} daq</span>
-                <span className="sep" />
-                <span className={l.overdue ? 'bad' : ''}>{fmtDate(l.deadline_at)}</span>
-              </span>
-            </span>
-            {l.stars > 0 && <span className="lcard-star">★{l.stars}</span>}
-            <span className="lcard-go">›</span>
-          </button>
-        ))}
-      </div>
-      </div>
-      ))}
+      {/* faqat video ochilganda — Darslar ro'yxati chiqmaydi */}
+      {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
     </div>
   );
 }
