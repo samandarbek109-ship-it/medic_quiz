@@ -39,8 +39,8 @@ jobs:
 
       - name: Edge funksiyalar sintaksisi
         run: |
-          for f in tg-bot/main.ts tg-admin/handle.ts $(ls supabase/functions/*/main.ts | grep -v tg-bot/main.ts); do
-            ./frontend/node_modules/.bin/esbuild "supabase/functions/$f" \
-              --format=esm --loader:.ts=ts --log-level=error > /dev/null
+          for f in $(ls supabase/functions/*/main.ts supabase/functions/tg-admin/handle.ts supabase/functions/*/index.ts); do
+            ./frontend/node_modules/.bin/esbuild "$f" \
+              --format=esm --loader:.ts=ts --log-level=error > /dev/null || exit 1
           done
           echo "edge funksiyalar: ok"
