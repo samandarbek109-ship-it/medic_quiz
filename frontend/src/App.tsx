@@ -108,7 +108,7 @@ function GuestScreen() {
 type Tab = { to: string; icon: keyof typeof I; name: string };
 
 /** ilova versiyasi — `public/version.json` bilan solishtiriladi (eski kesh aniqlanadi) */
-const APP_V = 57;
+const APP_V = 58;
 
 const VIEW_KEY = 'aura_view_as';
 const VIEW_LABEL: Record<string, string> = { admin: 'Admin', teacher: 'O‘qituvchi', student: 'O‘quvchi' };
@@ -329,7 +329,7 @@ function Shell() {
   return (
     <div className={`aura-app flex flex-col ${isChat ? 'h-full overflow-hidden' : 'min-h-full'}`}>
       {/* fon qatlami: Madina / oq / qora / o'z rasmi (uslub fonida ko'rinmaydi) */}
-      <div className="app-bg" aria-hidden="true" style={{ display: 'none' }} />
+      <div className="app-bg" aria-hidden="true" />
       {/* yuqori chap: profil surati + AI + O'yin ikonkalari (Claude style — faqat ikonka) */}
       <header className="tg-header sticky top-0 z-30">
         <div className="hg">

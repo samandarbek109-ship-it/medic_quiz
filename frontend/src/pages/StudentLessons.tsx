@@ -802,7 +802,6 @@ export default function StudentLessons() {
         <YouTubeLessons
           renderLesson={(no: number, bookNo?: number) => {
             const list: any[] = cat?.lessons ?? [];
-            // faqat shu kitob+raqamli dars: 2-kitob 5-darsi 1-kitob 5-darsi bilan aralashmaydi
             const hit = list.find((l: any) => {
               const title = String(l.title ?? '').replace(/\s+/g, ' ');
               if (bookNo && bookNo !== 1) return title.startsWith(`${bookNo}-kitob · ${no}-dars`);
@@ -827,11 +826,10 @@ export default function StudentLessons() {
         />
       )}
 
-      {lessons.length === 0 && <Empty text="Hozircha darslar yo'q" />}
-
+      {/* Darslar ro'yxati — faqat YouTube darslari ostida, bitta marta */}
       {lessons.length > 0 && (
         <div className="sec-head">
-          <span className="sec-t">Darslar</span>
+          <span className="sec-t">Darslar ro‘yxati</span>
           <span className="sec-n">{done}/{total || lessons.length}</span>
         </div>
       )}
