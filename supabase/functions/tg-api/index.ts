@@ -69,8 +69,10 @@ async function load(slug: string): Promise<Mod> {
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
-  const match = url.pathname.match(/\/functions\/v1\/([a-z0-9-]+)/i);
-  const slug = (match?.[1] ?? 'fn').toLowerCase();
+  /* Supabase edge runtime URL'ni ichkarida qisqartirishi mumkin
+     (/functions/v1/tg-api → /tg-api) — shuning uchun oxirgi bo'lak olinadi */
+  const segs = url.pathname.split('/').filter(Boolean);
+  const slug = String(segs[segs.length - 1] ?? 'fn').toLowerCase().replace(/[^a-z0-9-]/g, '');
   if (url.searchParams.has('reload')) { delete mods[slug]; loading[slug] = undefined; }
   if (req.method === 'GET') {
     try {
