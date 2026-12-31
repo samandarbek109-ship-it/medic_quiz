@@ -270,8 +270,32 @@ function UsersTab({ role: roleFilter, plans }: { role?: 'teachers' | 'students';
   }, [users.data, q, filter, roleFilter]);
 
   async function setRole(u: any, role: string) {
-    try { await call('admin_set_role', { userId: u.id, role }); notifyHaptic('success'); popup(`Rol: ${role}`); users.reload(); }
+    try {
+      await call('admin_set_role', { userId: u.id, role });
+      notifyHaptic('success');
+      popup(`Rol: ${role}`);
+      users.reload();
+      // ustoz qildik — shaxsiy havola generated qilinadi
+      if (role === 'teacher') {
+        try {
+          const r: any = await call('admin_teacher_link', { userId: u.id });
+          if (r?.link) {
+            await navigator.clipboard?.writeText(r.link).catch(() => {});
+            popup(`✅ Ustoz qilindi · shaxsiy havola nusxalandi:\n${r.link}`);
+          }
+        } catch { /* havola yetishmasa — jim */ }
+      }
+    }
     catch (e: any) { notifyHaptic('error'); popup(e.message); users.reload(); }
+  }
+  async function teacherLink(u: any) {
+    try {
+      const r: any = await call('admin_teacher_link', { userId: u.id });
+      if (r?.link) {
+        await navigator.clipboard?.writeText(r.link).catch(() => {});
+        popup(`📎 ${r.name ?? ''} shaxsiy havola:\n${r.link}`);
+      }
+    } catch (e: any) { popup(e.message); }
   }
   async function block(u: any) {
     try { await call('admin_block', { userId: u.id, blocked: !u.is_blocked }); notifyHaptic('success'); users.reload(); }
@@ -345,6 +369,12 @@ function UsersTab({ role: roleFilter, plans }: { role?: 'teachers' | 'students';
                       <option value="free">free</option><option value="start">start</option>
                       <option value="pro">pro</option><option value="business">business</option>
                     </select>
+                  )}
+                  {String(u.role) === 'teacher' && (
+                    <>
+                      <button onClick={() => teacherLink(u)} className="px-2 py-1 rounded-lg bg-tg-surface">🔗 havola</button>
+                      <button onClick={() => { haptic('light'); nav('/teacher'); }} className="px-2 py-1 rounded-lg tint-ok text-ok">👁 panel</button>
+                    </>
                   )}
                   <button onClick={() => dm(u)} className="px-2 py-1 rounded-lg tint-btn text-tg-accent">💬 yozish</button>
                 </>

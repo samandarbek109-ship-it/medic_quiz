@@ -93,6 +93,7 @@ const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 
 const ADMIN_ACTIONS = new Set([
   'chat_dm_open', 'teacher_students', 'groups_list', 'group_save', 'group_members_set',
+  'teacher_course_get', 'teacher_course_set', 'teacher_link_get', 'admin_teacher_link', 'invite_join',
   'modules_list', 'teacher_lessons', 'lesson_save', 'lesson_delete', 'admin_users', 'admin_set_role',
   'admin_block', 'admin_payments', 'admin_payment_review', 'admin_analytics', 'subscription_set',
   'admin_plans_get', 'admin_plans_set', 'admin_card_get', 'admin_card_set',

@@ -361,6 +361,31 @@ async function findLesson(no: number): Promise<any | null> {
     ?? null;
 }
 
+/** faqat aynan shu darsni o‘chiradi — boshqa darslar, testlar bazasi va
+    boshqa narsalarga tegmaydi. (tasks / lesson_progress — shu darsga tegadi,
+    bu to‘g‘ri: ular shu darsga tegishli.) */
+async function deleteLesson(chatId: number, no: number, prof: any) {
+  const lesson = await findLesson(no);
+  if (!lesson) {
+    await api('sendMessage', { chat_id: chatId, text: `❌ ${no}-dars topilmadi — o‘chirilmadi. Dars raqamini tekshiring.` });
+    return;
+  }
+  const { error } = await sb.from('lessons').delete().eq('id', lesson.id);
+  if (error) {
+    await api('sendMessage', { chat_id: chatId, text: `❌ O‘chirishda xatolik: ${cut(String(error.message), 160)}` });
+    return;
+  }
+  await sb.from('audit_logs').insert({
+    actor_id: prof?.id ?? null, action: 'lesson_deleted', entity: 'lesson', entity_id: lesson.id,
+  }).catch(() => { /* jim */ });
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `✅ <b>${cut(String(lesson.title), 60)}</b> o‘chirildi — faqat shu dars o‘chirildi, boshqasi qoldi.`,
+    parse_mode: 'HTML',
+    reply_markup: kb(),
+  });
+}
+
 /** dars raqami yoki "<kitob>-<dars>" bo'yicha testlar ro'yxati */
 
 /* ---------------- dars materialini saqlash (video · sahifa · qoida · kitob) ----------------
@@ -2450,7 +2475,7 @@ const HELP = (admin: boolean) =>
   '/test 2-5 5 — 2-kitob, 5-darsdan 5 savol\n' +
   '/qoida 4 — 4-dars qoidalari\n' +
   '/havolalar — barcha darslarning video va sahifa havolasi\n' +
-  '/holat 3 — 3-darsda nima bor, nima yo‘q\n\n' +
+  '/holat 3 — 3-darsda nima bor, nima yo‘q\n' +\n  '/ochirish 3 — 3-darsni o‘chirish (faqat ustoz, faqat shu dars)\n\n' +
 
   '<b>Bilim sinovi</b>\n' +
   '/bellashuv 3 — jamoaviy bellashuv (A/B jamoa)\n' +
@@ -3892,6 +3917,47 @@ export default async function handle(req: Request): Promise<Response> {
 
     /* savol yozish (shaxsiy chatda pending thread bo‘lsa) — AI ga tushib qolmasin */
     if (!cmd && text.length > 0 && await captureQaQuestion(chatId, fromId, msg)) {
+      return new Response('ok');
+    }
+
+    /* dars so'rovi — «3-dars», «dars 3», «3-sahifa», «sahifa 2»: AI ga tushib
+       «guruhlarga tashlayman» deb javob bermasin — darsni shu chatda yuboramiz */
+    if (!cmd) {
+      const askM = text.match(/(\d{1,3})\s*[-–]?\s*(dars|sahifa|bet|kitob|qoida)\b/i)
+        ?? text.match(/\b(dars|sahifa|bet|kitob|qoida)\s*[-–]?\s*(\d{1,3})\b/i);
+      if (askM) {
+        const num = Number(askM[1] ?? askM[2] ?? 0) || 1;
+        await sendLesson(chatId, String(num));
+        return new Response('ok');
+      }
+      /* o‘chirish so‘rovi — faqat aynan shu dars o‘chiriladi, boshqasi emas */
+      if (/(o‘chir|ochirish|delete|o‘chir|tortish|olib tashla)/i.test(text)) {
+        const delM = text.match(/(\d{1,3})\s*[-–]?\s*(dars|sahifa|bet|kitob|qoida)\b/i)
+          ?? text.match(/\b(dars|sahifa|bet|kitob|qoida)\s*[-–]?\s*(\d{1,3})\b/i);
+        if (delM && isStaff) {
+          const num = Number(delM[1] ?? delM[2] ?? 0) || 1;
+          await deleteLesson(chatId, num, prof);
+          return new Response('ok');
+        }
+        if (isStaff) {
+          await api('sendMessage', {
+            chat_id: chatId,
+            text: 'O‘chirmoqchi bo‘lgan dars raqamini yozing: <code>o‘chir 3-dars</code> (faqat shu dars o‘chiriladi).',
+            parse_mode: 'HTML',
+            reply_markup: kb(),
+          });
+          return new Response('ok');
+        }
+        await api('sendMessage', { chat_id: chatId, text: 'O‘chirishni faqat ustoz/admin qiladi.', reply_markup: kb() });
+        return new Response('ok');
+      }
+    }
+
+    if (cmd === '/ochirish' || cmd === '/delete') {
+      if (!isStaff) { await api('sendMessage', { chat_id: chatId, text: 'O‘chirishni faqat ustoz/admin qiladi.' }); return new Response('ok'); }
+      const num = Number((rest.match(/\d{1,3}/) ?? [])[0] ?? 0) || 0;
+      if (!num) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/ochirish 3</code> — 3-dars o‘chiriladi (faqat shu dars).', parse_mode: 'HTML' }); return new Response('ok'); }
+      await deleteLesson(chatId, num, prof);
       return new Response('ok');
     }
 

@@ -2874,9 +2874,20 @@ html[data-lookbg='1'],
 html[data-lookbg='1'] body,
 html[data-lookbg='1'] #root { background: transparent !important; }
 html[data-lookbg='1'] .aura-app { background-image: none !important; background-color: transparent !important; }
+/* fon tanlanganda — header bo‘sh joy qoldirmaydi: fon 100% ekranni to‘ldiradi,
+   tepadagi oq blocking yo‘q. Matn o‘qiluvchanligi uchun yengil ustiga chiziq. */
 html[data-lookbg='1'] .tg-header {
-  background: color-mix(in srgb, var(--tg-bg) 78%, transparent) !important;
-  border-bottom-color: var(--aura-glass-line) !important;
+  background: transparent !important;
+  border-bottom-color: color-mix(in srgb, var(--tg-bg) 14%, transparent) !important;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--tg-bg) 10%, transparent) !important;
+}
+html[data-lookbg='1'] .tg-header .hg,
+html[data-lookbg='1'] .tg-header .hg .prof,
+html[data-lookbg='1'] .tg-header .hg .hg-menu {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .45);
+}
+html[data-lookbg='1'] .tg-header .hg .prof .avatar {
+  box-shadow: 0 0 0 2px rgba(var(--aura-brand-rgb), .5), 0 2px 10px rgba(0, 0, 0, .4);
 }
 html[data-lookbg='1'] .card,
 html[data-lookbg='1'] .card-flat,
