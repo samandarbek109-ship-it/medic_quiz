@@ -7,7 +7,7 @@ import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
 import AdBanner from '../components/Ads';
 import { BookRule } from './Book';
-import { bookPageNo, pageForLesson } from '../lib/book';
+import { bookPageNo } from '../lib/book';
 
 /* ---------------- YouTube havolasidan ID ajratish ---------------- */
 export function ytId(url?: string | null): string | null {
@@ -58,6 +58,22 @@ function VideoBox({ url, onProgress }: { url?: string | null; onProgress?: (p: n
 /** har savolga beriladigan vaqt (soniya) — 0 = taymersiz */
 const PER_Q = 60;
 
+/** bazadagi savol/variant matnini tozalash: xom teglar, \n / \" literal belgilari, entitylar */
+export function cleanQuizText(v: unknown): string {
+  return String(v ?? '')
+    .replace(/\\n/g, ' ')
+    .replace(/\\"/g, '"')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatalog: () => void }) {
   const [data, setData] = useState<any>(null);
   const [idx, setIdx] = useState(0);
@@ -104,6 +120,16 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
     });
   }, [left, idx, res]);
 
+  /* Javob berilgach (yoki vaqt tugagach) — HTML-quiz kabi o'zi keyingi savolga o'tadi */
+  useEffect(() => {
+    if (!data || res) return;
+    const total = (data.questions ?? []).length;
+    if (!total || idx >= total - 1) return;
+    if (ans[idx] === undefined) return;
+    const t = setTimeout(() => setIdx((v) => Math.min(v + 1, total - 1)), 1100);
+    return () => clearTimeout(t);
+  }, [ans, idx, data, res]);
+
   if (err) return <ErrorBox text={err} onRetry={() => load(setId)} />;
   if (!data) return <Spinner label="Test yuklanmoqda…" />;
 
@@ -123,11 +149,11 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
       <div className="space-y-2.5">
         <div className={`card p-5 text-center ${good ? 'tint-ok' : 'tint-btn'}`}>
           <p className="text-[40px] leading-none mb-1">{good ? '🎉' : '💪'}</p>
-          <p className="text-[16px] font-semibold">{res.correct} / {res.total} to‘g‘ri</p>
-          <p className="text-[13px] text-tg-hint mt-1">
+          <p className="text-[19px] font-bold">{res.correct} / {res.total} to‘g‘ri</p>
+          <p className="text-[14px] text-tg-hint mt-1">
             {res.score} / {res.max} ball · {res.pct}% {'★'.repeat(res.stars)}{'☆'.repeat(3 - res.stars)}
           </p>
-          <p className="text-[12px] text-tg-hint mt-2">
+          <p className="text-[13px] text-tg-hint mt-2">
             {good ? 'Ball reytingga qo‘shildi — musobaqada davom eting!' : 'Yana urinib ko‘ring — ball oshadi.'}
           </p>
         </div>
@@ -137,12 +163,12 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
           {qs.map((q, i) => {
             const d = (res.detail ?? [])[i];
             return (
-              <div key={q.id} className="flex items-start gap-2 text-[12.5px] py-1 border-b border-dashed border-black/5 last:border-0">
+              <div key={q.id} className="flex items-start gap-2 text-[14px] py-1.5 border-b border-dashed border-black/5 last:border-0">
                 <span className={d?.ok ? 'text-ok' : 'text-bad'}>{d?.ok ? '✓' : '✕'}</span>
                 <span className="flex-1 min-w-0">
-                  <span className="block font-medium truncate">{q.body}</span>
-                  <span className="block text-[11.5px] text-tg-hint truncate">
-                    To‘g‘ri: {q.options[(d?.correct ?? 0)] ?? '—'}
+                  <span className="block font-semibold break-words">{cleanQuizText(q.body)}</span>
+                  <span className="block text-[13px] text-tg-hint break-words">
+                    To‘g‘ri: {cleanQuizText(q.options[(d?.correct ?? 0)] ?? '—')}
                   </span>
                 </span>
               </div>
@@ -204,8 +230,8 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
             <span className="quiz-timer-bar"><i style={{ width: `${Math.max(0, Math.min(100, (left / PER_Q) * 100))}%` }} /></span>
           </div>
         )}
-        <p className="text-[15.5px] font-semibold leading-snug">{q.body}</p>
-        <div className="mt-3 space-y-2">
+        <p className="text-[19px] font-bold leading-snug">{cleanQuizText(q.body)}</p>
+        <div className="mt-3 space-y-2.5">
           {(q.options ?? []).map((opt: string, i: number) => {
             const locked = picked !== undefined;
             const isRight = locked && i === correctIdx;
@@ -218,20 +244,20 @@ function LessonQuiz({ lessonId, reloadCatalog }: { lessonId: string; reloadCatal
                 className={`quiz-opt ${picked === i ? 'on' : ''} ${isRight ? 'right' : ''} ${isWrongPick ? 'wrong' : ''}`}
               >
                 <span className="quiz-opt-lb">{String.fromCharCode(65 + i)}</span>
-                <span className="flex-1 text-left">{opt}</span>
-                {isRight && <span className="text-[13px]">✓</span>}
-                {isWrongPick && <span className="text-[13px]">✕</span>}
+                <span className="flex-1 text-left">{cleanQuizText(opt)}</span>
+                {isRight && <span className="text-[16px]">✓</span>}
+                {isWrongPick && <span className="text-[16px]">✕</span>}
               </button>
             );
           })}
         </div>
         {picked === -1 ? (
-          <p className="quiz-fb bad">⏱ Vaqt tugadi — to‘g‘ri javob: {String.fromCharCode(65 + correctIdx)}) {q.options?.[correctIdx] ?? ''}</p>
+          <p className="quiz-fb bad">⏱ Vaqt tugadi — to‘g‘ri javob: {String.fromCharCode(65 + correctIdx)}) {cleanQuizText(q.options?.[correctIdx] ?? '')}</p>
         ) : picked !== undefined && (
           <p className={`quiz-fb ${picked === correctIdx ? 'ok' : 'bad'}`}>
             {picked === correctIdx
               ? '✅ To‘g‘ri!'
-              : `❌ Noto‘g‘ri — to‘g‘ri javob: ${String.fromCharCode(65 + correctIdx)}) ${q.options?.[correctIdx] ?? ''}`}
+              : `❌ Noto‘g‘ri — to‘g‘ri javob: ${String.fromCharCode(65 + correctIdx)}) ${cleanQuizText(q.options?.[correctIdx] ?? '')}`}
           </p>
         )}
       </div>
@@ -264,6 +290,14 @@ function cleanNote(raw: string): string[] {
     .replace(/\\r\\n/g, '\n')
     .replace(/\\n/g, '\n')      // bazada "\n" harflari bo'lib qolgan bo'lsa
     .replace(/\u00a0/g, ' ')
+    .replace(/\\"/g, '"')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')    // xom HTML teglar ekranga chiqmasin
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
     .replace(/\*\*/g, '')
     .replace(/[ \t]+\n/g, '\n');
   return text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
@@ -401,11 +435,11 @@ function LessonAnswers({ lessonId }: { lessonId: string }) {
       )}
       {open && !err && (data?.rows ?? []).map((q: any, qi: number) => (
         <div key={q.id} className="qa-block">
-          <p className="qa-q">{qi + 1}. {q.body}</p>
+          <p className="qa-q">{qi + 1}. {cleanQuizText(q.body)}</p>
           <div className="qa-opts">
             {(q.options ?? []).map((o: string, i: number) => (
               <span key={i} className={`qa-opt ${i === q.correct ? 'right' : ''}`}>
-                {String.fromCharCode(65 + i)}) {o}
+                {String.fromCharCode(65 + i)}) {cleanQuizText(o)}
               </span>
             ))}
           </div>
@@ -472,7 +506,7 @@ function LessonCards({ lessonId }: { lessonId: string }) {
       <button onClick={() => { setFlip((v) => { const n = !v; if (n) award(c); return n; }); haptic('medium'); }}
         className={`flashcard ${flip ? 'flipped' : ''}`}>
         <span className="flashcard-tag">{flip ? 'JAVOB' : 'SAVOL'}</span>
-        <span className="flashcard-text">{flip ? c.back : c.front}</span>
+        <span className="flashcard-text">{cleanQuizText(flip ? c.back : c.front)}</span>
         <span className="flashcard-hint">{flip ? 'bosing — savolga qaytish' : 'bosing — javobni ko‘rish'}</span>
       </button>
 
@@ -487,6 +521,54 @@ function LessonCards({ lessonId }: { lessonId: string }) {
   );
 }
 
+/* Video ostidagi 4 bo'lim (YouTube pleyeri uchun ham bir xil ko'rinish):
+   Qoida · Test · Fleshkard · Reyting — yonma-yon ikonkalar */
+function LessonTabs({ lesson, guest, reload }: {
+  lesson: any;
+  guest: boolean;
+  reload: () => void;
+}) {
+  const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'reyting'>('test');
+  const acts = [
+    { id: 'qoida', icon: '📖', name: 'Qoida' },
+    { id: 'test', icon: '📝', name: 'Test' },
+    { id: 'karta', icon: '🗂', name: 'Fleshkard' },
+    { id: 'reyting', icon: '🏆', name: 'Reyting' },
+  ] as const;
+  return (
+    <div className="space-y-2.5">
+      <div className="lesson-acts four" role="tablist" aria-label="Dars bo‘limlari">
+        {acts.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id}
+            onClick={() => { setTab(t.id); haptic('light'); }}
+            className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
+            <span>{t.icon}</span>
+            <span>{t.name}</span>
+          </button>
+        ))}
+      </div>
+      {tab === 'qoida' && (
+        <>
+          <LessonNote lessonId={lesson.id} />
+          <BookRule orderIndex={lesson.order_index} />
+        </>
+      )}
+      {tab === 'test' && (guest
+        ? <div className="card p-4 text-[14px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
+        : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
+      {tab === 'karta' && (guest
+        ? <div className="card p-4 text-[14px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
+        : <LessonCards lessonId={lesson.id} />)}
+      {tab === 'reyting' && (
+        <>
+          <LessonBoard lessonId={lesson.id} />
+          {!guest && <LessonAnswers lessonId={lesson.id} />}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function StudentLessons() {
   const guest = !isInTelegram();
   const nav = useNavigate();
@@ -497,7 +579,7 @@ export default function StudentLessons() {
   const [noPage, setNoPage] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'test' | 'karta' | 'natija'>('test');
+  const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'reyting'>('test');
   const [pushing, setPushing] = useState(false);
   const [canPush, setCanPush] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -630,18 +712,18 @@ export default function StudentLessons() {
               </div>
             )}
 
-            {/* qoida — video ostidagi kontent (tugma emas) */}
-            <LessonNote lessonId={lesson.id} />
         </>
 
-        {/* video ostida FAQAT 3 ta tugma: test · flehkard · natija */}
-        <div className="lesson-acts three">
+        {/* video ostida yonma-yon 4 bo'lim: qoida · test · fleshkard · reyting */}
+        <div className="lesson-acts four" role="tablist" aria-label="Dars bo‘limlari">
           {([
+            { id: 'qoida', icon: '📖', name: 'Qoida' },
             { id: 'test', icon: '📝', name: 'Test' },
             { id: 'karta', icon: '🗂', name: 'Fleshkard' },
-            { id: 'natija', icon: '🏆', name: 'Natija' },
+            { id: 'reyting', icon: '🏆', name: 'Reyting' },
           ] as const).map((t) => (
-            <button key={t.id} onClick={() => { setTab(t.id); haptic('light'); }}
+            <button key={t.id} role="tab" aria-selected={tab === t.id}
+              onClick={() => { setTab(t.id); haptic('light'); }}
               className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
               <span>{t.icon}</span>
               <span>{t.name}</span>
@@ -649,18 +731,22 @@ export default function StudentLessons() {
           ))}
         </div>
 
+        {tab === 'qoida' && (
+          <>
+            <LessonNote lessonId={lesson.id} />
+            <BookRule orderIndex={lesson.order_index} />
+          </>
+        )}
+
         {tab === 'test' && (guest
-          ? <div className="card p-4 text-[13px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
-          : <>
-              <BookRule orderIndex={lesson.order_index ?? pageForLesson(lesson.order_index)} />
-              <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />
-            </>)}
+          ? <div className="card p-4 text-[14px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
+          : <LessonQuiz lessonId={lesson.id} reloadCatalog={reload} />)}
 
         {tab === 'karta' && (guest
-          ? <div className="card p-4 text-[13px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
+          ? <div className="card p-4 text-[14px] text-tg-hint">Flehkardlar Telegram ichida ishlaydi.</div>
           : <LessonCards lessonId={lesson.id} />)}
 
-        {tab === 'natija' && (
+        {tab === 'reyting' && (
           <>
             <LessonBoard lessonId={lesson.id} />
             {!guest && <LessonAnswers lessonId={lesson.id} />}
@@ -767,25 +853,27 @@ export default function StudentLessons() {
 
       {!guest && (
         <YouTubeLessons
-          renderLesson={(no: number) => {
+          renderLesson={(no: number, bookNo?: number) => {
             const list: any[] = cat?.lessons ?? [];
-            // faqat shu raqamli dars: «4-dars …» — boshqa dars aralashmaydi
-            const hit = list.find((l: any) => new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(String(l.title ?? '')));
+            // faqat shu kitob+raqamli dars: 2-kitob 5-darsi 1-kitob 5-darsi bilan aralashmaydi
+            const hit = list.find((l: any) => {
+              const title = String(l.title ?? '').replace(/\s+/g, ' ');
+              if (bookNo && bookNo !== 1) return title.startsWith(`${bookNo}-kitob · ${no}-dars`);
+              return new RegExp(`^${no}\\s*-\\s*dars`, 'i').test(title);
+            });
             if (!hit) {
               return (
-                <p className="text-[12px] text-tg-hint px-3 py-3">
-                  {no ? `${no}-dars uchun material hali qo‘shilmagan.` : 'Bu video uchun dars raqami aniqlanmadi.'}
+                <p className="text-[13px] text-tg-hint px-3 py-3">
+                  {no
+                    ? `${bookNo && bookNo !== 1 ? `${bookNo}-kitob · ` : ''}${no}-dars uchun material hali qo‘shilmagan.`
+                    : 'Bu video uchun dars raqami aniqlanmadi.'}
                 </p>
               );
             }
             return (
-              <div className="space-y-2 px-2 pb-2">
-                <p className="text-[12px] font-semibold text-tg-accent px-1">{hit.title}</p>
-                <BookRule orderIndex={hit.order_index} />
-                <LessonQuiz lessonId={hit.id} reloadCatalog={reload} />
-                <LessonCards lessonId={hit.id} />
-                <LessonBoard lessonId={hit.id} />
-                {!guest && <LessonAnswers lessonId={hit.id} />}
+              <div className="space-y-2.5 px-2 pb-2">
+                <p className="text-[13px] font-semibold text-tg-accent px-1">{hit.title}</p>
+                <LessonTabs key={hit.id} lesson={hit} guest={guest} reload={reload} />
               </div>
             );
           }}

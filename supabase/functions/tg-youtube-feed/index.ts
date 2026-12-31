@@ -34,6 +34,8 @@ const ENT: Record<string, string> = {
 };
 const unescape = (s: string) =>
   s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(Number(d)))
     .replace(/&(amp|quot|#39|apos|lt|gt|nbsp);/g, (m) => ENT[m] ?? m)
     .replace(/\\u([0-9a-fA-F]{4})/g, (_m, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/\\"/g, '"')

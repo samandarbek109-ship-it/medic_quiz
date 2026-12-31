@@ -1,0 +1,10 @@
+# Cloudflare Workers Builds uchun — statik ilova (frontend/dist)
+# Ilova frontend/ ichida (Vite). Build: ildizdagi package.json "build" skripti.
+# Deploy: npx wrangler deploy (shu fayl bo'yicha frontend/dist yuklanadi).
+name = "medic-quiz"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[assets]
+directory = "./frontend/dist"
+not_found_handling = "single-page-application"

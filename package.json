@@ -1,0 +1,11 @@
+{
+  "name": "medic-quiz",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Arab tili Telegram Mini App — ildiz skriptlar Cloudflare/Firebase/Pages buildlari uchun frontend/ ga yo‘naltiradi",
+  "scripts": {
+    "build": "npm --prefix frontend ci --no-audit --no-fund && npm --prefix frontend run build",
+    "preview": "npm --prefix frontend run preview",
+    "dev": "npm --prefix frontend run dev"
+  }
+}
