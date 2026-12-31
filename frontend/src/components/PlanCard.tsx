@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { call, fmtDate } from '../lib/api';
+import { PLAN_META } from '../lib/plans';
 import { haptic } from '../lib/telegram';
 
 /**
@@ -10,16 +11,18 @@ import { haptic } from '../lib/telegram';
  */
 const META: Record<string, { name: string; note: string; grad: string }> = {
   free: { name: 'BEPUL', note: 'Sinov rejimi · 7 kun', grad: 'linear-gradient(135deg,#64748b,#475569)' },
-  start: { name: 'START', note: '1 guruh · 30 o‘quvchi', grad: 'linear-gradient(135deg,#0ea5e9,#2563eb)' },
-  pro: { name: 'PRO', note: '5 guruh · cheksiz test · Meet', grad: 'linear-gradient(135deg,#8b5cf6,#6d28d9)' },
-  business: { name: 'BUSINESS', note: 'Cheksiz guruh · ustozlar jamoasi', grad: 'linear-gradient(135deg,#f59e0b,#b45309)' },
+  start: { name: PLAN_META.start.name, note: PLAN_META.start.note, grad: PLAN_META.start.grad },
+  pro: { name: PLAN_META.pro.name, note: PLAN_META.pro.note, grad: PLAN_META.pro.grad },
+  business: { name: PLAN_META.business.name, note: PLAN_META.business.note, grad: PLAN_META.business.grad },
 };
 
-export default function PlanCard() {
+export default function PlanCard({ role }: { role?: string }) {
   const nav = useNavigate();
   const [me, setMe] = useState<any>(null);
   useEffect(() => { call('me').then((r: any) => setMe(r?.profile ?? null)).catch(() => {}); }, []);
   if (!me || !['teacher', 'admin'].includes(String(me.role))) return null;
+  /* yordamchi (assistant_of) — o'z obunasi yo'q, usta tarifini ko'rmaydi */
+  if (me.assistant_of) return null;
 
   const key = META[String(me.plan ?? 'free')] ? String(me.plan ?? 'free') : 'free';
   const m = META[key];

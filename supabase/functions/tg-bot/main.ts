@@ -25,7 +25,7 @@ import { RULE_Q } from './seed.ts';
 import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 
-export const version = 'v26';
+export const version = 'v27';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -593,8 +593,39 @@ async function genTestViaAI(topic: string, count: number): Promise<{ body: strin
   } catch { return null; }
 }
 
+/* ---------------- TEST QULFI (bitta chatda bitta faol test) ----------------
+   Ikki marta /test bosilsa yoki Telegram update takrorlansa — ikkinchi test
+   boshlanmaydi. Qulf `quiz_runs` dagi faol yozuvdan olinadi; 14 daqiqadan
+   eski yozuvlar o'lik hisoblanadi (edge limit 15 daqiqa). */
+const RUN_TTL_MS = 14 * 60 * 1000;
+async function quizLocked(chatId: number): Promise<{ id: string; lesson_no: number | null } | null> {
+  try {
+    const { data } = await sb.from('quiz_runs')
+      .select('id,created_at,lesson_no').eq('chat_id', chatId).eq('status', 'active')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!data) return null;
+    const age = Date.now() - new Date((data as any).created_at ?? 0).getTime();
+    if (age > RUN_TTL_MS) {
+      /* eski (o'lik) faol yozuvlar — barchasini yakunlaymiz */
+      await sb.from('quiz_runs').update({ status: 'done' }).eq('chat_id', chatId).eq('status', 'active');
+      return null;
+    }
+    return { id: (data as any).id, lesson_no: (data as any).lesson_no ?? null };
+  } catch { return null; }
+}
+async function quizUnlock(chatId: number) {
+  try {
+    await sb.from('quiz_runs').update({ status: 'done' }).eq('chat_id', chatId).eq('status', 'active');
+  } catch { /* jim */ }
+}
+
 /** AI generatsiya qilgan testni chatga vaqtli ketma-ket javob bilan jo'natadi */
 async function sendAiGeneratedTest(chatId: number, questions: { body: string; options: string[]; correct_index: number }[], topic: string, secOverride?: number) {
+  const busy = await quizLocked(chatId);
+  if (busy) {
+    logEvt(chatId, 'quiz_busy', 'AI test — chatda allaqachon test ketmoqda', false);
+    return;
+  }
   const sec = secOverride && secOverride > 0 ? secOverride : 40;
   const { data: lt } = await sb.from('tests').insert({ title: `AI · ${String(topic).slice(0, 80)}`, is_active: true, duration_sec: sec * 60, quiz_sec: sec }).select('id').single();
   const testId = String((lt as any)?.id ?? '');
@@ -605,7 +636,7 @@ async function sendAiGeneratedTest(chatId: number, questions: { body: string; op
     text: `📝 <b>Test</b> — ${String(topic).slice(0, 60)}\n${questions.length} ta savol · har bir savol <b>${sec} soniyadan keyin</b> o‘tib ketadi.`,
     parse_mode: 'HTML',
   });
-  await sb.from('quiz_runs').insert({ chat_id: chatId, lesson_no: null, lesson_id: null, question_ids: rows.map((r) => r.id) });
+  await sb.from('quiz_runs').insert({ chat_id: chatId, lesson_no: null, lesson_id: null, question_ids: rows.map((r) => r.id), status: 'active', test_id: testId });
   logEvt(chatId, 'quiz_start', `AI · ${topic} · ${questions.length} savol · ${sec}s`);
   const runStart = Date.now();
   const LIMIT_MS = 780_000;
@@ -616,10 +647,22 @@ async function sendAiGeneratedTest(chatId: number, questions: { body: string; op
     await sendQuizButton(chatId, { id: String((rows[n - 1] as any).id), body: q.body, options: q.options, correct_index: q.correct_index, test_id: testId }, `${n}. `, undefined, sec);
     if (n < questions.length) { logEvt(chatId, 'quiz_wait', `${n}/${questions.length} · ${sec}s`); await sleep(sec * 1000); }
   }
+  await quizUnlock(chatId);
   await api('sendMessage', { chat_id: chatId, text: `✅ <b>Test tugadi</b> — ${n} ta savol yuborildi.\n🏅 Reyting: <code>/natija</code>`, parse_mode: 'HTML' });
 }
 
 async function runQuiz(chatId: number, args: string[], secOverride?: number) {
+  /* chatda test ketayotgan bo'lsa — yangisi boshlanmaydi (ikki test aralashmaydi) */
+  const busy = await quizLocked(chatId);
+  if (busy) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `⏳ Bu chatda test ketmoqda${busy.lesson_no ? ` (${busy.lesson_no}-dars)` : ''}.\nTugashini kuting yoki /toxtat bilan yakunlang.`,
+      parse_mode: 'HTML',
+    });
+    logEvt(chatId, 'quiz_busy', 'runQuiz — avvalgi test tugamagan', false);
+    return;
+  }
   const spec = String(args[0] ?? '').replace(/[^\d-]/g, '');
   const nums = args.map((a) => Number(String(a).replace(/[^\d]/g, ''))).filter((n) => !!n);
 
@@ -694,7 +737,10 @@ async function runQuiz(chatId: number, args: string[], secOverride?: number) {
     chat_id: chatId,
     lesson_no: dars || null,
     lesson_id: lesson?.id ?? null,
+    book_no: bookNo || null,
     question_ids: chosen.map((q: any) => q.id),
+    status: 'active',
+    test_id: String((chosen[0] as any)?.test_id ?? '') || null,
   });
   logEvt(chatId, 'quiz_start', `${title} · ${chosen.length} savol · ${firstSec}s`);
 
@@ -714,6 +760,7 @@ async function runQuiz(chatId: number, args: string[], secOverride?: number) {
       await sleep((secs[n - 1] ?? firstSec) * 1000);
     }
   }
+  await quizUnlock(chatId);
   await api('sendMessage', {
     chat_id: chatId,
     text: `✅ <b>Test tugadi</b> — ${n} ta savol yuborildi.\n` +
@@ -2068,6 +2115,11 @@ function extractJson(raw: string | null): any | null {
 }
 
 async function sendQuizFromTest(chatId: number, testId: string, title: string) {
+  const busy = await quizLocked(chatId);
+  if (busy) {
+    logEvt(chatId, 'quiz_busy', 'sendQuizFromTest — chatda test ketmoqda', false);
+    return;
+  }
   const { data: qs } = await sb.from('questions')
     .select('id,body,options,correct_index,order_index').eq('test_id', testId).order('order_index').limit(20);
   const pool = (qs ?? []).filter((q: any) => Array.isArray(q.options) && q.options.length >= 2);
@@ -2077,6 +2129,7 @@ async function sendQuizFromTest(chatId: number, testId: string, title: string) {
   }
   await sb.from('quiz_runs').insert({
     chat_id: chatId, lesson_no: null, lesson_id: null, question_ids: pool.map((q: any) => q.id),
+    status: 'active', test_id: testId,
   });
   await api('sendMessage', {
     chat_id: chatId,
@@ -2089,6 +2142,7 @@ async function sendQuizFromTest(chatId: number, testId: string, title: string) {
     await sendQuizButton(chatId, q, `${n}. `);
     await sleep(280);
   }
+  await quizUnlock(chatId);
 }
 
 async function makeQuiz(chatId: number, fromId: number, rest: string, prof: any) {
@@ -3315,6 +3369,16 @@ export default async function handle(req: Request): Promise<Response> {
   let update: any = {};
   try { update = await req.json(); } catch { return new Response('ok'); }
 
+  /* 0) update_id takrori — Telegram bir yangilanishni ikki marta yuborsa
+     (retry / tarmoq), ikkinchi marta qayta ishlanmaydi. */
+  const updateId = Number(update?.update_id ?? 0);
+  if (updateId) {
+    try {
+      const { error } = await sb.from('bot_updates').insert({ update_id: updateId });
+      if (error && String((error as any).code ?? '') === '23505') return new Response('ok');
+    } catch { /* dedupe ixtiyoriy — asosiy ish davom etadi */ }
+  }
+
   await boot();
 
   /* 0) haqiqiy quiz poll — ovoz berildi */
@@ -3447,6 +3511,15 @@ export default async function handle(req: Request): Promise<Response> {
     const adminOk = ownerRole === 'admin' || ownerRole === 'teacher';
     logEvt(chatId, 'channel_cmd', `${cmd} ${rest}`.trim());
 
+    if (cmd === '/toxtat' || cmd === '/to‘xtat' || cmd === '/stop') {
+      const busy = await quizLocked(chatId);
+      await quizUnlock(chatId);
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: busy ? '⏹ Test to‘xtatildi — yangi test boshlashingiz mumkin.' : 'Hozircha faol test yo‘q.',
+      });
+      return new Response('ok');
+    }
     if (cmd === '/test') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/sorovnoma') { await runPoll(chatId, rest, Number(row?.added_by ?? 0)); return new Response('ok'); }
     if (cmd === '/natija') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }
@@ -3889,6 +3962,12 @@ export default async function handle(req: Request): Promise<Response> {
     if (cmd === '/video') { await attachMedia(chatId, rest, prof, 'video'); return new Response('ok'); }
     if (cmd === '/kitob') { await attachMedia(chatId, rest, prof, 'pdf'); return new Response('ok'); }
     if (cmd === '/tuz') { await makeQuiz(chatId, fromId, rest, prof); return new Response('ok'); }
+    if (cmd === '/toxtat' || cmd === '/to‘xtat' || cmd === '/stop') {
+      const busy = await quizLocked(Number(chatId));
+      await quizUnlock(Number(chatId));
+      await api('sendMessage', { chat_id: chatId, text: busy ? '⏹ Test to‘xtatildi.' : 'Faol test yo‘q.' });
+      return new Response('ok');
+    }
     if (cmd === '/test' || cmd === '/quiz') { await runQuiz(chatId, rest.split(/\s+/).filter(Boolean)); return new Response('ok'); }
     if (cmd === '/reyting') { await sendAppRating(chatId); return new Response('ok'); }
     if (cmd === '/natija') { await sendScore(chatId, Number(rest) || 0); return new Response('ok'); }

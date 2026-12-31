@@ -3,7 +3,7 @@
 // tg-api bilan bir xil autentifikatsiya (Telegram initData HMAC-SHA256).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v4-ads';
+export const version = 'v5-tenant';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -86,8 +86,11 @@ async function upsertProfile(tg: any) {
   return created;
 }
 
+const isAssistant = (me: any) => !!me?.assistant_of;
 const requireStaff = (me: any) => {
-  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  if (!['teacher', 'admin'].includes(me.role) && !isAssistant(me)) {
+    throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  }
 };
 const requireAdmin = (me: any) => {
   if (me.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
@@ -108,6 +111,164 @@ async function signed(bucket: string, path: string | null) {
   if (!path) return null;
   const { data } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
   return data?.signedUrl ?? null;
+}
+
+/* ---------------- USTOZ ISH MAYDONI (tenant) ----------------
+   Har bir ustoz — alohida ish maydoni: guruhlari, o'quvchilari, darslari,
+   testlari, bo'limlari. Yordamchi (profiles.assistant_of) o'z ustozining
+   maydonida ishlaydi. Admin hammasini ko'radi; `asUserId` bilan istalgan
+   ustoz kabinetiga kiradi (o'sha maydon doirasida). */
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin') {
+    const as = String(body?.asUserId ?? '').trim();
+    return as || null;
+  }
+  return ownerOf(me);
+}
+
+async function ownedGroupIds(owner: string): Promise<string[]> {
+  const { data } = await sb.from('groups').select('id').eq('teacher_id', owner);
+  return (data ?? []).map((g: any) => String(g.id));
+}
+async function ownedStudentIds(owner: string): Promise<string[]> {
+  const gids = await ownedGroupIds(owner);
+  if (!gids.length) return [];
+  const { data } = await sb.from('group_members').select('student_id').in('group_id', gids);
+  return [...new Set((data ?? []).map((r: any) => String(r.student_id)))];
+}
+
+const PLAN_KEYS = ['start', 'pro', 'business'];
+const PLAN_DEFAULT: Record<string, { price_uzs: number; days: number }> = {
+  start: { price_uzs: 49000, days: 30 },
+  pro: { price_uzs: 99000, days: 30 },
+  business: { price_uzs: 199000, days: 30 },
+};
+
+async function planPrices() {
+  const { data } = await sb.from('plan_prices').select('plan,price_uzs,days');
+  const out: Record<string, { price_uzs: number; days: number }> = { ...PLAN_DEFAULT };
+  for (const r of data ?? []) {
+    if (PLAN_KEYS.includes(String((r as any).plan))) {
+      out[(r as any).plan] = { price_uzs: Number((r as any).price_uzs ?? 0), days: Number((r as any).days ?? 30) };
+    }
+  }
+  return out;
+}
+
+/* ---------------- USTOZ STATISTIKASI (TolovCard uchun) ----------------
+   Guruhlar / o'quvchilar / to'lagan va to'lamagan o'quvchilar / taxminiy daromad.
+   Yordamchi o'z ustozining raqamlarini ko'radi. */
+async function teacherStats(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  const { data: groups } = owner
+    ? await sb.from('groups').select('id,name,group_members(student_id)').eq('teacher_id', owner)
+    : await sb.from('groups').select('id,name,group_members(student_id)');
+  const gids = (groups ?? []).map((g: any) => String(g.id));
+  const studentIds = [...new Set((groups ?? []).flatMap((g: any) => (g.group_members ?? []).map((m: any) => String(m.student_id))))];
+  let paid = 0, unpaid = 0, active = 0;
+  let revenue = 0;
+  if (studentIds.length) {
+    const { data: profs } = await sb.from('profiles')
+      .select('id,is_blocked,subscription_end,plan').in('id', studentIds).limit(5000);
+    const now = Date.now();
+    for (const pr of profs ?? []) {
+      const end = (pr as any).subscription_end ? new Date((pr as any).subscription_end).getTime() : 0;
+      const ok = end > now && !(pr as any).is_blocked;
+      if (ok) { active += 1; paid += 1; } else unpaid += 1;
+    }
+    const { data: pays } = await sb.from('payments').select('amount_uzs')
+      .in('student_id', studentIds).eq('status', 'approved').limit(5000);
+    revenue = (pays ?? []).reduce((s: number, p: any) => s + Number(p.amount_uzs ?? 0), 0);
+  }
+  const course = await teacherCourseGet(me, body);
+  return {
+    groups: gids.length,
+    total_students: studentIds.length,
+    paid_students: paid,
+    unpaid_students: unpaid,
+    active_students: active,
+    revenue,
+    price_uzs: Number((course as any)?.price_uzs ?? 0),
+  };
+}
+
+/* ---------------- YORDAMCHILAR (assistants) ----------------
+   Ustoz o'z ish maydoniga yordamchi qo'shadi: yordamchi ustozning guruhlari,
+   darslari, testlari va o'quvchilari bilan ishlaydi (ustoz kabineti huquqi). */
+async function assistantsList(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (!owner) throw new HttpError(400, 'Ustoz tanlanmagan (asUserId kerak)');
+  const { data } = await sb.from('profiles')
+    .select('id,first_name,last_name,username,telegram_id,photo_url,role,created_at')
+    .eq('assistant_of', owner).order('created_at');
+  return data ?? [];
+}
+
+async function assistantAdd(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  if (!owner) throw new HttpError(400, 'Ustoz tanlanmagan (asUserId kerak)');
+  const q = String(body.query ?? '').trim().replace(/^@/, '');
+  if (!q) throw new HttpError(400, 'Telegram ID yoki @username kerak');
+  const asNum = Number(q);
+  let { data: target } = await sb.from('profiles')
+    .select('id,role,first_name,last_name,username,telegram_id,assistant_of')
+    .eq(Number.isFinite(asNum) && /^\d+$/.test(q) ? 'telegram_id' : 'username', Number.isFinite(asNum) && /^\d+$/.test(q) ? asNum : q)
+    .maybeSingle();
+  if (!target) throw new HttpError(404, 'Bunday foydalanuvchi topilmadi — avval botga /start yuborsin');
+  if (target.id === owner) throw new HttpError(400, 'Bu ustozning o‘zi');
+  if (target.role === 'admin') throw new HttpError(400, 'Adminni yordamchi qilib bo‘lmaydi');
+  /* usta o'zi yordamchi bo'lolmaydi (maydon egasi aniq bo'lsin) */
+  const { data: tOwned } = await sb.from('profiles').select('id').eq('assistant_of', target.id).limit(1).maybeSingle();
+  if (tOwned) throw new HttpError(400, 'Bu foydalanuvchining o‘z yordamchilari bor — avval ularni chiqaring');
+  if (target.assistant_of && target.assistant_of !== owner) throw new HttpError(400, 'Bu foydalanuvchi boshqa ustozning yordamchisi');
+  const { data: updated, error } = await sb.from('profiles')
+    .update({ assistant_of: owner, role: 'teacher', updated_at: new Date().toISOString() })
+    .eq('id', target.id)
+    .select('id,first_name,last_name,username,telegram_id,photo_url,role,assistant_of').single();
+  if (error) throw new HttpError(500, error.message);
+  await sb.from('audit_logs').insert({
+    actor_id: me.id, action: 'assistant_added', entity: 'profile', entity_id: target.id, meta: { owner },
+  });
+  return updated;
+}
+
+async function assistantRemove(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  const userId = String(body.userId ?? '');
+  if (!userId) throw new HttpError(400, 'userId kerak');
+  const { data: target } = await sb.from('profiles').select('id,assistant_of,role').eq('id', userId).maybeSingle();
+  if (!target) throw new HttpError(404, 'Foydalanuvchi topilmadi');
+  if (owner && target.assistant_of !== owner) throw new HttpError(403, 'Bu sizning yordamchingiz emas');
+  /* yordamchilikdan chiqarilgach — oddiy o'quvchi bo'lib qoladi (bo'sh ustoz kabineti qolmasin) */
+  await sb.from('profiles')
+    .update({ assistant_of: null, role: 'student', updated_at: new Date().toISOString() })
+    .eq('id', userId);
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'assistant_removed', entity: 'profile', entity_id: userId });
+  return { ok: true };
+}
+
+/** admin — ustozlar ro'yxati (kabinetga kirish / yordamchi boshqaruvi uchun) */
+async function adminTeachers(me: any) {
+  requireAdmin(me);
+  const { data } = await sb.from('profiles')
+    .select('id,first_name,last_name,username,photo_url,plan,subscription_end,assistant_of,teacher_token,is_blocked')
+    .in('role', ['teacher', 'admin']).order('first_name');
+  const ids = (data ?? []).map((t: any) => t.id);
+  const { data: grps } = ids.length
+    ? await sb.from('groups').select('teacher_id,group_members(student_id)').in('teacher_id', ids)
+    : { data: [] as any[] };
+  const students = new Set<string>();
+  const groupsBy = new Map<string, number>();
+  for (const g of grps ?? []) {
+    groupsBy.set(String((g as any).teacher_id), (groupsBy.get(String((g as any).teacher_id)) ?? 0) + 1);
+    for (const m of (g as any).group_members ?? []) students.add(String(m.student_id));
+  }
+  return (data ?? []).map((t: any) => ({ ...t, groups_count: groupsBy.get(t.id) ?? 0 }));
 }
 
 /* ---------------- FOYDALANUVCHILAR ---------------- */
@@ -165,17 +326,18 @@ async function subscriptionSet(me: any, body: any) {
   return { ok: true, subscription_end: end, plan };
 }
 
-async function teacherStudents(me: any) {
+async function teacherStudents(me: any, body: any) {
   requireStaff(me);
-  if (me.role === 'admin') {
+  const owner = scopeOwner(me, body);
+  if (!owner) {
     const { data } = await sb.from('profiles')
-      .select('id,first_name,last_name,username,telegram_id,role,subscription_end,is_blocked')
+      .select('id,first_name,last_name,username,telegram_id,role,subscription_end,is_blocked,assistant_of')
       .order('first_name');
     return data ?? [];
   }
   const { data: groups } = await sb.from('groups')
-    .select('id,name,group_members(profiles(id,first_name,last_name,username,telegram_id,role))')
-    .eq('teacher_id', me.id);
+    .select('id,name,group_members(profiles(id,first_name,last_name,username,telegram_id,role,assistant_of))')
+    .eq('teacher_id', owner);
   const map = new Map<string, any>();
   for (const g of groups ?? []) {
     for (const m of g.group_members ?? []) {
@@ -187,13 +349,15 @@ async function teacherStudents(me: any) {
 }
 
 /* ---------------- GURUHLAR ---------------- */
-async function groupsList(me: any) {
+async function groupsList(me: any, body: any) {
   requireStaff(me);
-  // tenant izolyatsiya: ustoz faqat o'z guruhlarini ko'radi, admin — hammasini
+  // tenant izolyatsiya: ustoz (va yordamchisi) faqat o'z guruhlarini ko'radi,
+  // admin — hammasini; `asUserId` bilan tanlangan ustoz maydonini ko'radi
   let q = sb.from('groups')
-    .select('id,name,schedule,is_active,course_id,teacher_id,avatar,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username))')
+    .select('id,name,schedule,is_active,course_id,teacher_id,avatar,courses(title),teacher:profiles!groups_teacher_id_fkey(id,first_name,last_name),group_members(student_id,profiles(id,first_name,last_name,username,assistant_of))')
     .order('name');
-  if (me.role !== 'admin') q = q.eq('teacher_id', me.id);
+  const owner = scopeOwner(me, body);
+  if (owner) q = q.eq('teacher_id', owner);
   const { data } = await q;
   return data ?? [];
 }
@@ -201,8 +365,9 @@ async function groupsList(me: any) {
 async function groupSave(me: any, body: any) {
   requireStaff(me);
   if (!body.name) throw new HttpError(400, 'Guruh nomi kerak');
-  // ustoz faqat o'z guruhlarini boshqaradi — teacher_id o'ziga toiletiladi
-  const teacherId = me.role === 'admin' ? (body.teacherId || null) : me.id;
+  // ustoz faqat o'z guruhlarini boshqaradi — teacher_id o'ziga (yoki maydon egasiga) yoziladi
+  const owner = scopeOwner(me, body);
+  const teacherId = me.role === 'admin' ? (owner || body.teacherId || null) : ownerOf(me);
   const payload = {
     name: body.name,
     course_id: body.courseId || null,
@@ -213,7 +378,7 @@ async function groupSave(me: any, body: any) {
   if (body.id) {
     if (me.role !== 'admin') {
       const { data: own } = await sb.from('groups').select('id,teacher_id').eq('id', body.id).maybeSingle();
-      if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
+      if (!own || (own.teacher_id && own.teacher_id !== ownerOf(me))) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
     }
     const { data, error } = await sb.from('groups').update(payload).eq('id', body.id).select().single();
     if (error) throw new HttpError(500, error.message);
@@ -231,7 +396,7 @@ async function groupMembersSet(me: any, body: any) {
   requireStaff(me);
   if (me.role !== 'admin') {
     const { data: own } = await sb.from('groups').select('id,teacher_id').eq('id', body.groupId).maybeSingle();
-    if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
+    if (!own || (own.teacher_id && own.teacher_id !== ownerOf(me))) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
   }
   const ids: string[] = body.studentIds ?? [];
   await sb.from('group_members').delete().eq('group_id', body.groupId);
@@ -255,7 +420,7 @@ async function groupLeave(me: any, body: any) {
   const { data: grp } = await sb.from('groups').select('id,teacher_id').eq('id', gid).maybeSingle();
   if (!grp) throw new HttpError(404, 'Guruh topilmadi');
   // ustoz o'z guruhidan chiqa olmaydi (admin bo'lsa mumkin)
-  if (grp.teacher_id && grp.teacher_id !== me.id && me.role !== 'admin') {
+  if (grp.teacher_id && grp.teacher_id !== me.id && grp.teacher_id !== ownerOf(me) && me.role !== 'admin') {
     throw new HttpError(403, 'Ustoz o‘z guruhidan chiqa olmaydi');
   }
   await sb.from('group_members').delete().eq('group_id', gid).eq('student_id', me.id);
@@ -268,11 +433,12 @@ async function groupLeave(me: any, body: any) {
 
 /* ---------------- USTOZ: shaxsiy sozlamalar ---------------- */
 /** ustozning kurs narxi — uning guruhlariga biriktirilgan kurs (yoki faol kurs) */
-async function teacherCourseGet(me: any) {
+async function teacherCourseGet(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
   let courseId: string | null = null;
-  if (me.role !== 'admin') {
-    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', me.id)
+  if (owner) {
+    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', owner)
       .not('course_id', 'is', null).limit(1).maybeSingle();
     courseId = g?.course_id ?? null;
   }
@@ -287,10 +453,11 @@ async function teacherCourseGet(me: any) {
 
 async function teacherCourseSet(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
   const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0)));
-  if (me.role !== 'admin') {
+  if (owner) {
     // ustoz faqat o'z kursining narxini o'zgartira oladi
-    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', me.id)
+    const { data: g } = await sb.from('groups').select('course_id').eq('teacher_id', owner)
       .not('course_id', 'is', null).limit(1).maybeSingle();
     const courseId = g?.course_id ?? body.courseId;
     if (!courseId) throw new HttpError(400, 'Kurs topilmadi — avval guruh yarating');
@@ -307,12 +474,15 @@ async function teacherCourseSet(me: any, body: any) {
 }
 
 /** ustozning shaxsiy havolasi (o'z talabalarini qo'shish uchun) */
-async function teacherLinkGet(me: any) {
+async function teacherLinkGet(me: any, body: any) {
   requireStaff(me);
-  let token = String(me.teacher_token ?? '').trim();
+  // havola doim ish maydoni egasiga tegishli (yordamchi bo'lsa — ustoziga)
+  const ownerId = scopeOwner(me, body) || ownerOf(me);
+  const { data: owner } = await sb.from('profiles').select('id,teacher_token').eq('id', ownerId).maybeSingle();
+  let token = String(owner?.teacher_token ?? '').trim();
   if (!token) {
     token = 't_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    await sb.from('profiles').update({ teacher_token: token }).eq('id', me.id);
+    await sb.from('profiles').update({ teacher_token: token }).eq('id', ownerId);
   }
   const appUrl = Deno.env.get('WEBAPP_URL') ?? '';
   const link = appUrl ? `${appUrl.replace(/\/$/, '')}/?invite=${token}` : `/?invite=${token}`;
@@ -338,8 +508,16 @@ async function adminTeacherLink(me: any, body: any) {
 async function inviteJoin(me: any, body: any) {
   const token = String(body.token ?? '').trim();
   if (!token) throw new HttpError(400, 'Havola topilmadi');
-  const { data: teacher } = await sb.from('profiles').select('id,role,first_name,last_name').eq('teacher_token', token).maybeSingle();
-  if (!teacher || teacher.role !== 'teacher') throw new HttpError(404, 'Havola faol emas — ustoz bilan bog‘laning');
+  const { data: tokenOwner } = await sb.from('profiles')
+    .select('id,role,first_name,last_name,assistant_of').eq('teacher_token', token).maybeSingle();
+  const valid = tokenOwner && (tokenOwner.role === 'teacher' || tokenOwner.role === 'admin' || !!tokenOwner.assistant_of);
+  if (!valid) throw new HttpError(404, 'Havola faol emas — ustoz bilan bog‘laning');
+  /* yordamchi havolasi — o'quvchi ustozning guruhiga qo'shiladi */
+  const ownerId = tokenOwner!.assistant_of ?? tokenOwner!.id;
+  const { data: teacher } = ownerId === tokenOwner!.id
+    ? { data: tokenOwner }
+    : await sb.from('profiles').select('id,role,first_name,last_name').eq('id', ownerId).maybeSingle();
+  if (!teacher) throw new HttpError(404, 'Havola faol emas — ustoz bilan bog‘laning');
   let groupId: string | null = null;
   const { data: g } = await sb.from('groups').select('id').eq('teacher_id', teacher.id).order('created_at').limit(1).maybeSingle();
   if (g) {
@@ -357,19 +535,24 @@ async function inviteJoin(me: any, body: any) {
 }
 
 /* ---------------- DARSLAR ---------------- */
-async function modulesList(me: any) {
+async function modulesList(me: any, body: any) {
   requireStaff(me);
-  const { data } = await sb.from('modules').select('id,title,order_index,course_id,courses(title)').order('order_index');
+  let q = sb.from('modules').select('id,title,order_index,course_id,teacher_id,courses(title)').order('order_index');
+  const owner = scopeOwner(me, body);
+  // ustoz o'z bo'limlarini + umumiy (teacher_id null) bo'limlarni ko'radi
+  if (owner) q = q.or(`teacher_id.eq.${owner},teacher_id.is.null`);
+  const { data } = await q;
   return data ?? [];
 }
 
-async function teacherLessons(me: any) {
+async function teacherLessons(me: any, body: any) {
   requireStaff(me);
   let q = sb.from('lessons')
     .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,is_published,teacher_id,modules(title),tasks(id,kind,title,deadline_at,max_score)')
     .order('order_index');
   // tenant izolyatsiya: ustoz faqat o'z darsini + umumiy (admin) darslarni ko'radi, admin — hammasini
-  if (me.role !== 'admin') q = q.or(`teacher_id.eq.${me.id},teacher_id.is.null`);
+  const owner = scopeOwner(me, body);
+  if (owner) q = q.or(`teacher_id.eq.${owner},teacher_id.is.null`);
   const { data } = await q;
   return data ?? [];
 }
@@ -390,10 +573,11 @@ async function upsertTask(lessonId: string, task: any) {
 
 async function lessonSave(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
   if (me.role !== 'admin' && body.id) {
     const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
     if (!own) throw new HttpError(404, 'Dars topilmadi');
-    if (own.teacher_id && own.teacher_id !== me.id) throw new HttpError(403, 'Bu dars boshqa ustozniki');
+    if (own.teacher_id && own.teacher_id !== ownerOf(me)) throw new HttpError(403, 'Bu dars boshqa ustozniki');
   }
   if (!body.title) throw new HttpError(400, 'Dars nomi kerak');
   const payload: any = {
@@ -413,9 +597,16 @@ async function lessonSave(me: any, body: any) {
     return data;
   }
   let moduleId = body.moduleId as string | undefined;
+  if (owner && moduleId) {
+    const { data: mod } = await sb.from('modules').select('id,teacher_id').eq('id', moduleId).maybeSingle();
+    if (!mod) throw new HttpError(404, 'Bo`lim topilmadi');
+    if (mod.teacher_id && mod.teacher_id !== owner) throw new HttpError(403, 'Bu bo`lim boshqa ustozniki');
+  }
   if (!moduleId) {
-    const { data: firstModule } = await sb.from('modules').select('id').order('order_index').limit(1).maybeSingle();
-    moduleId = firstModule?.id;
+    let mq = sb.from('modules').select('id,teacher_id').order('order_index');
+    if (owner) mq = mq.or(`teacher_id.eq.${owner},teacher_id.is.null`);
+    const { data: mods } = await mq.limit(20);
+    moduleId = (mods ?? [])[0]?.id;
   }
   if (!moduleId) throw new HttpError(400, 'Modul topilmadi');
   const { data: last } = await sb.from('lessons').select('order_index').eq('module_id', moduleId)
@@ -423,7 +614,7 @@ async function lessonSave(me: any, body: any) {
   const { data, error } = await sb.from('lessons').insert({
     ...payload,
     module_id: moduleId,
-    teacher_id: me.role === 'admin' ? (body.teacherId || null) : me.id,
+    teacher_id: me.role === 'admin' ? (owner || body.teacherId || null) : ownerOf(me),
     order_index: Number(body.orderIndex ?? ((last?.order_index ?? 0) + 1)),
   }).select().single();
   if (error) throw new HttpError(500, error.message);
@@ -438,7 +629,7 @@ async function lessonDelete(me: any, body: any) {
   requireStaff(me);
   if (me.role !== 'admin') {
     const { data: own } = await sb.from('lessons').select('id,teacher_id').eq('id', body.id).maybeSingle();
-    if (!own || (own.teacher_id && own.teacher_id !== me.id)) throw new HttpError(403, 'Ruxsat yo`q');
+    if (!own || (own.teacher_id && own.teacher_id !== ownerOf(me))) throw new HttpError(403, 'Ruxsat yo`q');
   }
   const { error } = await sb.from('lessons').delete().eq('id', body.id);
   if (error) throw new HttpError(500, error.message);
@@ -474,13 +665,21 @@ async function adminPaymentReview(me: any, body: any) {
 }
 
 /* ---------------- CHAT ---------------- */
-async function chatRooms(me: any) {
+async function chatRooms(me: any, body: any) {
   const { data: memberships } = me.role === 'student'
     ? await sb.from('group_members').select('group_id').eq('student_id', me.id)
     : { data: [] as any[] };
-  const gids = (memberships ?? []).map((m: any) => m.group_id);
+  const gids: string[] = (memberships ?? []).map((m: any) => m.group_id);
+  // ustoz/yordamchi — faqat o'z guruhlari xonalari; admin hammasini ko'radi
+  const owner = scopeOwner(me, body);
+  if (me.role !== 'student' && owner) {
+    const ids = await ownedGroupIds(owner);
+    for (const g of ids) if (!gids.includes(g)) gids.push(g);
+  }
   let q = sb.from('chat_rooms').select('id,kind,title,group_id,created_at');
   if (me.role === 'student' && gids.length) q = q.or(`group_id.in.(${gids.join(',')}),kind.eq.dm`);
+  else if (owner && gids.length) q = q.or(`group_id.in.(${gids.join(',')}),kind.eq.dm`);
+  else if (owner && !gids.length) q = q.eq('kind', 'dm');
   const { data: rooms0 } = await q;
   const out: any[] = [];
   for (const r of rooms0 ?? []) {
@@ -624,6 +823,18 @@ async function appSetting(key: string): Promise<any> {
   } catch { return null; }
 }
 
+/** tariflar narxi — hamma rol o'qiy oladi (obuna sahifasi uchun) */
+async function plansGet(_me: any) {
+  const { data: course } = await sb.from('courses').select('price_uzs,subscription_days,title')
+    .eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return {
+    plans: await planPrices(),
+    price_uzs: course?.price_uzs ?? 0,
+    subscription_days: course?.subscription_days ?? 30,
+    title: course?.title ?? null,
+  };
+}
+
 /** faol kurs obuna narxi + muddati + to'lov kartasi */
 async function adminPlansGet(me: any) {
   requireAdmin(me);
@@ -635,23 +846,95 @@ async function adminPlansGet(me: any) {
     subscription_days: course?.subscription_days ?? 30,
     title: course?.title ?? null,
     card: card?.dataUrl ?? null,
+    plans: await planPrices(),
+    default_look: await appSetting('default_look'),
   };
 }
 
 /** obuna narxi va muddatini o'zgartirish (faqat admin) */
 async function adminPlansSet(me: any, body: any) {
   requireAdmin(me);
-  const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0) || 0));
-  const days = Math.min(3650, Math.max(1, Math.round(Number(body.subscription_days ?? 30) || 30)));
-  const { data: course } = await sb.from('courses').select('id').eq('is_active', true)
-    .order('created_at', { ascending: false }).limit(1).maybeSingle();
-  if (!course) throw new HttpError(404, 'Faol kurs topilmadi');
-  await sb.from('courses').update({ price_uzs: price, subscription_days: days }).eq('id', course.id);
-  await sb.from('audit_logs').insert({
-    actor_id: me.id, action: 'subscription_price_set', entity: 'course', entity_id: course.id,
-    meta: { price_uzs: price, subscription_days: days },
-  });
-  return { ok: true, price_uzs: price, subscription_days: days };
+  /* 1) kurs (o'quvchi) narxi — faqat price_uzs yoki subscription_days berilganda */
+  if (body.price_uzs !== undefined || body.subscription_days !== undefined) {
+    const price = Math.max(0, Math.round(Number(body.price_uzs ?? 0) || 0));
+    const days = Math.min(3650, Math.max(1, Math.round(Number(body.subscription_days ?? 30) || 30)));
+    const { data: course } = await sb.from('courses').select('id').eq('is_active', true)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!course) throw new HttpError(404, 'Faol kurs topilmadi');
+    await sb.from('courses').update({ price_uzs: price, subscription_days: days }).eq('id', course.id);
+    await sb.from('audit_logs').insert({
+      actor_id: me.id, action: 'subscription_price_set', entity: 'course', entity_id: course.id,
+      meta: { price_uzs: price, subscription_days: days },
+    });
+  }
+  /* 2) ustoz tariflari narxi (start / pro / business) */
+  if (Array.isArray(body.plans)) {
+    const rows: any[] = [];
+    for (const p of body.plans) {
+      const key = String(p?.plan ?? '');
+      if (!PLAN_KEYS.includes(key)) continue;
+      rows.push({
+        plan: key,
+        price_uzs: Math.max(0, Math.round(Number(p?.price_uzs ?? 0) || 0)),
+        days: Math.min(3650, Math.max(1, Math.round(Number(p?.days ?? 30) || 30))),
+        updated_at: new Date().toISOString(),
+      });
+    }
+    if (rows.length) {
+      const { error } = await sb.from('plan_prices').upsert(rows, { onConflict: 'plan' });
+      if (error) throw new HttpError(500, error.message);
+      await sb.from('audit_logs').insert({
+        actor_id: me.id, action: 'plan_prices_set', entity: 'plan_prices', entity_id: null, meta: { plans: rows },
+      });
+    }
+  }
+  return { ok: true, plans: await planPrices() };
+}
+
+/* ---------------- ILOVA STANDART KO'RINISHI (default_look) ---------------- */
+const LOOK_BGS = ['theme', 'madina', 'sea', 'waterfall', 'mountain', 'meadow', 'white', 'black', 'photo'];
+const LOOK_THEMES = ['aura-day', 'aura-night', 'royal', 'sand', 'mint'];
+const LOOK_DENS = ['compact', 'normal', 'large'];
+
+function cleanLook(raw: any) {
+  const l = raw ?? {};
+  return {
+    theme: LOOK_THEMES.includes(String(l.theme)) ? String(l.theme) : 'aura-night',
+    bg: LOOK_BGS.includes(String(l.bg)) ? String(l.bg) : 'theme',
+    density: LOOK_DENS.includes(String(l.density)) ? String(l.density) : 'normal',
+  };
+}
+
+/** foydalanuvchi uchun ko'rinish: serverdagi standart + o'zining tanlovi */
+async function lookGet(me: any) {
+  const d = await appSetting('default_look');
+  return { default: cleanLook(d), mine: me.look_pref ?? null };
+}
+
+/** foydalanuvchi ko'rinishi — profilga saqlanadi (qurilmalar orasida ko'chadi) */
+async function lookSave(me: any, body: any) {
+  const value = cleanLook(body.look);
+  await sb.from('profiles').update({ look_pref: value, updated_at: new Date().toISOString() }).eq('id', me.id);
+  return { ok: true, look: value };
+}
+
+async function adminDefaultLookSet(me: any, body: any) {
+  requireAdmin(me);
+  const value = cleanLook(body.look);
+  try {
+    await fetch(`${SB_URL}/rest/v1/app_settings`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify([{ key: 'default_look', value, updated_at: new Date().toISOString() }]),
+    });
+  } catch (e) {
+    throw new HttpError(500, 'Sozlamani saqlay olmadim: ' + String(e));
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'default_look_set', entity: 'app_settings', entity_id: 'default_look', meta: value });
+  return { ok: true, default_look: value };
 }
 
 /** to'lov kartasi — admin yuklaydigan rasm (data URL) */
@@ -704,6 +987,11 @@ export default async function handle(req: Request): Promise<Response> {
       chat_rooms: chatRooms,
       chat_dm_open: chatDmOpen,
       teacher_students: teacherStudents,
+      teacher_stats: teacherStats,
+      assistants_list: assistantsList,
+      assistant_add: assistantAdd,
+      assistant_remove: assistantRemove,
+      admin_teachers: adminTeachers,
       groups_list: groupsList,
       group_save: groupSave,
       group_members_set: groupMembersSet,
@@ -724,10 +1012,14 @@ export default async function handle(req: Request): Promise<Response> {
       admin_payment_review: adminPaymentReview,
       admin_analytics: adminAnalytics,
       subscription_set: subscriptionSet,
+      plans_get: plansGet,
       admin_plans_get: adminPlansGet,
       admin_plans_set: adminPlansSet,
       admin_card_get: adminCardGet,
       admin_card_set: adminCardSet,
+      admin_default_look_set: adminDefaultLookSet,
+      look_get: lookGet,
+      look_save: lookSave,
       ad_list: adList,
       ad_all: adAll,
       ad_save: adSave,

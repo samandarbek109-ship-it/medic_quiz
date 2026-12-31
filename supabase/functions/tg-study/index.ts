@@ -52,9 +52,34 @@ async function verifyInitData(initData: string): Promise<any> {
   throw new HttpError(401, 'initData imzosi noto`g`ri');
 }
 
+const isAssistant = (me: any) => !!me?.assistant_of;
 const requireStaff = (me: any) => {
-  if (!['teacher', 'admin'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  if (!['teacher', 'admin'].includes(me.role) && !isAssistant(me)) {
+    throw new HttpError(403, 'Ruxsat yo`q (o`qituvchi/admin kerak)');
+  }
 };
+
+/* ---------------- USTOZ ISH MAYDONI (tenant) ----------------
+   Ustoz / yordamchi faqat o'z darslari va testlarini boshqaradi.
+   `asUserId` — admin tanlagan ustoz kabineti. */
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin' && !isAssistant(me)) {
+    return String(body?.asUserId ?? '').trim() || null;
+  }
+  return ownerOf(me);
+}
+/** maydon doirasidagi darslar: ustoz o'zi yaratgan + umumiy (teacher_id null) */
+async function scopedLessonIds(owner: string): Promise<string[]> {
+  const { data } = await sb.from('lessons').select('id').or(`teacher_id.eq.${owner},teacher_id.is.null`);
+  return (data ?? []).map((l: any) => String(l.id));
+}
+/** dars ustoz maydoniga tegishlimi */
+async function lessonAllowed(owner: string, lessonId: string): Promise<boolean> {
+  const { data } = await sb.from('lessons').select('id,teacher_id').eq('id', lessonId).maybeSingle();
+  if (!data) return false;
+  return !data.teacher_id || data.teacher_id === owner;
+}
 
 /* ---------------- dars fayli (video / pdf / audio) ---------------- */
 async function assetUpload(me: any, body: any) {
@@ -72,12 +97,20 @@ async function assetUpload(me: any, body: any) {
 }
 
 /* ---------------- testlar ---------------- */
-async function testsList(me: any) {
+async function testsList(me: any, body: any) {
   requireStaff(me);
+  const owner = scopeOwner(me, body);
   // `html` bu yerga kirmaydi (katta matn) — tahrirlashda test_html orqali olinadi
-  const { data, error } = await sb.from('tests')
-    .select('id,lesson_id,title,kind,duration_sec,max_plays,is_active,created_at,questions(id,body,options,correct_index,points,order_index)')
+  let q = sb.from('tests')
+    .select('id,lesson_id,title,kind,duration_sec,max_plays,is_active,created_at,teacher_id,questions(id,body,options,correct_index,points,order_index)')
     .order('created_at', { ascending: false }).limit(300);
+  if (owner) {
+    const lids = await scopedLessonIds(owner);
+    const parts = [`teacher_id.eq.${owner}`];
+    if (lids.length) parts.push(`lesson_id.in.(${lids.slice(0, 200).join(',')})`);
+    q = q.or(parts.join(','));
+  }
+  const { data, error } = await q;
   if (error) throw new HttpError(500, error.message);
   return data ?? [];
 }
@@ -86,10 +119,13 @@ async function testsList(me: any) {
 async function testHtml(me: any, body: any) {
   requireStaff(me);
   if (!body.testId) throw new HttpError(400, 'testId kerak');
-  const { data, error } = await sb.from('tests').select('id,title,kind,html').eq('id', body.testId).maybeSingle();
+  const { data, error } = await sb.from('tests').select('id,title,kind,html,lesson_id,teacher_id').eq('id', body.testId).maybeSingle();
   if (error) throw new HttpError(500, error.message);
   if (!data) throw new HttpError(404, 'Test topilmadi');
-  return data;
+  const owner = scopeOwner(me, body);
+  if (owner && data.teacher_id && data.teacher_id !== owner) throw new HttpError(403, 'Bu test boshqa ustozniki');
+  const { lesson_id, teacher_id, ...rest } = data as any;
+  return rest;
 }
 
 async function testSave(me: any, body: any) {
@@ -97,6 +133,10 @@ async function testSave(me: any, body: any) {
   if (!body.lessonId) throw new HttpError(400, 'Dars tanlanmagan');
   if (!body.title) throw new HttpError(400, 'Test nomi kerak');
   const kind = body.kind === 'html' ? 'html' : 'quiz';
+  const owner = scopeOwner(me, body);
+  if (owner && !(await lessonAllowed(owner, String(body.lessonId)))) {
+    throw new HttpError(403, 'Bu dars boshqa ustozniki');
+  }
 
   let payload: any = {
     lesson_id: body.lessonId,
@@ -105,6 +145,7 @@ async function testSave(me: any, body: any) {
     duration_sec: Number(body.durationSec ?? 600),
     max_plays: Number(body.maxPlays ?? 3),
     is_active: true,
+    teacher_id: owner || (me.role === 'admin' ? (body.teacherId || null) : ownerOf(me)),
   };
 
   let qs: any[] = [];
@@ -123,7 +164,12 @@ async function testSave(me: any, body: any) {
 
   let testId: string = body.id ?? '';
   if (testId) {
-    const { error } = await sb.from('tests').update(payload).eq('id', testId);
+    const { data: existing } = await sb.from('tests').select('id,teacher_id,lesson_id').eq('id', testId).maybeSingle();
+    if (!existing) throw new HttpError(404, 'Test topilmadi');
+    if (owner && existing.teacher_id && existing.teacher_id !== owner) throw new HttpError(403, 'Bu test boshqa ustozniki');
+    /* mavjud testda egasi o'zgarmaydi (umumiy testni tortib olmaymiz) */
+    const { teacher_id: _own, ...patch } = payload;
+    const { error } = await sb.from('tests').update(patch).eq('id', testId);
     if (error) throw new HttpError(500, error.message);
     await sb.from('questions').delete().eq('test_id', testId);
   } else {
@@ -148,6 +194,15 @@ async function testSave(me: any, body: any) {
 async function testDelete(me: any, body: any) {
   requireStaff(me);
   if (!body.testId) throw new HttpError(400, 'testId kerak');
+  const owner = scopeOwner(me, body);
+  if (owner) {
+    const { data: t } = await sb.from('tests').select('id,teacher_id,lesson_id').eq('id', body.testId).maybeSingle();
+    if (!t) throw new HttpError(404, 'Test topilmadi');
+    if (t.teacher_id && t.teacher_id !== owner) throw new HttpError(403, 'Bu test boshqa ustozniki');
+    if (!t.teacher_id && t.lesson_id && !(await lessonAllowed(owner, String(t.lesson_id)))) {
+      throw new HttpError(403, 'Bu test boshqa ustoz darsiga tegishli');
+    }
+  }
   await sb.from('questions').delete().eq('test_id', body.testId);
   const { error } = await sb.from('tests').delete().eq('id', body.testId);
   if (error) throw new HttpError(500, error.message);

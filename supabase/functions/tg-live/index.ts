@@ -66,6 +66,20 @@ async function tgSend(chatId: number, text: string, button = true) {
 
 const PROVIDERS = ['jitsi', 'meet', 'zoom', 'youtube'];
 
+/* ---------------- USTOZ ISH MAYDONI (tenant) ----------------
+   Ustoz / yordamchi faqat o'z guruhlariga jonli dars rejalashtiradi. */
+const isAssistant = (me: any) => !!me?.assistant_of;
+const ownerOf = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+function scopeOwner(me: any, body: any): string | null {
+  if (me.role === 'admin' && !isAssistant(me)) return String(body?.asUserId ?? '').trim() || null;
+  return ownerOf(me);
+}
+async function groupAllowed(owner: string | null, groupId: string): Promise<boolean> {
+  if (!owner) return true;
+  const { data } = await sb.from('groups').select('id,teacher_id').eq('id', groupId).maybeSingle();
+  return !!data && data.teacher_id === owner;
+}
+
 function normalizeUrl(provider: string, raw: string, passcode?: string, groupId?: string): string | null {
   const url = raw.trim();
   if (provider === 'jitsi') {
@@ -85,6 +99,12 @@ function normalizeUrl(provider: string, raw: string, passcode?: string, groupId?
 async function liveSave(me: any, body: any) {
   if (!body.title) throw new HttpError(400, 'Jonli dars nomi kerak');
   if (!body.groupId) throw new HttpError(400, 'Guruh tanlanmagan');
+  const owner = scopeOwner(me, body);
+  if (!(await groupAllowed(owner, String(body.groupId)))) throw new HttpError(403, 'Bu guruh boshqa ustozniki');
+  if (body.id) {
+    const { data: cur } = await sb.from('live_sessions').select('group_id').eq('id', body.id).maybeSingle();
+    if (cur && !(await groupAllowed(owner, String(cur.group_id)))) throw new HttpError(403, 'Bu dars boshqa ustoz guruhida');
+  }
   const provider = PROVIDERS.includes(String(body.provider)) ? String(body.provider) : 'jitsi';
   const roomUrl = normalizeUrl(provider, String(body.roomUrl ?? body.zoomMeetingId ?? ''), body.zoomPasscode, body.groupId);
   const payload: any = {
@@ -119,6 +139,9 @@ async function liveSave(me: any, body: any) {
 
 async function liveToggle(me: any, body: any) {
   if (!body.sessionId) throw new HttpError(400, 'sessionId kerak');
+  const owner = scopeOwner(me, body);
+  const { data: cur } = await sb.from('live_sessions').select('group_id').eq('id', body.sessionId).maybeSingle();
+  if (cur && !(await groupAllowed(owner, String(cur.group_id)))) throw new HttpError(403, 'Bu dars boshqa ustoz guruhida');
   const { data, error } = await sb.from('live_sessions')
     .update({ is_live: !!body.isLive }).eq('id', body.sessionId)
     .select('id,title,group_id,is_live,room_url,provider').single();
@@ -140,9 +163,9 @@ Deno.serve(async (req) => {
     const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
     if (!initData) throw new HttpError(401, 'initData yo`q — ilovani Telegram ichida oching');
     const tg = await verifyInitData(initData);
-    const { data: me } = await sb.from('profiles').select('id,role,first_name').eq('telegram_id', tg.id).maybeSingle();
+    const { data: me } = await sb.from('profiles').select('id,role,first_name,assistant_of').eq('telegram_id', tg.id).maybeSingle();
     if (!me) throw new HttpError(404, 'Profil topilmadi — botga /start yuboring');
-    if (!['admin', 'teacher'].includes(me.role)) throw new HttpError(403, 'Ruxsat yo`q');
+    if (!['admin', 'teacher'].includes(me.role) && !me.assistant_of) throw new HttpError(403, 'Ruxsat yo`q');
 
     const map: Record<string, (me: any, body: any) => Promise<unknown>> = {
       live_save: liveSave,
