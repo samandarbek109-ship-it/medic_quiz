@@ -3,7 +3,7 @@
 // (scripts/build-admin.sh) va shu loader uni GitHub'dan yuklab ishga tushiradi.
 // Ya'ni admin/billing kodini yangilash = push (qayta deploy shart emas).
 const RAW =
-  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/arena/e8f55ca6-medic-quiz/supabase/functions/tg-admin/runtime.js';
+  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/supabase/functions/tg-admin/runtime.js';
 const SB = Deno.env.get('SUPABASE_URL') ?? '';
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 

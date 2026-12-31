@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { call, guestCatalog, fmtDate, tgMedia, tgFileUrl } from '../lib/api';
 import { cachedCall, peek, prefetch } from '../lib/cache';
 import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
-import { isInTelegram, haptic, notifyHaptic, popup } from '../lib/telegram';
+import { isInTelegram, haptic, notifyHaptic, popup, getStartParam } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
 import { BookRule } from './Book';
 import { bookPageNo } from '../lib/book';
@@ -602,9 +602,13 @@ export default function StudentLessons() {
   const cat = guest ? guestCat : data;
   const lesson = useMemo(() => cat?.lessons?.find((l: any) => l.id === openId), [cat, openId]);
 
-  /* botdagi «🎬 Dars» tugmasi: ?lesson=<id> bilan kelsa — shu darsni darhol ochamiz */
+  /* botdagi «📄 Sahifa» / «🎬 Dars» tugmasi: ?lesson=<id> yoki Mini App
+     direct-link (?startapp=lesson_<id> → start_param) bilan kelsa — shu dars ochiladi */
   useEffect(() => {
-    const lid = new URLSearchParams(window.location.search).get('lesson');
+    const q = new URLSearchParams(window.location.search);
+    const sp = getStartParam();
+    const fromStart = sp.startsWith('lesson_') ? sp.slice(7) : '';
+    const lid = q.get('lesson') || fromStart;
     if (lid && (cat?.lessons ?? []).some((l: any) => l.id === lid)) setOpenId(lid);
   }, [cat]);
 

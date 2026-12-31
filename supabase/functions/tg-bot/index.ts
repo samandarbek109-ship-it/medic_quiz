@@ -3,7 +3,7 @@
 // 1) GitHub'dan yuklaydi  2) yuklanmasa — bazadagi zaxira nusxadan oladi.
 // Shu tufayli GitHub/Internet uzilsa ham bot ishlashda davom etadi.
 const RAW =
-  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/arena/e8f55ca6-medic-quiz/supabase/functions/tg-bot/runtime.js';
+  'https://raw.githubusercontent.com/samandarbek109-ship-it/medic_quiz/main/supabase/functions/tg-bot/runtime.js';
 const SB = Deno.env.get('SUPABASE_URL') ?? '';
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 

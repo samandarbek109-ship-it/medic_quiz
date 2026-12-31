@@ -86,6 +86,24 @@ Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
   yangilash (reload+boot) va test/dars sinxroni (fullsync). Cloudflare Workers
   Builds ham shu ildiz `package.json`/`wrangler.toml` orqali yashil bo‘ladi.
 
+**v26 (2026-12-31):**
+
+- **«📄 Sahifa» tugmasi guruhda ham ilovani ochadi.** Ilgari sahifasi yo‘q darslarda
+  (masalan, 2-kitob darslari) tugma GitHub Pages havolasini ochardi — brauzerga chiqib
+  «githubga o‘tib ketdi, ochilmadi» holati yuzaga kelardi. Endi:
+  - guruh/kanalda: `https://t.me/<bot>?startapp=lesson_<id>` — Mini App **shu chatning
+    ichida** ochiladi (Telegram guruhlarda `web_app` tugmasini rad etadi);
+  - shaxsiy chatda: `web_app` orqali `<WEBAPP_URL>/lessons?lesson=<id>`;
+  - ilova `startapp=lesson_<id>` (start_param) ni o‘qib, kerakli darsni darhol ochadi.
+- **Barcha bot tugmalari chat turiga moslashdi** (`kb(chatId)`): guruh/kanalda
+  `t.me/<bot>?startapp`, shaxsiy chatda `web_app`. `sendPromo` ham GitHub havolasi
+  o‘rniga `?startapp` beradi.
+- **Guruhda dars so‘rovi kitob raqamini saqlaydi:** «2-kitob 5-dars» yozilsa endi
+  aynan `2-kitob · 5-dars` yuboriladi (avval kitob raqami yo‘qolib, 1-kitob darsi
+  chiqardi).
+- **Loader `main`ga qaraydi:** `tg-bot`/`tg-admin` loaderlari runtime’ni
+  `main` branchdan yuklaydi (avval eski arena branchiga qotib qolgan edi).
+
 **v25 (2026-12-31):**
 
 - **Ustoz paneli — boshqaruvga o'tkazildi.** O'quvchilar bajarganlari chiqib turmaydigan
