@@ -731,6 +731,11 @@ async function quizLocked(chatId: number): Promise<{ id: string; lesson_no: numb
       .select('id,created_at,heartbeat_at,lesson_no,next_at').eq('chat_id', chatId).eq('status', 'active')
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (!data) return null;
+    /* juda eski «faol» yozuv (tsikl uzilgan) — qulf emas, tozalab tashlaymiz */
+    if (Date.now() - new Date((data as any).created_at ?? 0).getTime() > RUN_MAX_AGE_MS) {
+      await sb.from('quiz_runs').update({ status: 'done', next_at: null }).eq('id', (data as any).id).then(() => {}, () => {});
+      return null;
+    }
     /* navbat kutayotgan bo'lsa (next_at kelajakda) — run tirik, uzun savol ham «o'lik» sanalmaydi */
     const nx = (data as any).next_at ? new Date((data as any).next_at).getTime() : 0;
     if (nx && nx > Date.now() - RUN_STALE_MS) {
@@ -765,6 +770,9 @@ async function quizUnlock(chatId: number) {
      · `cron=quiztick` (pg_cron har 10s) yoki fon vazifasi navbatni suradi
    Har qadam 1-2 soniya — /toxtat darhol ishlaydi. */
 const RUN_LEASE_MS = 45_000;
+/** shu vaqtdan eski «faol» runlar navbatga TUSHMAYDI (osilib qolgan eski testlar
+ *  keyin birdan jonlanib, guruhga eski savol yubormasin). */
+const RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 function runTotal(r: any): number {
   const ids = Array.isArray(r?.question_ids) ? r.question_ids : [];
@@ -789,7 +797,8 @@ async function claimRun(id: string, nowIso: string, legacy = false): Promise<any
   try {
     let q = sb.from('quiz_runs')
       .update({ next_at: new Date(Date.now() + RUN_LEASE_MS).toISOString(), heartbeat_at: new Date().toISOString() })
-      .eq('id', id).eq('status', 'active');
+      .eq('id', id).eq('status', 'active')
+      .gte('created_at', new Date(Date.now() - RUN_MAX_AGE_MS).toISOString());
     /* eski (next_at'siz) yozuv bo'lsa — shu shart bilan, aks holda vaqt bo'yicha */
     q = legacy ? q.is('next_at', null) : q.lte('next_at', nowIso);
     const { data } = await q.select('id,chat_id,question_ids,sent_count,total,secs,lesson_no,lesson_id,book_no,title,test_id,reported');
@@ -854,11 +863,13 @@ async function drainRuns(maxMs = 100_000): Promise<number> {
   while (Date.now() - t0 < maxMs) {
     const nowIso = new Date().toISOString();
     /* muddati kelganlar (next_at'siz eski yozuvlar ham — darhol navbatga) */
+    const freshSince = new Date(Date.now() - RUN_MAX_AGE_MS).toISOString();
     const [{ data: dueA }, { data: dueB }] = await Promise.all([
       sb.from('quiz_runs').select('id')
-        .eq('status', 'active').lte('next_at', nowIso).order('next_at', { ascending: true }).limit(4),
+        .eq('status', 'active').gte('created_at', freshSince)
+        .lte('next_at', nowIso).order('next_at', { ascending: true }).limit(4),
       sb.from('quiz_runs').select('id')
-        .eq('status', 'active').is('next_at', null).limit(4),
+        .eq('status', 'active').gte('created_at', freshSince).is('next_at', null).limit(4),
     ]);
     const due: { id: string; legacy: boolean }[] = [
       ...(dueB ?? []).map((d: any) => ({ id: String(d.id), legacy: true })),
@@ -866,7 +877,8 @@ async function drainRuns(maxMs = 100_000): Promise<number> {
     ];
     if (!(due ?? []).length) {
       const { data: nxt } = await sb.from('quiz_runs').select('next_at')
-        .eq('status', 'active').not('next_at', 'is', null).order('next_at').limit(1);
+        .eq('status', 'active').gte('created_at', new Date(Date.now() - RUN_MAX_AGE_MS).toISOString())
+        .not('next_at', 'is', null).order('next_at').limit(1);
       if (!(nxt ?? []).length) break;                  /* faol test yo'q — darhol qaytamiz */
       const at = new Date(String((nxt as any)[0].next_at)).getTime();
       if (at - Date.now() > maxMs - (Date.now() - t0)) break;  /* keyingi qadam vaqti hali kelmagan */
