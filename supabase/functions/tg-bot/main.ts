@@ -1029,6 +1029,27 @@ async function reportStoppedRun(chatId: number, run: { id: string; question_ids?
   return true;
 }
 
+/** chatdagi faol testni to'xtatadi (status → stopped). Qaytaradi: to'xtatilgan run yoki null.
+ *  MUHIM: bu funksiya avval yo'q edi → /toxtat ReferenceError bilan yiqilardi va test davom etardi. */
+async function stopQuizRuns(chatId: number, byId = 0): Promise<{ id: string; question_ids: string[]; lesson_no: number | null; sent_count: number } | null> {
+  try {
+    const { data: act } = await sb.from('quiz_runs')
+      .select('id,question_ids,lesson_no,sent_count')
+      .eq('chat_id', chatId).eq('status', 'active')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!act) return null;
+    await sb.from('quiz_runs').update({
+      status: 'stopped', next_at: null, stopped_at: new Date().toISOString(), stopped_by: byId || null,
+    }).eq('id', (act as any).id).eq('status', 'active');
+    return {
+      id: String((act as any).id),
+      question_ids: (Array.isArray((act as any).question_ids) ? (act as any).question_ids : []).map(String),
+      lesson_no: (act as any).lesson_no ?? null,
+      sent_count: Number((act as any).sent_count ?? 0),
+    };
+  } catch { return null; }
+}
+
 /** /toxtat buyrug'i: to'xtatadi + natijani darhol chiqaradi */
 async function stopQuiz(chatId: number, byId = 0, whoName = ''): Promise<boolean> {
   const run = await stopQuizRuns(chatId, byId);
