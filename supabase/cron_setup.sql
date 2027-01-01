@@ -42,3 +42,17 @@ select net.http_get(
   url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/tg-bot?cron=quizbank',
   headers := '{"apikey":"YOUR_ANON_KEY","Authorization":"Bearer YOUR_ANON_KEY"}'::jsonb
 );
+
+-- 4) Guruh kunlik savoli (multimodal v29): har kuni 17:00 UTC = 22:00 Toshkent —
+--    bot turgan GURUHLARGA Telegram quiz poll tashlaydi (darhol javob + izoh).
+--    Kunlik bir marta himoya botning o'zida ham bor (postedToday('guruh')).
+select cron.schedule(
+  'tg-guruh-savol',
+  '0 17 * * *',
+  $$
+  select net.http_get(
+    url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/tg-bot?cron=guruh',
+    headers := '{"apikey":"YOUR_ANON_KEY","Authorization":"Bearer YOUR_ANON_KEY"}'::jsonb
+  );
+  $$
+);
