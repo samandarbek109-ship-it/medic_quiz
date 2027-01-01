@@ -65,7 +65,7 @@ Supabase secrets (Project Settings → Edge Functions → Secrets):
 | `TG_WEBHOOK_SECRET` | `tg-bot` webhook so'rovlarini tekshirish |
 | `TRIAL_DAYS` | yangi o'quvchiga sinov muddati (7 kun) |
 | `ELEVENLABS_API_KEY` | ElevenLabs ovozli AI kaliti — bot va «Ustoz AI» ovozli javoblari (TTS) + zaxira STT |
-| `ELEVENLABS_VOICE_ID` | *ixtiyoriy* — ovoz ID (sukut: `21m00Tcm4TlvDq8ikWAM`) |
+| `ELEVENLABS_VOICE_ID` | *ixtiyoriy* — ovoz ID (berilmasa, hisobdagi birinchi mavjud ovoz avtomatik tanlanadi) |
 | `ELEVENLABS_MODEL` | *ixtiyoriy* — TTS modeli (sukut: `eleven_v4`, o‘zbek/arab tillarini qo‘llaydi) |
 | `ELEVENLABS_STT_MODEL` | *ixtiyoriy* — Scribe modeli (sukut: `scribe_v1`) |
 
