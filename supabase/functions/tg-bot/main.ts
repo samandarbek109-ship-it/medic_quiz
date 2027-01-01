@@ -3671,6 +3671,46 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('diag') === 'media') {
+      const lines: string[] = [];
+      const ak = Deno.env.get('AI_API_KEY') ?? '';
+      lines.push(`AI_API_KEY:${ak ? 'bor' : 'YOQ'} AI_MODEL:${Deno.env.get('AI_MODEL') ?? '-'} AI_BASE:${Deno.env.get('AI_BASE_URL') ?? '-'} STT:${Deno.env.get('STT_MODEL') ?? '-'}`);
+      const cands = (reqUrl.searchParams.get('m') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      const models = cands.length ? cands : ['gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-3-pro-image-preview', 'gemini-2.0-flash-preview-image-generation'];
+      if (ak) {
+        for (const m of models) {
+          try {
+            const t0 = Date.now();
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${ak}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: 'Draw a simple red circle on white background.' }] }],
+                generationConfig: { responseModalities: ['IMAGE'] },
+              }),
+            });
+            const j: any = await r.json().catch(() => null);
+            const parts = j?.candidates?.[0]?.content?.parts ?? [];
+            const img = parts.find((pp: any) => pp?.inlineData?.data ?? pp?.inline_data?.data);
+            const b64 = img?.inlineData?.data ?? img?.inline_data?.data ?? '';
+            lines.push(`${m}: ${r.status} ${Date.now() - t0}ms img=${b64.length}b${j?.error?.message ? ' err=' + cut(String(j.error.message), 140) : ''}`);
+          } catch (e) { lines.push(`${m}: xato ${cut(String(e), 100)}`); }
+        }
+      }
+      const probes: [string, string][] = [
+        ['quickchart-graphviz', 'https://quickchart.io/graphviz?graph=' + encodeURIComponent('digraph{a->b}') + '&format=png&w=300&h=200'],
+        ['quickchart-chart', 'https://quickchart.io/chart?c=' + encodeURIComponent('{type:"bar",data:{labels:["A","B"],datasets:[{data:[1,2]}]}}') + '&format=png&w=300&h=200'],
+        ['pollinations-image', 'https://image.pollinations.ai/prompt/red%20apple?width=256&height=256&nologo=true'],
+      ];
+      for (const [nm, url] of probes) {
+        try {
+          const t0 = Date.now();
+          const r = await fetch(url);
+          const buf = new Uint8Array(await r.arrayBuffer());
+          lines.push(`${nm}: ${r.status} ${Date.now() - t0}ms ${buf.length}b ${r.headers.get('content-type') ?? ''}`);
+        } catch (e) { lines.push(`${nm}: xato ${cut(String(e), 100)}`); }
+      }
+      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('cron') === 'promo') {
       const res = await promoBroadcast(false);
       return new Response(`cron promo: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
