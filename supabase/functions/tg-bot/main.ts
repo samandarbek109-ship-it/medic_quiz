@@ -871,6 +871,55 @@ async function drainRuns(maxMs = 100_000): Promise<number> {
   }
   return steps;
 }
+/** study_points ga ball yozish (kunlik takrorlanmasin) */
+async function awardStudyPoint(telegramId: number, kind: string, refId: string, points = 1): Promise<boolean> {
+  try {
+    if (!telegramId) return false;
+    const { data: prof } = await sb.from('profiles').select('id').eq('telegram_id', telegramId).maybeSingle();
+    if (!prof?.id) return false;
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const { data: dup } = await sb.from('study_points').select('id')
+      .eq('student_id', (prof as any).id).eq('kind', kind).eq('ref_id', refId)
+      .gte('created_at', since).limit(1).maybeSingle();
+    if (dup) return false;
+    await sb.from('study_points').insert({ student_id: (prof as any).id, kind, ref_id: refId, points });
+    return true;
+  } catch { return false; }
+}
+
+/** guruhga yangi a'zo qo'shildi — qisqa salom + 1-dars chaqiruvi (soatiga 1 marta) */
+async function welcomeMembers(chatId: number, members: any[]) {
+  try {
+    const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+    const { data: ex } = await sb.from('bot_events').select('id')
+      .eq('chat_id', chatId).eq('kind', 'welcome').gte('created_at', hourAgo).limit(1);
+    if (ex?.length) return;                     /* bir soatda bir marta — flood bo'lmasin */
+  } catch { /* jim */ }
+  const names = members.slice(0, 4)
+    .map((m) => [m?.first_name, m?.last_name].filter(Boolean).join(' ') || m?.username || 'Do‘st');
+  const list = names.map((n) => `👋 <b>${esc(n)}</b>`).join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🎉 <b>Xush kelibsiz!</b>\n${list}\n\n` +
+      'Bu yerda arab tilini bemalol o‘rganamiz:\n' +
+      '• <code>/dars 1</code> — birinchi video dars\n' +
+      '• <code>/test 1 3</code> — tezkor test (tugmali)\n' +
+      '• <code>/reyting</code> — guruh peshqadamlari\n' +
+      '• <code>/savol</code> — ustozga savol\n\n' +
+      '🤖 AI ustoz: rasm yuboring — tushuntiradi, ovoz yuboring — eshitadi\n' +
+      '📐 <code>/diagram</code> — rasm qilib chizadi\n' +
+      '🎁 <code>/taklif</code> — do‘stlarni taklif qilib ball yig‘ing',
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '🎬 1-darsni ko‘rish', callback_data: 'dars|1' }, { text: '📝 Test', callback_data: 'ptest|1' }],
+        [{ text: '📖 Ilovani ochish', url: appLink() }],
+      ],
+    },
+  });
+  logEvt(chatId, 'welcome', names.join(', '));
+}
+
 /** yangi test yaratish: run yoziladi va yuborish fonda boshlanadi */
 async function startRun(chatId: number, opt: {
   questionIds: string[]; secs: number[]; title?: string;
@@ -1177,6 +1226,7 @@ async function rewardReferrer(friendId: number): Promise<void> {
     await sb.from('bot_referrals').update({ rewarded: true }).eq('id', (ref as any).id);
     const referrer = Number((ref as any).referrer_id ?? 0);
     if (!referrer) return;
+    await awardStudyPoint(referrer, 'invite_bonus', String(friendId), 20);
     await api('sendMessage', {
       chat_id: referrer,
       text: '🔥 <b>Do‘stingiz birinchi testini ishladi!</b>\n+20 ball sizga qo‘shildi.',
@@ -2947,6 +2997,7 @@ async function applyReferral(chatId: number, fromId: number, payload: string, na
       .select('id').eq('friend_id', fromId).limit(1).maybeSingle();
     if (dup) return;                             /* allaqachon taklif qilingan */
     await sb.from('bot_referrals').insert({ referrer_id: referrer, friend_id: fromId, rewarded: false });
+    await awardStudyPoint(referrer, 'invite', String(fromId), 10);
     await api('sendMessage', {
       chat_id: referrer,
       text: `🎉 <b>Yangi do‘st!</b> ${cut(name, 40)} sizning havolangiz orqali qo‘shildi.\n+10 ball hisobingizga qo‘shildi.`,
@@ -4380,6 +4431,14 @@ export default async function handle(req: Request): Promise<Response> {
   }
 
   if (isGroup) await rememberChat(msg.chat, fromId);
+  /* guruhga yangi a'zolar qo'shildi — salomlashamiz va 1-darsni taklif qilamiz */
+  if (isGroup && Array.isArray(msg.new_chat_members) && msg.new_chat_members.length) {
+    const humans = msg.new_chat_members.filter((m: any) => !m?.is_bot);
+    if (humans.length) {
+      try { await welcomeMembers(chatId, humans); } catch { /* jim */ }
+      return new Response('ok');
+    }
+  }
   /* guruh xabarlarini o'qib boramiz — bot suhbat kontekstini biladi */
   if (isGroup && (text || msg.caption || msg.photo || msg.voice)) {
     const blip = text || msg.caption || (msg.photo ? '[rasm]' : '[ovoz]');
