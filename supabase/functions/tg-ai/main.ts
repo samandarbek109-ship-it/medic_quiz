@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v30';
+export const version = 'v31';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -717,7 +717,7 @@ export default async function handle(req: Request): Promise<Response> {
     if (BOT_TOKEN && botKey === BOT_TOKEN) {
       telegramId = Number(body.telegramId ?? 0);
       name = body.name;
-      if (!telegramId) throw new HttpError(400, 'telegramId kerak');
+      if (!telegramId && !['tts', 'el_stt'].includes(body.action)) throw new HttpError(400, 'telegramId kerak');
     } else if (initData) {
       const tg = await verifyInitData(initData);
       telegramId = Number(tg.id ?? 0);
