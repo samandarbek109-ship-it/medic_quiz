@@ -539,6 +539,21 @@ async function audio(body: any, telegramId: number, name?: string): Promise<{ te
   return { text: raw, raw };
 }
 
+/** sof generatsiya (ichki vazifa): berilgan system + user → xom javob.
+ *  AI_SYSTEM personasiz ishlaydi (DOT kod, JSON, test savollari kabi texnik topshiriqlar). */
+async function gen(body: any): Promise<{ answer: string }> {
+  const system = String(body.system ?? '').trim() ||
+    'Sen aniq texnik topshiriqlarni bajaruvchi yordamchisan. Faqat so‘ralgan formatda javob ber.';
+  const text = String(body.text ?? '').trim();
+  if (!text) throw new HttpError(400, 'text kerak');
+  const raw = await aiRaw(
+    [{ role: 'system', content: system }, { role: 'user', content: text }],
+    Number(body.maxTokens ?? 900) || 900,
+    Number(body.temperature ?? 0.2),
+  );
+  return { answer: String(raw ?? '').slice(0, 8000) };
+}
+
 async function summary(body: any, telegramId: number) {
   const { data } = await sb.from('ai_messages').select('role,content,created_at').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(40);
@@ -575,6 +590,7 @@ export default async function handle(req: Request): Promise<Response> {
       throw new HttpError(403, 'forbidden');
     }
     if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
+    if (body.action === 'gen') return json({ ok: true, data: await gen(body) });
     if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
     if (body.action === 'stt') return json({ ok: true, data: await audio(body, telegramId, name) });
     if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
