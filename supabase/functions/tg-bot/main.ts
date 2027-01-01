@@ -405,7 +405,13 @@ async function generateDiagram(chatId: number, userId: number, topic: string, re
     '- 6 tadan 12 tagacha tugun. Yorliqlar juda qisqa (2-5 so‘z), o‘zbekcha (arabcha atama bo‘lsa qavs ichida).\n' +
     '- Tugun nomlari faqat lotin harflar/raqamlar: n1, n2, ...\n' +
     '- Yangi qator uchun \\n ishlatma — yorliqlar bir qatorda bo‘lsin.';
-  const aiRes = await ai('chat', { telegramId: 0, name: 'diagram', text: ask });
+  const genRes = await aiX('gen', {
+    system: 'Sen diagramma (Graphviz DOT) generatorisan. Faqat DOT kod qaytar — hech qanday izoh, salomlashuv yoki savol yo‘q.',
+    text: ask,
+    maxTokens: 1000,
+    temperature: 0.15,
+  });
+  const aiRes = genRes.ok ? String(genRes.data?.answer ?? '') : '';
   const m = String(aiRes ?? '').match(/digraph[\s\S]*\{[\s\S]*\}/i);
   let dot = m ? m[0] : '';
   dot = dot.slice(0, 4000).replace(/\b(image|shapefile|href|URL)\s*=/gi, 'x_$1=');
@@ -1069,18 +1075,18 @@ async function quizSecFor(testId: string): Promise<number> {
 
 /** AI orqali ma'lum mavzudan test savollari generatsiya qiladi (diniy so'zlarsiz, Madina kitobi bo'yicha) */
 async function genTestViaAI(topic: string, count: number): Promise<{ body: string; options: string[]; correct_index: number }[] | null> {
-  const sys = 'Sen — arab tili darslari uchun test tuzuvchisan.  امانات MAVNU: ' + String(topic).slice(0, 200) +
+  const sys = 'MAVZU: ' + String(topic).slice(0, 200) +
     '.  Bu mavzudan (Madina kitobi bo‘yicha, diniy so‘zlarsiz, amaliy arab tili) ' + count + ' ta vazifali test savoli tuz.' +
     'Faqat JSON qaytar: {"questions":[{"body":"savol","options":["a","b","c","d"],"correct_index":0}]}.' +
     'Izoh yoki boshqa matn yozma. Har bir savol 2-4 variantli, javob aniq bo‘lsin.';
   try {
-    const r = await fetch(`${FN}/tg-ai`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
-      body: JSON.stringify({ action: 'chat', telegramId: 0, name: 'test-tuzuvchi', text: sys }),
+    const g = await aiX('gen', {
+      system: 'Sen test tuzuvchisan. Faqat JSON qaytar — izoh, salomlashuv yoki boshqa matn yo‘q.',
+      text: sys,
+      maxTokens: 1600,
+      temperature: 0.4,
     });
-    const j: any = await r.json().catch(() => null);
-    const ans = j?.ok ? String(j?.data?.answer ?? '') : '';
+    const ans = g.ok ? String(g.data?.answer ?? '') : '';
     if (!ans) return null;
     const m = ans.match(/\{[\s\S]*\}/);
     if (!m) return null;
@@ -4238,7 +4244,13 @@ export default async function handle(req: Request): Promise<Response> {
           'Shu mavzu bo‘yicha Graphviz DOT kodi tuz. FAQAT DOT: digraph G { ... } ' +
           'graph [rankdir=TB]; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", color="#4a6fa5"]; ' +
           'edge [color="#4a6fa5"]; 6-12 tugun, lotin nomlari n1,n2, yorliqlar qisqa o‘zbekcha.';
-        const aiRes = await ai('chat', { telegramId: 0, name: 'diagram', text: ask });
+        const genRes = await aiX('gen', {
+    system: 'Sen diagramma (Graphviz DOT) generatorisan. Faqat DOT kod qaytar — hech qanday izoh, salomlashuv yoki savol yo‘q.',
+    text: ask,
+    maxTokens: 1000,
+    temperature: 0.15,
+  });
+  const aiRes = genRes.ok ? String(genRes.data?.answer ?? '') : '';
         const m = String(aiRes ?? '').match(/digraph[\s\S]*\{[\s\S]*\}/i);
         const dot = m ? m[0].slice(0, 3000) : '';
         lines.push(`dot_ai:${dot ? `bor(${dot.length}b)` : 'YOQ'} raw=${cut(String(aiRes ?? 'null').replace(/\n/g, '⏎'), 420)}`);
