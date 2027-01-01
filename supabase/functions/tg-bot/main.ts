@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v34';
+export const version = 'v35';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -4511,12 +4511,13 @@ export default async function handle(req: Request): Promise<Response> {
     /* guruhda: faqat buyruq, @mention yoki botga reply */
     if (isGroup) {
       const uname = await myUsername();
-      const mentioned = uname ? text.toLowerCase().includes('@' + uname.toLowerCase()) : false;
+      const capText = String(msg.caption ?? '');
+      const mentioned = uname ? (text + ' ' + capText).toLowerCase().includes('@' + uname.toLowerCase()) : false;
       const isCmd = text.startsWith('/');
       const repliedToBot = !!msg.reply_to_message?.from?.is_bot;
       /* oddiy gap, @mention yoki botga reply — uchalasidan ham niyat aniqlanadi:
          «@bot 6-dars havolalari», «test ber», «reyting qani», «qoida ayt» */
-      const qtext = mentioned && uname ? text.replace(new RegExp(`@${uname}`, 'gi'), '').trim() : text;
+      const qtext = mentioned && uname ? (text || capText).replace(new RegExp(`@${uname}`, 'gi'), '').trim() : (text || capText);
       const low = qtext.toLowerCase();
       /* Guruhda jim turamiz: faqat @mention, reply yoki ANIQ dars so'rovi bo'lsa javob beramiz.
          «3-dars», «dars 3», «3-sahifa», «test 3», «qoida 4» kabi. */
@@ -4532,11 +4533,21 @@ export default async function handle(req: Request): Promise<Response> {
         /(natija|natijalar|javoblar)/.test(low) ? 'natija' :
         /(qoida|izoh|tushuntir)/.test(low) ? 'qoida' :
         /(dars|video|kitob)/.test(low) ? 'dars' : '';
+      /* jonli muloqot: guruhdagi ovozli xabar — har doim javob (matn + ovoz) */
+      if (msg.voice || msg.video_note) {
+        if (await answerMedia(msg, chatId, prof, isStaff)) return new Response('ok');
+      }
       if (!isCmd && !mentioned && !repliedToBot && !intent) return new Response('ok');
       if (isStaff && (msg.video || msg.photo || msg.document) && (await captureMedia(msg, chatId, true))) {
         return new Response('ok');
       }
-      if ((msg.photo || msg.document) && !isCmd) return new Response('ok');
+      if ((msg.photo || msg.document) && !isCmd) {
+        /* rasm/hujjat: @mention, reply yoki izoh bo'lsa — AI ko'rib javob beradi (+ ovoz) */
+        if ((mentioned || repliedToBot || capText.trim()) && (await answerMedia(msg, chatId, prof, isStaff))) {
+          return new Response('ok');
+        }
+        return new Response('ok');
+      }
 
       /* «❓ Savol» tugmasi bosilganda «savolni reply qilib yozing» xabari keladi —
          unga reply qilingan savol matni AI/niyatlarga tushib qolmasin */
@@ -4551,7 +4562,7 @@ export default async function handle(req: Request): Promise<Response> {
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
 
       /* @mention + savol → AI ustoz javob beradi (guruhda ham) */
-      if (mentioned && !isCmd && !intent && /\?|\b(nima|qanday|nega|nimaga|kim|qayerda|qachon|nechta|tushuntir|izohla)\b/i.test(qtext)) {
+      if (mentioned && !isCmd && !intent && qtext.length > 0) {
         await api('sendChatAction', { chat_id: chatId, action: 'typing' });
         const ctx = await groupContext(chatId);
         const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: (ctx ? ctx + '\n\n' : '') + qtext });
@@ -4598,7 +4609,15 @@ export default async function handle(req: Request): Promise<Response> {
         }
         /* «2-kitob 5-dars», «5-dars», «dars 3» — matnni to‘liq beramiz:
            aks holda kitob raqami yo‘qolib, 1-kitob darsi chiqib qoladi */
-        if (intent === 'dars') { await sendLesson(chatId, qtext || String(num || 1)); return new Response('ok'); }
+        if (intent === 'dars') {
+          await sendLesson(chatId, qtext || String(num || 1));
+          /* «ovozli tushuntirib ber» so'ralgan bo'lsa — qisqa ovozli izoh ham yuboramiz */
+          if (/ovoz|gapir|tushuntir|aytib/i.test(qtext)) {
+            const voiceAns = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: `Qisqa ovozli tushuntirish yoz (3-5 gap, o'zbekcha): ${qtext}` });
+            if (voiceAns) await sendVoiceText(chatId, voiceAns, msg.message_id);
+          }
+          return new Response('ok');
+        }
         if (intent === 'havola') { await sendAllLinks(chatId, num ? String(num) : ''); return new Response('ok'); }
         if (intent === 'bellashuv') { await battleStart(chatId, String(num || 1)); return new Response('ok'); }
       }
@@ -4779,6 +4798,7 @@ export default async function handle(req: Request): Promise<Response> {
         allow_sending_without_reply: true,
         disable_web_page_preview: true,
       });
+      if (answer) await sendVoiceText(chatId, answer, msg.message_id);
       return new Response('ok');
     }
 
