@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v27';
+export const version = 'v29';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -21,6 +21,7 @@ const AI_KEY = Deno.env.get('AI_API_KEY') ?? '';
 const AI_MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
 const AI_BASE = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
 const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
+const GEMINI_NATIVE = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
 const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
 const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Sen — «Arab tili» o‘quv platformasining mehribon ustozisan (isming — Ustoz AI). ' +
@@ -439,6 +440,99 @@ async function chat(body: any, telegramId: number, name?: string) {
   await save(telegramId, 'assistant', answer);
   return { answer: answer.slice(0, 3800) };
 }
+/* ---------------- MULTIMODAL: rasm (vision) va ovoz (STT) ----------------
+   Bot rasм/ovoz yuborganda shu yerga keladi.
+   Gemini: OpenAI-mos `image_url` / `input_audio` ham, native `inline_data` ham ishlaydi.
+   Kalit yo'q bo'lsa — xato qaytaramiz (bot foydalanuvchiga tushunarli aytadi). */
+
+/** rasmni AI ga ko'rsatib savol berish (OCR, diagramma tahlili, uy ishi tekshirish) */
+async function vision(body: any, telegramId: number, name?: string): Promise<{ answer: string; text: string }> {
+  const img = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '');
+  const mime = String(body.mime ?? 'image/jpeg').split(';')[0] || 'image/jpeg';
+  const prompt = String(body.text ?? '').trim() || 'Bu rasmda nima bor? Qisqa va aniq ayt.';
+  if (!img) throw new HttpError(400, 'imageBase64 kerak');
+  if (!AI_KEY) throw new HttpError(503, 'AI kaliti sozlanmagan');
+  if (img.length > 12_000_000) throw new HttpError(413, 'Rasm juda katta (10 MB dan oshmasin)');
+
+  const snap = await snapshot(telegramId);
+  const sys = AI_SYSTEM + (snap ? `\n\nKONTEKST:\n${snap.stats}` : '');
+  const classify = String(body.classify ?? '') === 'receipt';
+  const userText = 'O‘QUVCHI RASM YUBORDI (Telegram). Rasmni diqqat bilan ko‘r va savolga javob ber. ' +
+    (classify
+      ? 'ENG AVVAL: agar bu rasm to‘lov cheki / kvitansiya / bank o‘tkazmasi / chek skrinshoti bo‘lsa — ' +
+        'javobni AYNAN «RECEIPT» so‘zi bilan boshlab, keyin 1 qatorda nima ko‘rinishini yoz. ' +
+        'Aks holda oddiy javob ber. '
+      : '') +
+    'Agar rasm arabcha matn/sahifa bo‘lsa — matnni o‘qib (OCR) kerakli joyni ajrat. ' +
+    'Agar uy ishi yoki mashq bo‘lsa — qadamma-qadam tekshir, xatoni ko‘rsat, to‘g‘risini yoz. ' +
+    'Agar diagramma/grafika bo‘lsa — nima tasvirlanganini tushuntir. ' +
+    'Javob o‘zbek tilida, qisqa va tartibli (3-6 qator).\n\nSAVOL: ' + prompt;
+
+  /* 1) Gemini OpenAI-mos endpoint (rasm data-URL sifatida) */
+  try {
+    const r = await fetch(`${AI_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
+      body: JSON.stringify({
+        model: AI_MODEL, temperature: 0.3, max_tokens: 900,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: [
+            { type: 'text', text: userText },
+            { type: 'image_url', image_url: { url: `data:${mime};base64,${img}` } },
+          ] },
+        ],
+      }),
+    });
+    const j: any = await r.json().catch(() => null);
+    if (r.ok) {
+      const txt = plain(String(j?.choices?.[0]?.message?.content ?? '').trim());
+      if (txt) return { answer: txt.slice(0, 3800), text: prompt };
+    }
+    /* 2) native Gemini (inline_data) — zaxira yo'li */
+    const r2 = await fetch(`${GEMINI_NATIVE}/models/${AI_MODEL}:generateContent?key=${AI_KEY}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: userText }, { inline_data: { mime_type: mime, data: img } }] }],
+        systemInstruction: { parts: [{ text: sys }] },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 900 },
+      }),
+    });
+    const j2: any = await r2.json().catch(() => null);
+    const txt2 = (j2?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ').trim();
+    if (!r2.ok || !txt2) {
+      const msg = j2?.error?.message ?? j?.error?.message ?? `AI xatosi (${r.status})`;
+      throw new Error(msg);
+    }
+    return { answer: plain(txt2).slice(0, 3800), text: prompt };
+  } catch (e) {
+    throw new HttpError(502, `Rasmni tushunmadim: ${(e as Error).message}`);
+  }
+}
+
+/** ovozli xabar → matn (o'zbek/arab tilida), ixtiyoriy: tarjima yoki qisqa izoh */
+async function audio(body: any, telegramId: number, name?: string): Promise<{ text: string; raw: string }> {
+  const b64 = String(body.audioBase64 ?? '').replace(/^data:[^,]+,/, '');
+  const mime = String(body.mime ?? 'audio/ogg').split(';')[0] || 'audio/ogg';
+  if (!b64) throw new HttpError(400, 'audioBase64 kerak');
+  if (!AI_KEY) throw new HttpError(503, 'AI kaliti sozlanmagan');
+  if (b64.length > 12_000_000) throw new HttpError(413, 'Ovoz juda katta (3 daqiqadan oshmasin)');
+  const instr = String(body.prompt ?? '').trim() ||
+    'Bu ovozli xabar. Uni so‘zma-so‘z matnga o‘gir (o‘zbek yoki arab tilida bo‘lishi mumkin). ' +
+    'Faqat transkripsiyani yoz — izoh, tarjima yoki qo‘shimcha gap yozma. Ovoz tushunarsiz bo‘lsa bo‘sh satr qaytar.';
+  const r = await fetch(`${GEMINI_NATIVE}/models/${AI_MODEL}:generateContent?key=${AI_KEY}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: instr }, { inline_data: { mime_type: mime, data: b64 } }] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 900 },
+    }),
+  });
+  const j: any = await r.json().catch(() => null);
+  if (!r.ok) throw new HttpError(502, `Ovozni eshitolmadim: ${j?.error?.message ?? r.status}`);
+  const raw = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ').trim();
+  return { text: raw, raw };
+}
+
 async function summary(body: any, telegramId: number) {
   const { data } = await sb.from('ai_messages').select('role,content,created_at').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(40);
@@ -474,6 +568,8 @@ export default async function handle(req: Request): Promise<Response> {
       throw new HttpError(403, 'forbidden');
     }
     if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
+    if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
+    if (body.action === 'stt') return json({ ok: true, data: await audio(body, telegramId, name) });
     if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
       return json({ ok: true, data: await chat(body, telegramId, name) });
     }

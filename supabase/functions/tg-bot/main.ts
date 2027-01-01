@@ -115,6 +115,517 @@ async function agentCall(action: string, payload: Record<string, unknown>): Prom
   } catch { return null; }
 }
 
+/* ============================================================
+   MULTIMODAL: rasm · ovoz · rasm chizish · diagramma
+   ============================================================ */
+
+/** tg-ai ga istalgan action bilan murojaat (ok/xato ikkalasi qaytadi) */
+async function aiX(action: string, payload: Record<string, unknown>): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const r = await fetch(`${FN}/tg-ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
+      body: JSON.stringify({ action, ...payload }),
+    });
+    const j: any = await r.json().catch(() => null);
+    if (j?.ok) return { ok: true, data: j.data };
+    return { ok: false, error: cut(String(j?.error ?? `AI xatosi (${r.status})`), 200) };
+  } catch (e) { return { ok: false, error: cut(String(e), 200) }; }
+}
+
+/** Telegram faylini yuklab olish: getFile → bytes (katta fayllar rad etiladi) */
+async function tgDownload(fileId: string, maxBytes = 6_000_000): Promise<{ bytes: Uint8Array; mime: string; path: string } | null> {
+  try {
+    const f: any = await api('getFile', { file_id: fileId });
+    const fp = String(f?.result?.file_path ?? '');
+    if (!fp) return null;
+    const r = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
+    if (!r.ok) return null;
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if (!buf.length || buf.length > maxBytes) return null;
+    return { bytes: buf, mime: String(r.headers.get('content-type') ?? '').split(';')[0], path: fp };
+  } catch { return null; }
+}
+
+/** Uint8Array → base64 (katta massivlarda ham xavfsiz) */
+function b64of(bytes: Uint8Array): string {
+  let out = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(out);
+}
+
+/** rasmni multipart orqali yuborish (URL emas — o'zimiz yuklaymiz, ishonchli) */
+async function sendPhotoBytes(chatId: number, bytes: Uint8Array, mime: string, caption: string, replyTo?: number): Promise<boolean> {
+  try {
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('caption', cut(caption, 1000));
+    if (replyTo) {
+      fd.append('reply_to_message_id', String(replyTo));
+      fd.append('allow_sending_without_reply', 'true');
+    }
+    fd.append('photo', new Blob([bytes], { type: mime || 'image/png' }), mime === 'image/jpeg' ? 'rasm.jpg' : 'rasm.png');
+    const r: any = await fetch(`https://api.telegram.org/bot${BOT}/sendPhoto`, { method: 'POST', body: fd })
+      .then((x) => x.json()).catch(() => null);
+    return !!r?.ok;
+  } catch { return false; }
+}
+
+/** foydalanuvchi so'rovlari orasidagi minimal tanaffus (flood himoyasi) */
+const AI_CD = new Map<string, number>();
+function tooSoon(key: string, ms = 4000): number {
+  const t = AI_CD.get(key) ?? 0;
+  const left = ms - (Date.now() - t);
+  return left > 0 ? left : 0;
+}
+function markAiUse(key: string) { AI_CD.set(key, Date.now()); }
+
+/** AI uchun kunlik +1 ball (o'quvchi AI dan foydalansa — rag'bat) */
+async function awardStudyPoint(telegramId: number, kind: string, refId: string, points = 1): Promise<boolean> {
+  try {
+    if (!telegramId) return false;
+    const { data: prof } = await sb.from('profiles').select('id,role').eq('telegram_id', telegramId).maybeSingle();
+    if (!prof?.id) return false;
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const { data: dup } = await sb.from('study_points').select('id')
+      .eq('student_id', prof.id).eq('kind', kind).eq('ref_id', refId).gte('created_at', since).limit(1).maybeSingle();
+    if (dup) return false;
+    await sb.from('study_points').insert({ student_id: prof.id, kind, ref_id: refId, points });
+    return true;
+  } catch { return false; }
+}
+
+/** 🖼 RASM TUSHUNISH — rasmni AI ga ko'rsatib savolga javob beradi */
+async function visionAnswer(
+  chatId: number, fromId: number, name: string | undefined,
+  fileId: string, prompt: string,
+  opts?: { replyTo?: number; keyboard?: any; classifyReceipt?: boolean },
+): Promise<boolean> {
+  const rp: any = opts?.replyTo
+    ? { reply_to_message_id: opts.replyTo, allow_sending_without_reply: true }
+    : {};
+  const waitV = tooSoon(`v${fromId || chatId}`, 4000);
+  if (waitV) {
+    await api('sendMessage', { chat_id: chatId, text: `⏳ ${Math.ceil(waitV / 1000)} soniya — oldingi rasm tekshirilmoqda.`, ...rp });
+    return false;
+  }
+  markAiUse(`v${fromId || chatId}`);
+  await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+  const f = await tgDownload(fileId, 6_000_000);
+  if (!f) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🖼 Rasmni yuklab olmadim (juda katta yoki eskirgan). Qayta yuborib ko‘ring.',
+      ...rp,
+    });
+    return false;
+  }
+  const mime = /^image\//.test(f.mime) ? f.mime : (/\.png$/i.test(f.path) ? 'image/png' : 'image/jpeg');
+  const res = await aiX('vision', {
+    telegramId: fromId || chatId,
+    name: name ?? 'O‘quvchi',
+    text: prompt || 'Bu rasmda nima bor? Qisqa va aniq tushuntir.',
+    imageBase64: b64of(f.bytes),
+    mime,
+    classify: opts?.classifyReceipt ? 'receipt' : '',
+  });
+  const rawAns = res.ok ? String(res.data?.answer ?? '').trim() : '';
+  /* 🧾 rasm to‘lov cheki bo‘lib chiqdi — AI javobini ko‘rsatmaymiz, chekni ustozga yuboramiz */
+  if (opts?.classifyReceipt && /^receipt\b/i.test(rawAns)) {
+    const prof = await profileOf(fromId || 0);
+    await handleReceipt({ photo: [{ file_id: fileId }], caption: prompt || '', from: { id: fromId } }, chatId, prof, true);
+    logEvt(chatId, 'receipt', 'AI tasdiqladi (rasm)');
+    return true;
+  }
+  const answer = rawAns;
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: answer
+      ? cut(answer, 3600)
+      : `🖼 Rasmni ko‘rdim, lekin javob chiqmadi${res.error ? `: ${cut(String(res.error), 160)}` : ''}. Savolni yozib qayta yuboring.`,
+    ...rp,
+    ...(opts?.keyboard ? { reply_markup: opts.keyboard } : {}),
+    disable_web_page_preview: true,
+  });
+  if (answer) await awardStudyPoint(fromId, 'ai', 'vision');
+  logEvt(chatId, 'vision', cut(prompt || 'rasm', 80), !!answer);
+  return !!answer;
+}
+
+/** 🎤 OVOZ → MATN (STT) */
+async function transcribeAudio(fileId: string): Promise<string> {
+  const f = await tgDownload(fileId, 8_000_000);
+  if (!f) return '';
+  const mime = /^audio\//.test(f.mime)
+    ? f.mime
+    : (/\.oga$|\.ogg$/i.test(f.path) ? 'audio/ogg'
+      : /\.mp3$/i.test(f.path) ? 'audio/mpeg'
+        : /\.m4a$|\.mp4$/i.test(f.path) ? 'audio/mp4'
+          : /\.wav$/i.test(f.path) ? 'audio/wav' : 'audio/ogg');
+  const res = await aiX('stt', { telegramId: 0, audioBase64: b64of(f.bytes), mime });
+  return res.ok ? String(res.data?.text ?? '').trim() : '';
+}
+
+/** 🎤 OVOZLI XABAR — eshitadi, yozib ko'rsatadi va AI ustoz javob beradi */
+async function voiceAnswer(
+  chatId: number, fromId: number, name: string | undefined,
+  fileId: string, replyTo?: number,
+): Promise<boolean> {
+  const rp: any = replyTo
+    ? { reply_to_message_id: replyTo, allow_sending_without_reply: true }
+    : {};
+  const waitO = tooSoon(`a${fromId || chatId}`, 3000);
+  if (waitO) return false; /* juda tez — jim o'tkazib yuboramiz */
+  markAiUse(`a${fromId || chatId}`);
+  await api('sendChatAction', { chat_id: chatId, action: 'typing' });
+  const said = await transcribeAudio(fileId);
+  if (!said) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🎤 Ovozni eshitolmadim — aniqroq va jimroq joyda qayta yuborib ko‘ring.',
+      ...rp,
+    });
+    return false;
+  }
+  const answer = await ai('chat', {
+    telegramId: fromId || chatId,
+    name: name ?? 'O‘quvchi',
+    text: said,
+  });
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🎤 <i>${esc(cut(said, 700))}</i>` + (answer ? `\n\n${cut(answer, 2900)}` : ''),
+    parse_mode: 'HTML',
+    ...rp,
+    disable_web_page_preview: true,
+  });
+  await awardStudyPoint(fromId, 'ai', 'voice');
+  logEvt(chatId, 'voice', cut(said, 80));
+  return true;
+}
+
+/** 🎨 RASM CHIZISH (pollinations/flux) — 45 soniyalik cheklov bilan */
+const IMG_CD = new Map<number, number>();
+const IMG_BAN = /(porn|sex|seks|erotik|erotic|yalang.?och|naked|nude|qon|blood|qurol|gun\b|weapon|giyoh|narkot|drug|alkogol|alcohol|sigaret|cigare|casino|qimor)/i;
+async function generateImage(chatId: number, userId: number, prompt: string, replyTo?: number): Promise<boolean> {
+  const p = String(prompt ?? '').trim().replace(/\s+/g, ' ');
+  const rp: any = replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {};
+  if (p.length < 2) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🎨 Rasm uchun mavzuni yozing.\nMisol: <code>/rasm olma daraxti</code>',
+      parse_mode: 'HTML', ...rp,
+    });
+    return false;
+  }
+  if (IMG_BAN.test(p)) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '🚫 Bu mavzuda rasm chizolmayman. O‘quv mavzusini yozing — masalan «quyosh sistemasi» yoki «arab alifbosi».',
+      ...rp,
+    });
+    return false;
+  }
+  const left = 45_000 - (Date.now() - (IMG_CD.get(userId) ?? 0));
+  if (left > 0) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: `⏳ Rasm tayyorlash tezligi cheklangan — ${Math.ceil(left / 1000)} soniyadan keyin urinib ko‘ring.`,
+      ...rp,
+    });
+    return false;
+  }
+  await api('sendChatAction', { chat_id: chatId, action: 'upload_photo' });
+  const style = 'flat vector educational illustration, clean bright colors, simple shapes, no text, no watermark';
+  const seed = Math.floor(Math.random() * 1e6);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${p}, ${style}`)}?width=1024&height=1024&model=flux&nologo=true&seed=${seed}`;
+  let r: any = null;
+  for (let i = 0; i < 2; i++) {
+    r = await fetch(url).catch(() => null);
+    if (r && r.ok) break;
+    if (r?.status === 402) { await sleep(6500); continue; }
+    break;
+  }
+  if (!r || !r.ok) {
+    const st = r?.status ?? 0;
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: st === 402
+        ? '🎨 Rasm xizmati hozir band (bepul limit). Bir daqiqadan keyin qayta urinib ko‘ring.'
+        : `🎨 Rasm chizilmadi (${st || 'tarmoq xatosi'}). Keyinroq urinib ko‘ring.`,
+      ...rp,
+    });
+    return false;
+  }
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length < 1500) {
+    await api('sendMessage', { chat_id: chatId, text: '🎨 Rasm bo‘sh chiqdi — savolni boshqacha yozib qayta urinib ko‘ring.', ...rp });
+    return false;
+  }
+  const ok = await sendPhotoBytes(
+    chatId, buf, String(r.headers.get('content-type') ?? 'image/jpeg'),
+    `🎨 ${cut(p, 200)}`, replyTo,
+  );
+  if (ok) {
+    IMG_CD.set(userId, Date.now());
+    logEvt(chatId, 'image', cut(p, 90));
+  }
+  return ok;
+}
+
+/** 📐 DIAGRAMMA / CHIZMA (AI → Graphviz DOT → quickchart PNG) */
+const DIA_CD = new Map<number, number>();
+async function generateDiagram(chatId: number, userId: number, topic: string, replyTo?: number): Promise<boolean> {
+  const t = String(topic ?? '').trim().replace(/\s+/g, ' ');
+  const rp: any = replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {};
+  if (t.length < 2) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text: '📐 Diagramma uchun mavzuni yozing.\nMisol: <code>/diagramma izofa</code> yoki <code>/diagramma 1-dars</code>',
+      parse_mode: 'HTML', ...rp,
+    });
+    return false;
+  }
+  const left = 12_000 - (Date.now() - (DIA_CD.get(userId) ?? 0));
+  if (left > 0) {
+    await api('sendMessage', { chat_id: chatId, text: `⏳ ${Math.ceil(left / 1000)} soniyadan keyin yana diagramma tuzaman.`, ...rp });
+    return false;
+  }
+  await api('sendChatAction', { chat_id: chatId, action: 'upload_photo' });
+  const ask =
+    'Sen o‘quv diagrammalari chizuvchi yordamchisan. MAVZU: ' + cut(t, 200) + '\n' +
+    'Shu mavzu bo‘yicha Graphviz DOT kodi tuz.\n' +
+    'Qoidalar:\n' +
+    '- FAQAT DOT kodini qaytar, boshqa gap yozma: digraph G { ... }\n' +
+    '- graph [rankdir=TB]; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", color="#4a6fa5", fontname="Arial", fontsize=14];\n' +
+    '  edge [color="#4a6fa5", arrowsize=0.8, fontname="Arial", fontsize=11];\n' +
+    '- 6 tadan 12 tagacha tugun. Yorliqlar juda qisqa (2-5 so‘z), o‘zbekcha (arabcha atama bo‘lsa qavs ichida).\n' +
+    '- Tugun nomlari faqat lotin harflar/raqamlar: n1, n2, ...\n' +
+    '- Yangi qator uchun \\n ishlatma — yorliqlar bir qatorda bo‘lsin.';
+  const aiRes = await ai('chat', { telegramId: 0, name: 'diagram', text: ask });
+  const m = String(aiRes ?? '').match(/digraph[\s\S]*\{[\s\S]*\}/i);
+  let dot = m ? m[0] : '';
+  dot = dot.slice(0, 4000).replace(/\b(image|shapefile|href|URL)\s*=/gi, 'x_$1=');
+  if (dot) {
+    const opens = (dot.match(/\{/g) ?? []).length;
+    const closes = (dot.match(/\}/g) ?? []).length;
+    if (opens > closes) dot += '}'.repeat(opens - closes);
+    if (closes > opens) dot = dot.slice(0, dot.lastIndexOf('}') + 1);
+  }
+  if (!dot) {
+    await api('sendMessage', { chat_id: chatId, text: '📐 Diagramma tuzilmadi — mavzuni qisqaroq yozib qayta urinib ko‘ring.', ...rp });
+    return false;
+  }
+  let r: any = null;
+  for (let i = 0; i < 2; i++) {
+    r = await fetch(`https://quickchart.io/graphviz?format=png&w=1100&h=820&graph=${encodeURIComponent(dot)}`).catch(() => null);
+    if (r && r.ok) break;
+    await sleep(1200);
+  }
+  if (!r || !r.ok) {
+    await api('sendMessage', { chat_id: chatId, text: '📐 Diagramma rasmi chiqmadi — mavzuni boshqacha yozib ko‘ring.', ...rp });
+    return false;
+  }
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length < 1200) {
+    await api('sendMessage', { chat_id: chatId, text: '📐 Diagramma bo‘sh chiqdi — mavzuni aniqroq yozib qayta urinib ko‘ring.', ...rp });
+    return false;
+  }
+  const ok = await sendPhotoBytes(chatId, buf, 'image/png', `📐 ${cut(t, 200)}`, replyTo);
+  if (ok) {
+    DIA_CD.set(userId, Date.now());
+    logEvt(chatId, 'diagram', cut(t, 90));
+  }
+  return ok;
+}
+
+/** savol/mashq so'rovi — bularni chizish deb tushunmaymiz (AI javob bersin) */
+const ASK_WORDS = /\b(nima|nima\?|qanday|nega|nimaga|nimadan|kim|qayerda|qachon|nechta|qancha|tushuntir|tushuntirib|izohla|izohlab|tekshir|tekshirib|xato|xatosi|to.?g.?rimi|bormi|kerakmi|ma.?nosi|tarjima)\b/i;
+
+/** tabiiy tildan «rasm chiz» / «diagramma tuz» niyatini aniqlash */
+function routeGenerate(raw: string): { kind: 'img' | 'dia'; prompt: string } | null {
+  const t = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!t || t.length > 200 || t.startsWith('/')) return null;
+  const low = t.toLowerCase();
+  if (ASK_WORDS.test(low)) return null; /* savol — AI javob beradi */
+  const DIA = /\b(diagramma|diagram|szema|sxema|blok[- ]?sxema|flowchart)\b/i;
+  const DIA_VERB = /\b(tuz|tuzing|tuzib|chiz|chizing|chizib|qil|qilib|tayyorla|tayyorlab|ber|bering|kerak|yarat|ko.?rsat)\b/i;
+  if (DIA.test(low) && DIA_VERB.test(low)) {
+    const p = t
+      .replace(new RegExp(DIA.source, 'gi'), ' ')
+      .replace(/\b(tuz|tuzing|tuzib|chiz|chizing|chizib|qil|qilib|tayyorla|tayyorlab|ber|bering|kerak|yarat|ko.?rsat|menga|iltimos)\b/gi, ' ')
+      .replace(/[?:.,!]/g, ' ')
+      .replace(/^[\s\-–—]+|[\s\-–—]+$/g, '')
+      .replace(/\s+/g, ' ').trim();
+    return { kind: 'dia', prompt: p || t };
+  }
+  const IMG = /\b(rasm|surat|illustratsiya|tasvir)\b/i;
+  const DRAW_VERB = /\b(chiz|chizing|chizib|tort|torting|tortib|yarat|yarating|yaratib|tayyorla|tayyorlab)\b/i;
+  if (IMG.test(low) && DRAW_VERB.test(low)) {
+    const p = t
+      .replace(new RegExp(IMG.source, 'gi'), ' ')
+      .replace(/\b(chiz|chizing|chizib|tort|torting|tortib|yarat|yarating|yaratib|qil|qilib|ber|bering|kerak|tayyorla|tayyorlab|menga|iltimos)\b/gi, ' ')
+      .replace(/[?:.,!]/g, ' ')
+      .replace(/^[\s\-–—]+|[\s\-–—]+$/g, '')
+      .replace(/\s+/g, ' ').trim();
+    return { kind: 'img', prompt: p || t };
+  }
+  /* «olma daraxtini chizib ber» — narsa + chizish fe'li */
+  const M = t.match(/^(?:menga\s+|iltimos\s+|iltimos,\s*)?(.{3,}?)\s+(?:chizib|chiz|tortib|tort)\s*(?:ber|bering|chi|ila)?\s*[.!?]*$/i);
+  if (M && DRAW_VERB.test(low)) return { kind: 'img', prompt: M[1].trim() };
+  return null;
+}
+
+/* ============================================================
+   O'SISH: taklif (referral) · yangi a'zo · kunlik guruh savoli
+   ============================================================ */
+
+/** yangi a'zo taklif havolasi orqali kelgan bo'lsa — hisobga olamiz (+3 ball) */
+async function recordReferral(friendId: number, referrerId: number): Promise<boolean> {
+  try {
+    if (!friendId || !referrerId || friendId === referrerId) return false;
+    const { data: ex } = await sb.from('bot_referrals').select('id').eq('friend_id', friendId).limit(1).maybeSingle();
+    if (ex) return false;
+    const { error } = await sb.from('bot_referrals').insert({ referrer_id: referrerId, friend_id: friendId, rewarded: false });
+    if (error) return false;
+    const [{ data: refProf }, { data: frProf }] = await Promise.all([
+      sb.from('profiles').select('id,first_name').eq('telegram_id', referrerId).maybeSingle(),
+      sb.from('profiles').select('first_name,username').eq('telegram_id', friendId).maybeSingle(),
+    ]);
+    if (refProf?.id) {
+      await sb.from('study_points').insert({ student_id: refProf.id, kind: 'invite', ref_id: String(friendId), points: 3 }).then(() => {}, () => {});
+      await sb.from('bot_referrals').update({ rewarded: true }).eq('referrer_id', referrerId).eq('friend_id', friendId).then(() => {}, () => {});
+    }
+    const frName = String(frProf?.first_name ?? frProf?.username ?? '').trim() || 'Yangi o‘quvchi';
+    await api('sendMessage', {
+      chat_id: referrerId,
+      text: `🎉 <b>${esc(frName)}</b> sizning taklifingiz bilan botga qo‘shildi!\nSizga <b>+3 ball</b> qo‘shildi. Rahmat — davom eting! 🚀`,
+      parse_mode: 'HTML',
+    });
+    logEvt(null, 'referral', `${referrerId} → ${friendId}`);
+    return true;
+  } catch { return false; }
+}
+
+/** /taklif — shaxsiy havola va statistika */
+async function sendInvite(chatId: number, fromId: number, privateChat: boolean) {
+  const uname = await myUsername();
+  const link = `https://t.me/${uname}?start=ref_${fromId}`;
+  let count = 0;
+  try {
+    const r: any = await sb.from('bot_referrals').select('id', { count: 'exact', head: true }).eq('referrer_id', fromId);
+    count = Number(r?.count ?? 0);
+  } catch { /* jim */ }
+  const appBtn: any = privateChat && APP ? { web_app: { url: APP } } : { url: appLink() };
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: '🎁 <b>Do‘stlarni taklif qiling — birga o‘rganing!</b>\n\n' +
+      'Sizning shaxsiy havolangiz:\n' +
+      `<code>${link}</code>\n\n` +
+      `👥 Siz taklif qilganlar: <b>${count}</b>\n` +
+      'Har bir do‘st botga kirsa — sizga <b>+3 ball</b> 🎯\n\n' +
+      'Havolani guruhlarga ham tashlashingiz mumkin 👇',
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '📤 Do‘stlarga ulashish', url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Arab tilini birga o‘rganamiz! Bepul darslar, testlar va AI ustoz:')}` }],
+        [{ text: '📖 Ilovani ochish', ...appBtn }],
+      ],
+    },
+  });
+}
+
+/** guruhga yangi a'zo qo'shildi — qisqa tanishtiruv (soatiga ko'pi bilan bir marta) */
+async function welcomeMembers(chatId: number, members: any[]) {
+  try {
+    const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+    const { data: ex } = await sb.from('bot_events').select('id')
+      .eq('chat_id', chatId).eq('kind', 'welcome').gte('created_at', hourAgo).limit(1);
+    if (ex?.length) return; /* bir soat ichida yana salomlashmaymiz — flood bo'lmasin */
+  } catch { /* jim */ }
+  const names = members
+    .slice(0, 4)
+    .map((m) => [m?.first_name, m?.last_name].filter(Boolean).join(' ') || m?.username || 'Do‘st');
+  const list = names.map((n) => `👋 <b>${esc(n)}</b>`).join('\n');
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: `🎉 <b>Xush kelibsiz!</b>\n${list}\n\n` +
+      'Bu yerda arab tilini bepul o‘rganamiz:\n' +
+      '• <code>/dars 1</code> — birinchi video dars\n' +
+      '• <code>/test 1 3</code> — tezkor test (tugmali)\n' +
+      '• <code>/reyting</code> — guruh peshqadamlari\n' +
+      '• <code>/savol</code> — ustozga savol\n\n' +
+      '🤖 AI ustoz: rasm yuboring — tushuntiradi, ovoz yuboring — eshitadi\n' +
+      '📐 <code>/diagramma</code> · 🎨 <code>/rasm</code> — chizib beradi\n' +
+      '🎁 <code>/taklif</code> — do‘stlarni taklif qilib ball yig‘ing',
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '🎬 1-darsni ko‘rish', callback_data: 'dars|1' }, { text: '📝 Test', callback_data: 'ptest|1' }],
+        [{ text: '📖 Ilovani ochish', url: appLink() }],
+      ],
+    },
+  });
+  logEvt(chatId, 'welcome', names.join(', '));
+}
+
+/** faqat guruhlar (kanal emas) */
+async function groupsOnly(): Promise<any[]> {
+  const { data } = await sb.from('bot_groups').select('chat_id,title,kind').eq('kind', 'group').order('created_at');
+  return data ?? [];
+}
+
+/** guruhlarda kunlik savol (Telegram quiz poll — darhol javob ko'rsatadi) */
+async function groupDaily(force = false, onlyChat?: number): Promise<string> {
+  const targets = onlyChat ? [{ chat_id: onlyChat, title: 'chat' }] : await groupsOnly();
+  if (!targets.length) return 'guruh yo‘q';
+  if (!force && (await postedToday('guruh'))) return 'bugun yuborilgan';
+  const t = BANK_TESTS[pickIdx(BANK_TESTS.length, 21)];
+  const opts = t.opts.slice(0, 4).map((o, i) => cut(`${LETTER[i]}) ${o}`, 96));
+  let sent = 0;
+  for (const c of targets) {
+    const r: any = await api('sendPoll', {
+      chat_id: c.chat_id,
+      question: cut(`🧠 Kunlik savol · ${fmtDate()}\n\n${t.q}`, 290),
+      options: opts,
+      type: 'quiz',
+      correct_option_id: Math.max(0, Math.min(opts.length - 1, t.a)),
+      is_anonymous: false,
+      allow_multiple_answers: false,
+      open_period: 43200,
+      explanation: cut(t.why, 190),
+    });
+    const pid = String(r?.result?.poll?.id ?? '');
+    if (r?.ok && pid) {
+      sent += 1;
+      await sb.from('quiz_polls')
+        .insert({ poll_id: pid, chat_id: c.chat_id, question_id: null, correct_index: t.a })
+        .then(() => {}, () => {});
+    } else {
+      logEvt(Number(c.chat_id), 'daily_fail', cut(`guruh: ${JSON.stringify(r)}`, 150), false);
+    }
+    await sleep(450);
+  }
+  logEvt(null, 'daily_post', `guruh ${sent}/${targets.length}`);
+  return `${sent}/${targets.length}`;
+}
+
+/** botga kelgan rasmni vaqtincha eslab qolish (chek tugmasi uchun) */
+async function savePendingMedia(chatId: number, msg: any, fileId: string, caption: string): Promise<string> {
+  const id = (crypto.randomUUID?.() ?? `m${Date.now()}`).replace(/[^a-z0-9]/gi, '').slice(0, 10).toLowerCase() || `m${Date.now()}`;
+  try {
+    await sb.from('bot_media').insert({
+      id, chat_id: chatId, message_id: Number(msg?.message_id ?? 0) || null,
+      user_id: Number(msg?.from?.id ?? 0), kind: 'photo', file_id: fileId,
+      caption: String(caption ?? '').slice(0, 500), created_at: new Date().toISOString(),
+    });
+  } catch { /* jim — tugma shunchaki ishlamaydi */ }
+  return id;
+}
+
 /* ---------------- ilova havolalari ----------------
    MUAMMO: ilovani GitHub Pages havolasi bilan oddiy `url` tugmasi qilib berish —
    brauzerda ochiladi, initData bo‘lmaydi va foydalanuvchi «githubga o‘tib ketdi,
@@ -263,6 +774,9 @@ async function boot() {
         { command: 'savol', description: 'Ustozga savol berish' },
         { command: 'topshiriqim', description: 'Topshiriqlarim holati' },
         { command: 'ai', description: 'AI ustozga savol' },
+        { command: 'rasm', description: 'Rasm chizish (AI)' },
+        { command: 'diagramma', description: 'Diagramma tuzish (AI)' },
+        { command: 'taklif', description: 'Do‘stlarni taklif qilib ball yig‘ish' },
         { command: 'holat', description: 'Darsda nima bor' },
       ],
     }),
@@ -290,6 +804,9 @@ async function registerWebhook(): Promise<any> {
     allowed_updates: ALLOWED_UPDATES,
   });
 }
+
+/** xabar id — bot_media qatoridan (chek tugmasi uchun) */
+const msgId = (m: any) => Number(m?.message_id ?? 0) || 0;
 
 /* ---------------- rollar ---------------- */
 async function staffIds(): Promise<number[]> {
@@ -1975,8 +2492,11 @@ function promoText(lessonsCount: number, questionsCount: number): string {
     `• <b>${lessonsCount}</b> video dars — har birida sahifa va qoida`,
     `• Har darsdan <b>15 test</b> (bazada hozir ${questionsCount} savol)`,
     '• Fleshkard, reyting, jonli dars va AI ustoz',
+    '• 🤖 AI ustoz: 🖼 rasm yuboring — tushuntiradi · 🎤 ovoz — eshitadi',
+    '• 🎨 <code>/rasm</code> · 📐 <code>/diagramma</code> — chizib beradi',
     `• Bugungi qoida: ${esc(g.title)} — ${esc(g.body)}`,
     '',
+    '🎁 Do‘stni taklif qiling (<code>/taklif</code>) — har biri uchun <b>+3 ball</b>!',
     '👇 Birinchi darsni shu yerda ochib ko‘ring — bir daqiqada o‘zingiz baho berasiz.',
   ].join('\n');
 }
@@ -2010,7 +2530,11 @@ async function sendPromo(chatId: number): Promise<boolean> {
           { text: '🎬 1-darsni shu yerda ko‘rish', callback_data: 'dars|1' },
           { text: '📝 Mini-test', callback_data: 'ptest|1' },
         ],
-        [appBtn],
+        [
+          { text: '🎨 Rasm chizish', callback_data: 'menu|rasm' },
+          { text: '📐 Diagramma', callback_data: 'menu|diagramma' },
+        ],
+        [{ text: '🎁 Do‘stni taklif qilish', callback_data: 'menu|taklif' }, appBtn],
       ],
     },
   });
@@ -2686,10 +3210,14 @@ async function onVote(cq: any, pollId: string, idxRaw: string) {
 }
 
 /* ---------------- to'lov cheki ---------------- */
-async function handleReceipt(msg: any, chatId: number, who: any) {
+async function handleReceipt(msg: any, chatId: number, who: any, force = false) {
   const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null;
   const doc = msg.document && /image\//.test(String(msg.document.mime_type ?? '')) ? msg.document : null;
   if (!photo && !doc) return false;
+  /* MULTIMODAL: rasm har doim chek emas — chek faqat izohida to‘lov so‘zi bo‘lsa
+     yoki «🧾 Bu chek» tugmasi bosilganda (force). Aks holda rasm AI ga tushuntiradi. */
+  const RECEIPT_RE = /(chek|ч[её]к|kvitans|receipt|to.?lov|tolov|to.?lash|hisob.?vara|oylik|obuna|pul|so.?m\b|summa)/i;
+  if (!force && !doc && !RECEIPT_RE.test(String(msg.caption ?? ''))) return false;
 
   const caption: string = String(msg.caption ?? '');
   const amount = Number((caption.match(/(\d[\d\s.]{2,})/)?.[1] ?? '').replace(/\D/g, '') || 0);
@@ -2871,7 +3399,8 @@ async function sendMenu(chatId: number, isStaff: boolean, privateChat = true) {
       [{ text: '📚 Dars 1', callback_data: 'dars|1' }, { text: '📝 Test', callback_data: 'ptest|1' }],
       [{ text: '🏆 Reyting', callback_data: 'menu|reyting' }, { text: '📥 Topshiriqlarim', callback_data: 'menu|topshiriq' }],
       [{ text: '❓ Savol berish', callback_data: 'menu|savol' }, { text: '🤖 AI ustoz', callback_data: 'menu|ai' }],
-      [{ text: '📖 Kitob · 23 qoida', callback_data: 'menu|kitob' }],
+      [{ text: '🎨 Rasm chizish', callback_data: 'menu|rasm' }, { text: '📐 Diagramma', callback_data: 'menu|diagramma' }],
+      [{ text: '🎁 Do‘stni taklif qilish', callback_data: 'menu|taklif' }, { text: '📖 Kitob · 23 qoida', callback_data: 'menu|kitob' }],
     ]);
   } else {
     rows.push([
@@ -2925,9 +3454,15 @@ const HELP = (admin: boolean) =>
   '/topshiriqim — topshiriqlarim holati\n' +
   'Ovoz/rasm yuborib izohiga <code>topshiriq</code> yozing\n\n' +
   '/yordam — tugmali menyu\n\n' +
-  '<b>AI</b>\n' +
+  '<b>AI · multimodal</b>\n' +
   '/ai savol — AI dan javob\n' +
+  '🖼 Rasm yuboring — rasmni ko‘rib tushuntiradi\n' +
+  '🎤 Ovoz yuboring — eshitib, yozib, javob beradi\n' +
+  '🎨 /rasm olma daraxti — rasm chizadi\n' +
+  '📐 /diagramma izofa — diagramma tuzadi\n' +
   '/tuz mavzu 5 — AI test tuzish\n\n' +
+  '<b>🎁 Taklif</b>\n' +
+  '/taklif — shaxsiy havola · har do‘st uchun +3 ball\n\n' +
   '<b>Guruh</b>\n' +
   '/kanallar — kanallar\n' +
   '/post 1 | matn — kanalga post\n' +
@@ -3533,13 +4068,17 @@ async function captureAudioBook(msg: any, chatId: number, allowed: boolean): Pro
   if (!aud?.file_id) return false;
 
   const cap = String(msg.caption ?? '').trim();
+  /* nomsiz OVOZLI xabar — audio kitob emas: uni AI eshitib javob beradi */
+  if (msg.voice && !cap) return false;
   const title = cap
     .replace(/^(audio\s*kitob|audio|ovozli|kitob)\s*[:\-–—]?\s*/i, '')
     .trim() || cap.trim();
   if (!title) {
     await api('sendMessage', {
       chat_id: chatId,
-      text: '🎧 Audio keldi, lekin nomi yo‘q. Izohiga kitob nomini yozib qayta tashlang.',
+      text: '🎧 Audio keldi, lekin nomi yo‘q. Izohiga kitob nomini yozib qayta tashlang.\n' +
+        '<i>Shunchaki ovozli savol bermoqchi bo‘lsangiz — izohsiz ovoz yuboring, AI eshitadi.</i>',
+      parse_mode: 'HTML',
       reply_to_message_id: msg.message_id,
       allow_sending_without_reply: true,
     });
@@ -3671,195 +4210,13 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
-    if (reqUrl.searchParams.get('diag') === 'vision' || reqUrl.searchParams.get('diag') === 'audio') {
-      const lines: string[] = [];
-      const ak = Deno.env.get('AI_API_KEY') ?? '';
-      const model = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
-      const base = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
-      lines.push(`model:${model} key:${ak ? 'bor' : 'YOQ'}`);
-      if (reqUrl.searchParams.get('diag') === 'vision') {
-        /* grafik rasm (quickchart) → matn savol bilan birga AI ga yuboramiz */
-        const chart = `https://quickchart.io/chart?c=${encodeURIComponent('{type:"bar",data:{labels:["olma","anor","uzum"],datasets:[{label:"soni",data:[3,7,5]}]}}')}&format=png&w=420&h=260&bkg=white`;
-        const imgRes = await fetch(chart);
-        const imgBuf = new Uint8Array(await imgRes.arrayBuffer());
-        lines.push(`chart: ${imgRes.status} ${imgBuf.length}b`);
-        const b64 = btoa(String.fromCharCode(...imgBuf));
-        const dataUrl = `data:image/png;base64,${b64}`;
-        // 1) OpenAI-mos format
-        try {
-          const t0 = Date.now();
-          const r = await fetch(`${base}/chat/completions`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ak}` },
-            body: JSON.stringify({ model, max_tokens: 200, messages: [{ role: 'user', content: [
-              { type: 'text', text: 'Bu grafikda qaysi meva eng ko‘p? Bir so‘z bilan javob ber.' },
-              { type: 'image_url', image_url: { url: dataUrl } },
-            ] }] }),
-          });
-          const j: any = await r.json().catch(() => null);
-          lines.push(`openai-vision: ${r.status} ${Date.now() - t0}ms → ${cut(String(j?.choices?.[0]?.message?.content ?? j?.error?.message ?? ''), 200)}`);
-        } catch (e) { lines.push(`openai-vision xato: ${cut(String(e), 120)}`); }
-        // 2) Gemini native format
-        try {
-          const t0 = Date.now();
-          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [
-              { text: 'Bu grafikda qaysi meva eng ko‘p? Bir so‘z bilan javob ber.' },
-              { inline_data: { mime_type: 'image/png', data: b64 } },
-            ] }], generationConfig: { temperature: 0, maxOutputTokens: 200 } }),
-          });
-          const j: any = await r.json().catch(() => null);
-          const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
-          lines.push(`native-vision: ${r.status} ${Date.now() - t0}ms → ${cut(txt || String(j?.error?.message ?? ''), 200)}`);
-        } catch (e) { lines.push(`native-vision xato: ${cut(String(e), 120)}`); }
-      } else {
-        /* ovoz: kichik mp3 namunani yuklab, matnga o‘girishni sinaymiz */
-        const sample = reqUrl.searchParams.get('src') ?? 'https://download.samplelib.com/mp3/sample-3s.mp3';
-        try {
-          const t0 = Date.now();
-          const ares = await fetch(sample);
-          const abuf = new Uint8Array(await ares.arrayBuffer());
-          lines.push(`sample: ${ares.status} ${abuf.length}b ${ares.headers.get('content-type') ?? ''}`);
-          const b64 = btoa(String.fromCharCode(...abuf.slice(0, 600000)));
-          try {
-            const t1 = Date.now();
-            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ contents: [{ parts: [
-                { text: 'Bu ovozli xabarni so‘zma-so‘z matnga o‘gir (faqat transkripsiya).' },
-                { inline_data: { mime_type: 'audio/mpeg', data: b64 } },
-              ] }], generationConfig: { temperature: 0, maxOutputTokens: 400 } }),
-            });
-            const j: any = await r.json().catch(() => null);
-            const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
-            lines.push(`native-audio: ${r.status} ${Date.now() - t1}ms → ${cut(txt || String(j?.error?.message ?? ''), 300)}`);
-          } catch (e) { lines.push(`native-audio xato: ${cut(String(e), 120)}`); }
-          try {
-            const t2 = Date.now();
-            const r = await fetch(`${base}/chat/completions`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ak}` },
-              body: JSON.stringify({ model, max_tokens: 300, messages: [{ role: 'user', content: [
-                { type: 'text', text: 'Bu ovozli xabarni matnga o‘gir (faqat transkripsiya).' },
-                { type: 'input_audio', input_audio: { data: b64, format: 'mp3' } },
-              ] }] }),
-            });
-            const j: any = await r.json().catch(() => null);
-            lines.push(`openai-audio: ${r.status} ${Date.now() - t2}ms → ${cut(String(j?.choices?.[0]?.message?.content ?? j?.error?.message ?? ''), 300)}`);
-          } catch (e) { lines.push(`openai-audio xato: ${cut(String(e), 120)}`); }
-        } catch (e) { lines.push(`sample xato: ${cut(String(e), 120)}`); }
-      }
-      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-    if (reqUrl.searchParams.get('diag') === 'voiceid') {
-      const lines: string[] = [];
-      const ak = Deno.env.get('AI_API_KEY') ?? '';
-      const model = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
-      lines.push(`AI_SYSTEM_env:${Deno.env.get('AI_SYSTEM') ? 'bor' : 'yoq'}`);
-      const { data: ab } = await sb.from('audio_books').select('title,file_id,kind').eq('kind', 'voice').order('created_at', { ascending: false }).limit(1).maybeSingle();
-      lines.push(`voice_row:${ab ? String(ab.title) : 'yoq'}`);
-      if (ab?.file_id) {
-        const f: any = await api('getFile', { file_id: ab.file_id });
-        const fp = String(f?.result?.file_path ?? '');
-        lines.push(`file_path:${fp || 'yoq'}`);
-        if (fp) {
-          const bin: any = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
-          const buf = new Uint8Array(await bin.arrayBuffer());
-          lines.push(`bytes:${buf.length} mime:${bin.headers.get('content-type') ?? '-'}`);
-          const b64 = btoa(String.fromCharCode(...buf.slice(0, 900000)));
-          const mime = /\.oga$|\.ogg$/i.test(fp) ? 'audio/ogg' : /\.mp3$/i.test(fp) ? 'audio/mpeg' : 'audio/ogg';
-          const t0 = Date.now();
-          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [
-              { text: 'Bu ovozli xabarni so‘zma-so‘z matnga o‘gir (faqat transkripsiya).' },
-              { inline_data: { mime_type: mime, data: b64 } },
-            ] }], generationConfig: { temperature: 0, maxOutputTokens: 300 } }),
-          });
-          const j: any = await r.json().catch(() => null);
-          const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
-          lines.push(`stt_${mime}: ${r.status} ${Date.now() - t0}ms → ${cut(txt || String(j?.error?.message ?? ''), 300)}`);
-        }
-      }
-      /* DOT render sinovi (o‘zbekcha yorliqlar bilan) */
-      const dot = 'digraph G { rankdir=LR; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", fontname="Arial"]; a [label="مبتدأ (ega)"]; b [label="خبر (kesim)"]; c [label="izofa"]; a -> b [label="حكم"]; b -> c; }';
-      const qc = await fetch(`https://quickchart.io/graphviz?format=png&w=900&h=620&graph=${encodeURIComponent(dot)}`);
-      const qb = new Uint8Array(await qc.arrayBuffer());
-      lines.push(`dot: ${qc.status} ${qb.length}b ${qc.headers.get('content-type') ?? ''}`);
-      /* pollinations rasm sinovi */
-      const t1 = Date.now();
-      const pi = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent('flat educational illustration of a red apple on white background, clean, no text')}?width=768&height=768&nologo=true&seed=7`);
-      const pb = new Uint8Array(await pi.arrayBuffer());
-      lines.push(`poll: ${pi.status} ${Date.now() - t1}ms ${pb.length}b ${pi.headers.get('content-type') ?? ''}`);
-      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-    if (reqUrl.searchParams.get('diag') === 'poll') {
-      const lines: string[] = [];
-      for (const [nm, url] of [
-        ['flux', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&nologo=true&seed=3'],
-        ['flux-model', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&model=flux&nologo=true'],
-        ['turbo', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&model=turbo&nologo=true'],
-        ['plain', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512'],
-      ] as [string, string][]) {
-        try {
-          await sleep(1200);
-          const t0 = Date.now();
-          const r = await fetch(url);
-          const buf = new Uint8Array(await r.arrayBuffer());
-          const txt = (r.headers.get('content-type') ?? '').includes('json') ? new TextDecoder().decode(buf).slice(0, 200) : '';
-          lines.push(`${nm}: ${r.status} ${Date.now() - t0}ms ${buf.length}b ${r.headers.get('content-type') ?? ''} ${txt}`);
-        } catch (e) { lines.push(`${nm}: xato ${cut(String(e), 100)}`); }
-      }
-      /* rasmni Telegram sendPhoto URL bilan yuborish mumkinmi — bilvosita: URL ochiqmi */
-      /* quickchart chart render (bar) */
-      await sleep(300);
-      const qc = await fetch('https://quickchart.io/chart?w=700&h=400&bkg=white&c=' + encodeURIComponent('{"type":"bar","data":{"labels":["olma","anor","uzum"],"datasets":[{"label":"Soni","data":[3,7,5]}]},"options":{"plugins":{"title":{"display":true,"text":"Mevalar"}}}}'));
-      const qb = new Uint8Array(await qc.arrayBuffer());
-      lines.push(`chart: ${qc.status} ${qb.length}b ${qc.headers.get('content-type') ?? ''}`);
-      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-    if (reqUrl.searchParams.get('diag') === 'media') {
-      const lines: string[] = [];
-      const ak = Deno.env.get('AI_API_KEY') ?? '';
-      lines.push(`AI_API_KEY:${ak ? 'bor' : 'YOQ'} AI_MODEL:${Deno.env.get('AI_MODEL') ?? '-'} AI_BASE:${Deno.env.get('AI_BASE_URL') ?? '-'} STT:${Deno.env.get('STT_MODEL') ?? '-'}`);
-      const cands = (reqUrl.searchParams.get('m') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-      const models = cands.length ? cands : ['gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-3-pro-image-preview', 'gemini-2.0-flash-preview-image-generation'];
-      if (ak) {
-        for (const m of models) {
-          try {
-            const t0 = Date.now();
-            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${ak}`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: 'Draw a simple red circle on white background.' }] }],
-                generationConfig: { responseModalities: ['IMAGE'] },
-              }),
-            });
-            const j: any = await r.json().catch(() => null);
-            const parts = j?.candidates?.[0]?.content?.parts ?? [];
-            const img = parts.find((pp: any) => pp?.inlineData?.data ?? pp?.inline_data?.data);
-            const b64 = img?.inlineData?.data ?? img?.inline_data?.data ?? '';
-            lines.push(`${m}: ${r.status} ${Date.now() - t0}ms img=${b64.length}b${j?.error?.message ? ' err=' + cut(String(j.error.message), 140) : ''}`);
-          } catch (e) { lines.push(`${m}: xato ${cut(String(e), 100)}`); }
-        }
-      }
-      const probes: [string, string][] = [
-        ['quickchart-graphviz', 'https://quickchart.io/graphviz?graph=' + encodeURIComponent('digraph{a->b}') + '&format=png&w=300&h=200'],
-        ['quickchart-chart', 'https://quickchart.io/chart?c=' + encodeURIComponent('{type:"bar",data:{labels:["A","B"],datasets:[{data:[1,2]}]}}') + '&format=png&w=300&h=200'],
-        ['pollinations-image', 'https://image.pollinations.ai/prompt/red%20apple?width=256&height=256&nologo=true'],
-      ];
-      for (const [nm, url] of probes) {
-        try {
-          const t0 = Date.now();
-          const r = await fetch(url);
-          const buf = new Uint8Array(await r.arrayBuffer());
-          lines.push(`${nm}: ${r.status} ${Date.now() - t0}ms ${buf.length}b ${r.headers.get('content-type') ?? ''}`);
-        } catch (e) { lines.push(`${nm}: xato ${cut(String(e), 100)}`); }
-      }
-      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
     if (reqUrl.searchParams.get('cron') === 'promo') {
       const res = await promoBroadcast(false);
       return new Response(`cron promo: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    if (reqUrl.searchParams.get('cron') === 'guruh') {
+      const res = await groupDaily(false);
+      return new Response(`cron guruh: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
     if (reqUrl.searchParams.get('cron') === 'quizbank') {
       const msg = await seedQuizBank();
@@ -3907,6 +4264,21 @@ export default async function handle(req: Request): Promise<Response> {
       const choice = Number((pa.option_ids ?? [])[0] ?? -1);
       const ok = choice === Number((link as any).correct_index ?? 0);
       const name = [pa.user?.first_name, pa.user?.last_name].filter(Boolean).join(' ') || 'A’zo';
+      if (!(link as any).question_id) {
+        /* 🧠 KUNLIK GURUH SAVOLI (bank savoli — questions jadvalida yo‘q):
+           quiz_answers ga yozmaymiz (legacy unique index question_id NULL bilan
+           poyga qilmaydi), o‘rniga ilova bali: to‘g‘ri javob = +1 ball (kuniga bir marta). */
+        const chatIdD = Number((link as any).chat_id);
+        const dayKey = `d${new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10)}`;
+        /* takror hisoblanmasin: awardStudyPoint o'zi (kind=ref_id=kun) bo'yicha tekshiradi */
+        if (ok) {
+          const won = await awardStudyPoint(uid, 'daily', dayKey, 1);
+          logEvt(chatIdD, 'daily_answer', `${name}: to‘g‘ri${won ? ' · +1 ball' : ''}`, true);
+        } else {
+          logEvt(chatIdD, 'daily_answer', `${name}: xato`, false);
+        }
+        return new Response('ok');
+      }
       await sb.from('quiz_answers').upsert({
         chat_id: Number((link as any).chat_id), user_id: uid, name,
         question_id: (link as any).question_id, lesson_id: null,
@@ -3993,12 +4365,36 @@ export default async function handle(req: Request): Promise<Response> {
             reply_markup: { inline_keyboard: [[{ text: '📖 Kitobni ochish', url: (APP ? APP.replace(/\/$/, '') + '/kitob' : appLink('kitob')) }]] },
           });
         }
+        else if (a === 'rasm') await api('sendMessage', {
+          chat_id: mcid,
+          text: '🎨 <b>Rasm chizish</b>\n\nBuyruq: <code>/rasm olma daraxti</code>\nYoki shunchaki yozing: «olma daraxtini chizib ber»',
+          parse_mode: 'HTML',
+        });
+        else if (a === 'diagramma') await api('sendMessage', {
+          chat_id: mcid,
+          text: '📐 <b>Diagramma</b>\n\nBuyruq: <code>/diagramma izofa</code> · <code>/diagramma arab alifbosi</code>\nYoki: «izofa diagrammasini tuzib ber»',
+          parse_mode: 'HTML',
+        });
+        else if (a === 'taklif') await sendInvite(mcid, fromId, isPriv);
         else if (a === 'qoida') await sendLesson(mcid, '1-qoida');
         else if (a === 'test') await runQuiz(mcid, ['1', '3']);
         else if (a === 'guruhlar') await sendChannelList(mcid);
         else if (a === 'natija') await sendScore(mcid, 0);
         else if (a === 'savollar') await sendQaList(mcid);
         return new Response('ok');
+      }
+      else if (kind === 'chek' && a) {
+        await api('answerCallbackQuery', { callback_query_id: cq.id, text: 'Ustozga yuborildi ✅' });
+        const chatIdC = Number(cq.message?.chat?.id ?? 0);
+        const { data: mm } = await sb.from('bot_media').select('chat_id,message_id,file_id,caption')
+          .eq('id', a).maybeSingle();
+        if (mm?.file_id && chatIdC) {
+          const who = await profileOf(Number(cq.from?.id ?? 0));
+          await handleReceipt(
+            { photo: [{ file_id: mm.file_id }], caption: mm.caption ?? '', message_id: msgId(mm) , from: cq.from },
+            chatIdC, who, true,
+          );
+        }
       }
       else if (kind === 'v' && a && b !== undefined) await onVote(cq, a, b);
       else await api('answerCallbackQuery', { callback_query_id: cq.id });
@@ -4159,6 +4555,15 @@ export default async function handle(req: Request): Promise<Response> {
 
   if (isGroup) await rememberChat(msg.chat, fromId);
 
+  /* 🎉 guruhga yangi a'zo qo'shildi — qisqa tanishtiruv + 1-dars chaqiruvi */
+  if (isGroup && Array.isArray(msg.new_chat_members) && msg.new_chat_members.length) {
+    const humans = msg.new_chat_members.filter((m: any) => !m?.is_bot);
+    if (humans.length) {
+      try { await welcomeMembers(chatId, humans); } catch { /* jim */ }
+      return new Response('ok');
+    }
+  }
+
   try {
     /* guruhda: faqat buyruq, @mention yoki botga reply */
     if (isGroup) {
@@ -4184,6 +4589,22 @@ export default async function handle(req: Request): Promise<Response> {
         /(natija|natijalar|javoblar)/.test(low) ? 'natija' :
         /(qoida|izoh|tushuntir)/.test(low) ? 'qoida' :
         /(dars|video|kitob)/.test(low) ? 'dars' : '';
+      /* MULTIMODAL (guruh): botga reply yoki @mention bo‘lgan OVOZ / RASM — AI eshitadi/ko‘radi.
+         Aks holda guruhdagi oddiy rasmlarga aralashmaymiz. */
+      const mediaForBot = !isCmd && (mentioned || repliedToBot);
+      if (mediaForBot && msg.voice?.file_id) {
+        await voiceAnswer(chatId, fromId, msg.from?.first_name, msg.voice.file_id, msg.message_id);
+        logEvt(chatId, 'voice_group', 'ovozli savol');
+        return new Response('ok');
+      }
+      if (mediaForBot && msg.photo?.length) {
+        const ph = msg.photo[msg.photo.length - 1];
+        await visionAnswer(chatId, fromId, msg.from?.first_name, ph.file_id,
+          String(msg.caption ?? '').trim() || 'Bu rasmda nima bor? Qisqa tushuntir.',
+          { replyTo: msg.message_id });
+        logEvt(chatId, 'vision_group', cut(String(msg.caption ?? ''), 60));
+        return new Response('ok');
+      }
       if (!isCmd && !mentioned && !repliedToBot && !intent) return new Response('ok');
       if (isStaff && (msg.video || msg.photo || msg.document) && (await captureMedia(msg, chatId, true))) {
         return new Response('ok');
@@ -4201,6 +4622,15 @@ export default async function handle(req: Request): Promise<Response> {
       const tgAdmin = await isChatAdmin(chatId, fromId);
       const canControl = tgAdmin || String(prof?.role ?? '') === 'admin';
       logEvt(chatId, 'group_cmd', `${cmd || 'mention'} ${cut(rest, 60)}`);
+
+      /* @mention «rasm chiz» / «diagramma tuz» → darhol chizamiz */
+      const gen = mentioned && !isCmd ? routeGenerate(qtext) : null;
+      if (gen) {
+        if (gen.kind === 'dia') await generateDiagram(chatId, fromId, gen.prompt, msg.message_id);
+        else await generateImage(chatId, fromId, gen.prompt, msg.message_id);
+        logEvt(chatId, gen.kind === 'dia' ? 'diagram_group' : 'image_group', cut(gen.prompt, 60));
+        return new Response('ok');
+      }
 
       /* @mention + savol → AI ustoz javob beradi (guruhda ham) */
       if (mentioned && !isCmd && !intent && /\?|\b(nima|qanday|nega|nimaga|kim|qayerda|qachon|nechta|tushuntir|izohla)\b/i.test(qtext)) {
@@ -4268,10 +4698,15 @@ export default async function handle(req: Request): Promise<Response> {
       if (cmd === '/yoz') { await writeAndPost(chatId, rest, prof); return new Response('ok'); }
       if (cmd === '/kanallar') { await sendChannelList(chatId); return new Response('ok'); }
       if (cmd === '/kunlik') {
-      const slot = /savol|test|kviz/i.test(rest) ? 'savol' : 'kunlik';
-      logEvt(chatId, 'kunlik', await dailyPost(true, chatId, slot, rest));
-      return new Response('ok');
-    }
+        if (/guruh/i.test(rest)) {
+          if (!canControl && !isStaff) { await api('sendMessage', { chat_id: chatId, text: 'Kunlik savolni faqat ustoz/admin boshlaydi.' }); return new Response('ok'); }
+          await api('sendMessage', { chat_id: chatId, text: `🧠 Guruh savoli: ${await groupDaily(true, chatId)}` });
+          return new Response('ok');
+        }
+        const slot = /savol|test|kviz/i.test(rest) ? 'savol' : 'kunlik';
+        logEvt(chatId, 'kunlik', await dailyPost(true, chatId, slot, rest));
+        return new Response('ok');
+      }
       if (cmd === '/audio') { await listAudio(chatId, rest); return new Response('ok'); }
       if (cmd === '/promo' || cmd === '/reklama') {
         if (/hammasi|barcha|all/i.test(rest)) {
@@ -4401,6 +4836,18 @@ export default async function handle(req: Request): Promise<Response> {
         });
         return new Response('ok');
       }
+      if (cmd === '/rasm' || cmd === '/surat' || cmd === '/image' || cmd === '/chiz') {
+        await generateImage(chatId, fromId, rest, msg.message_id);
+        return new Response('ok');
+      }
+      if (cmd === '/diagramma' || cmd === '/diagram' || cmd === '/szema' || cmd === '/sxema') {
+        await generateDiagram(chatId, fromId, rest, msg.message_id);
+        return new Response('ok');
+      }
+      if (cmd === '/taklif' || cmd === '/invite' || cmd === '/dost') {
+        await sendInvite(chatId, fromId, false);
+        return new Response('ok');
+      }
       if (cmd === '/chiqar') {
         if (!canControl) { await api('sendMessage', { chat_id: chatId, text: 'Faqat admin.' }); return new Response('ok'); }
         await api('sendMessage', { chat_id: chatId, text: 'Xo‘p, chatdan chiqdim. Qayta qo‘shsangiz yana boshqaraman 👋' });
@@ -4470,6 +4917,9 @@ export default async function handle(req: Request): Promise<Response> {
     const rest = text.replace(/^\/\w+(@\w+)?\s*/, '').trim();
 
     if (cmd === '/start') {
+      /* 🎁 taklif havolasi: t.me/<bot>?start=ref_<telegram_id> */
+      const refM = rest.match(/^ref_(\d{4,})$/);
+      if (refM) await recordReferral(fromId, Number(refM[1]));
       await api('sendMessage', {
         chat_id: chatId,
         text:
@@ -4478,13 +4928,58 @@ export default async function handle(req: Request): Promise<Response> {
           '🎬 <code>/dars 1</code> — birinchi video dars\n' +
           '📝 <code>/test 1 3</code> — uchta mini-test, javobni tugmadan berasiz\n' +
           '📘 <code>/promo</code> — bugungi 1 daqiqalik dars\n' +
-          '🤖 <code>/ai savol</code> — AI ustozga savol\n\n' +
+          '🤖 <code>/ai savol</code> — AI ustozga savol\n' +
+          '🖼 Rasm yuboring — AI tushuntiradi · 🎤 Ovoz yuboring — eshitadi\n' +
+          '🎨 <code>/rasm olma daraxti</code> — rasm chizadi\n' +
+          '📐 <code>/diagramma izofa</code> — diagramma tuzadi\n' +
+          '🎁 <code>/taklif</code> — do‘stlarni taklif qilib ball yig‘ing\n\n' +
           '💳 To‘lov chekini rasm qilib shu chatga yuboring — ustozga darhol boradi.\n\n' +
           'To‘liq ilova — pastdagi tugmada 👇',
         parse_mode: 'HTML', reply_markup: kb(chatId),
       });
       /* tugmali menyu — o'quvchi nimalar qila olishini ko'radi */
       await sendMenu(chatId, isStaff, true);
+      return new Response('ok');
+    }
+
+    /* 🎤 OVOZLI XABAR — AI eshitadi va javob beradi */
+    if (msg.voice || msg.video_note) {
+      const vf = msg.voice ?? msg.video_note;
+      if (vf?.file_id) {
+        /* ustoz audio kitob sifatida yuborgan bo'lsa — yuqorida captureAudioBook oldi */
+        await voiceAnswer(chatId, fromId, msg.from?.first_name, vf.file_id, msg.message_id);
+        return new Response('ok');
+      }
+    }
+
+    /* 🖼 RASM — AI ko'radi (chek/topshiriq yuqorida ushlangan) */
+    if (msg.photo?.length || (msg.document && /image\//.test(String(msg.document.mime_type ?? '')))) {
+      const ph = msg.photo?.length ? msg.photo[msg.photo.length - 1] : msg.document;
+      const cap = String(msg.caption ?? '').trim();
+      if (ph?.file_id) {
+        const mediaId = await savePendingMedia(chatId, msg, ph.file_id, cap);
+        await visionAnswer(chatId, fromId, msg.from?.first_name, ph.file_id, cap, {
+          replyTo: msg.message_id,
+          classifyReceipt: true,
+          keyboard: {
+            inline_keyboard: [[{ text: '🧾 Bu to‘lov cheki', callback_data: `chek|${mediaId}` }]],
+          },
+        });
+        return new Response('ok');
+      }
+    }
+
+    /* 🎨 /rasm · 📐 /diagramma · 🎁 /taklif */
+    if (cmd === '/rasm' || cmd === '/surat' || cmd === '/image' || cmd === '/chiz') {
+      await generateImage(chatId, fromId, rest, msg.message_id);
+      return new Response('ok');
+    }
+    if (cmd === '/diagramma' || cmd === '/diagram' || cmd === '/szema' || cmd === '/sxema') {
+      await generateDiagram(chatId, fromId, rest, msg.message_id);
+      return new Response('ok');
+    }
+    if (cmd === '/taklif' || cmd === '/invite' || cmd === '/dost') {
+      await sendInvite(chatId, fromId, true);
       return new Response('ok');
     }
 
@@ -4680,6 +5175,17 @@ export default async function handle(req: Request): Promise<Response> {
       if (!num) { await api('sendMessage', { chat_id: chatId, text: 'Misol: <code>/ochirish 3</code> — 3-dars o‘chiriladi (faqat shu dars).', parse_mode: 'HTML' }); return new Response('ok'); }
       await deleteLesson(chatId, num, prof);
       return new Response('ok');
+    }
+
+    /* «rasm chiz …» / «diagramma tuz …» — tabiiy tildan chizish */
+    if (!cmd && text.length > 3) {
+      const gen = routeGenerate(text);
+      if (gen) {
+        if (gen.kind === 'dia') await generateDiagram(chatId, fromId, gen.prompt, msg.message_id);
+        else await generateImage(chatId, fromId, gen.prompt, msg.message_id);
+        logEvt(chatId, gen.kind === 'dia' ? 'diagram' : 'image', cut(gen.prompt, 60));
+        return new Response('ok');
+      }
     }
 
     if (cmd === '/ai' || text.length > 1) {
