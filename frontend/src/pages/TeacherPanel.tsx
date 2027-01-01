@@ -20,6 +20,8 @@ const SECTIONS: Section[] = [
   { id: 'tests', label: 'Testlar', icon: 'check' },
   { id: 'live', label: 'Jonli', icon: 'video' },
   { id: 'polls', label: 'So‘rovnoma', icon: 'grid' },
+  { id: 'qa', label: 'Savol-javob', icon: 'chat' },
+  { id: 'tasks', label: 'Topshiriqlar', icon: 'star' },
   { id: 'helpers', label: 'Yordamchilar', icon: 'people' },
   { id: 'settings', label: 'Sozlamalar', icon: 'person' },
 ];
@@ -44,6 +46,8 @@ export default function TeacherPanel() {
       {sec === 'tests' && <TestsManager />}
       {sec === 'live' && <LiveTab s={sessions} />}
       {sec === 'polls' && <PollTab />}
+      {sec === 'qa' && <QaTab />}
+      {sec === 'tasks' && <TasksTab />}
       {sec === 'helpers' && <HelpersTab />}
       {sec === 'settings' && <SettingsTab />}
     </div>
@@ -647,6 +651,167 @@ function HelpersTab() {
           🔗 Havolani nusxalash
         </button>
       </div>
+    </div>
+  );
+}
+
+/* ---------------- SAVOL-JAVOB: o'quvchilar savollari (faqat o'z o'quvchilari) ----------------
+   Backend: qa_list (status pending|answered) · qa_answer (Telegram + ilova orqali yetadi). */
+function QaTab() {
+  const [status, setStatus] = useState<'pending' | 'answered'>('pending');
+  const { data, loading, error, reload } = useApi<any[]>('qa_list', { status }, { pollMs: 30000 });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const list = data ?? [];
+
+  async function send(id: string) {
+    if (!text.trim()) return popup('Javob matnini yozing');
+    setBusy(true);
+    try {
+      await call('qa_answer', { threadId: id, answer: text.trim() });
+      notifyHaptic('success');
+      popup('Javob yuborildi ✅');
+      setText(''); setOpenId(null); reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex gap-2">
+        {(['pending', 'answered'] as const).map((k) => (
+          <button key={k} onClick={() => { setStatus(k); haptic('light'); }}
+            className={`flex-1 py-2 rounded-xl text-[12.5px] font-semibold ${status === k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'}`}>
+            {k === 'pending' ? `Kutilayotgan${status === 'pending' && list.length ? ` · ${list.length}` : ''}` : 'Javob berilgan'}
+          </button>
+        ))}
+      </div>
+      {loading && !data && <Spinner label="Savollar yuklanmoqda…" />}
+      {error && <ErrorBox text={error} onRetry={reload} />}
+      {!loading && !list.length && (
+        <Empty text={status === 'pending'
+          ? "Hozircha savol yo‘q. O‘quvchilar ilovadagi «Savol-javob» bo‘limidan savol yuboradi."
+          : 'Hali javob berilgan savol yo‘q.'} />
+      )}
+      {list.map((t: any) => {
+        const who = t.profiles ? `${t.profiles.first_name ?? ''} ${t.profiles.last_name ?? ''}`.trim() || (t.profiles.username ? '@' + t.profiles.username : 'O‘quvchi') : 'O‘quvchi';
+        const open = openId === t.id;
+        return (
+          <div key={t.id} className="card p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] font-semibold flex-1 truncate">{who}</span>
+              <span className="text-[11px] text-tg-hint">{t.lessons?.title ? String(t.lessons.title).slice(0, 26) : fmtDate(t.created_at)}</span>
+            </div>
+            <p className="text-[13.5px] leading-snug whitespace-pre-wrap">{t.question}</p>
+            {t.answer && (
+              <div className="rounded-xl bg-tg-surface p-2.5 text-[12.5px] leading-snug">
+                <span className="text-tg-hint text-[11px] block mb-1">✔️ Javob</span>
+                {t.answer}
+              </div>
+            )}
+            {t.status !== 'answered' && !open && (
+              <button onClick={() => { setOpenId(t.id); setText(''); haptic('light'); }} className="btn-primary w-full py-2.5 text-[13px]">
+                Javob yozish
+              </button>
+            )}
+            {open && (
+              <div className="space-y-2">
+                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3}
+                  placeholder="Javobingizni yozing…
+O‘quvchiga Telegram orqali ham yetadi."
+                  className="tg-input w-full text-[13px]" />
+                <div className="flex gap-2">
+                  <button onClick={() => { setOpenId(null); setText(''); }} className="btn-ghost flex-1 py-2 text-[12.5px]">Bekor</button>
+                  <button onClick={() => send(t.id)} disabled={busy} className="btn-primary flex-1 py-2 text-[12.5px] disabled:opacity-50">
+                    {busy ? 'Yuborilmoqda…' : 'Yuborish'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------------- TOPSHIRIQLAR: o'quvchi yuborgan ovoz/rasm/matn topshiriqlarini ko'rish ------ */
+function TasksTab() {
+  const [status, setStatus] = useState<'pending' | 'accepted' | 'redo'>('pending');
+  const { data, loading, error, reload } = useApi<any[]>('submissions_list', { status }, { pollMs: 30000 });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<Record<string, string>>({});
+  const list = data ?? [];
+
+  async function review(id: string, verdict: 'accepted' | 'redo') {
+    setBusy(id);
+    try {
+      await call('submission_review', { id, status: verdict, note: note[id] ?? '' });
+      notifyHaptic('success');
+      popup(verdict === 'accepted' ? 'Qabul qilindi ✅' : 'Qayta ishlashga yuborildi');
+      reload();
+    } catch (e: any) { notifyHaptic('error'); popup(e.message); }
+    finally { setBusy(null); }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex gap-2">
+        {(['pending', 'accepted', 'redo'] as const).map((k) => (
+          <button key={k} onClick={() => { setStatus(k); haptic('light'); }}
+            className={`flex-1 py-2 rounded-xl text-[12.5px] font-semibold ${status === k ? 'bg-tg-btn text-tg-btnText' : 'bg-tg-surface text-tg-hint'}`}>
+            {k === 'pending' ? 'Kutilayotgan' : k === 'accepted' ? 'Qabul qilingan' : 'Qayta ishlash'}
+          </button>
+        ))}
+      </div>
+      {loading && !data && <Spinner label="Topshiriqlar yuklanmoqda…" />}
+      {error && <ErrorBox text={error} onRetry={reload} />}
+      {!loading && !list.length && (
+        <Empty text={status === 'pending'
+          ? "Hozircha topshiriq yo‘q. O‘quvchi botga ovoz/rasm yuborib «topshiriq» deb yozsa shu yerga tushadi."
+          : 'Bu holatda topshiriq yo‘q.'} />
+      )}
+      {list.map((s: any) => {
+        const who = s.profile ? `${s.profile.first_name ?? ''} ${s.profile.last_name ?? ''}`.trim() || 'O‘quvchi' : 'O‘quvchi';
+        return (
+          <div key={s.id} className="card p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] font-semibold flex-1 truncate">{who}</span>
+              <span className="text-[11px] text-tg-hint">{fmtDateTime(s.created_at)}</span>
+            </div>
+            {s.kind === 'photo' && (
+              <a href={s.file_url} target="_blank" rel="noreferrer" className="block">
+                <img src={s.file_url} alt="topshiriq" loading="lazy" className="w-full rounded-xl object-contain bg-tg-surface" style={{ maxHeight: 360 }} />
+              </a>
+            )}
+            {s.kind === 'voice' && (
+              <audio src={s.file_url} controls className="w-full" />
+            )}
+            {s.caption && <p className="text-[12.5px] text-tg-hint whitespace-pre-wrap">{s.caption}</p>}
+            {s.text && <p className="text-[13.5px] leading-snug whitespace-pre-wrap">{s.text}</p>}
+            {s.status === 'pending' ? (
+              <>
+                <input value={note[s.id] ?? ''} onChange={(e) => setNote((n) => ({ ...n, [s.id]: e.target.value }))}
+                  placeholder="Izoh (ixtiyoriy)" className="tg-input w-full text-[12.5px]" />
+                <div className="flex gap-2">
+                  <button onClick={() => review(s.id, 'redo')} disabled={busy === s.id} className="btn-ghost flex-1 py-2 text-[12.5px] disabled:opacity-50">
+                    ↺ Qayta ishlash
+                  </button>
+                  <button onClick={() => review(s.id, 'accepted')} disabled={busy === s.id} className="btn-primary flex-1 py-2 text-[12.5px] disabled:opacity-50">
+                    {busy === s.id ? '…' : '✓ Qabul'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="text-[11.5px] text-tg-hint">
+                {s.status === 'accepted' ? '✅ Qabul qilingan' : '↺ Qayta ishlashga yuborilgan'}
+                {s.review_note ? ` · ${s.review_note}` : ''}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

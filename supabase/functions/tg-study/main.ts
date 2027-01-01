@@ -247,12 +247,32 @@ async function htmlTestSubmit(me: any, body: any) {
 }
 
 /* ---------------- reyting (Telegram rasmi + ball) ---------------- */
+/** ustoz maydoni: guruhlari → o'quvchilari */
+async function ownedStudentIds(owner: string): Promise<string[]> {
+  const { data: gr } = await sb.from('groups').select('id').eq('teacher_id', owner);
+  const gids = (gr ?? []).map((g: any) => String(g.id));
+  if (!gids.length) return [];
+  const { data: mem } = await sb.from('group_members').select('student_id').in('group_id', gids);
+  return [...new Set((mem ?? []).map((r: any) => String(r.student_id)))];
+}
+
 async function rating(me: any, body: any) {
   const limit = Math.min(Number(body?.limit ?? 50), 100);
+  /* USTOZ IZOLYATSIYASI: o'qituvchi/yordamchi faqat o'z o'quvchilari reytingini ko'radi. */
+  const teacherLike = String(me?.role ?? '') === 'teacher' || isAssistant(me);
+  const emptyId = '00000000-0000-0000-0000-000000000000';
+  const scope = teacherLike ? await ownedStudentIds(ownerOf(me)) : null;
+  const ids = scope ? (scope.length ? scope : [emptyId]) : null;
+  let qP = sb.from('profiles').select('id,first_name,last_name,photo_url,username').eq('role', 'student');
+  let qA = sb.from('test_attempts').select('student_id,score,max_score,status,tests(title)').in('status', ['submitted', 'auto_finished']);
+  let qL = sb.from('lesson_progress').select('student_id,stars,completed');
+  if (ids) {
+    qP = qP.in('id', ids);
+    qA = qA.in('student_id', ids);
+    qL = qL.in('student_id', ids);
+  }
   const [{ data: profs }, { data: atts }, { data: prog }] = await Promise.all([
-    sb.from('profiles').select('id,first_name,last_name,photo_url,username').eq('role', 'student').limit(5000),
-    sb.from('test_attempts').select('student_id,score,max_score,status,tests(title)').in('status', ['submitted', 'auto_finished']).limit(30000),
-    sb.from('lesson_progress').select('student_id,stars,completed').limit(30000),
+    qP.limit(5000), qA.limit(30000), qL.limit(30000),
   ]);
 
   const agg = new Map<string, { score: number; tests: number; stars: number; lessons: number }>();

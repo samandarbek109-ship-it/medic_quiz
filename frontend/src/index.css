@@ -2932,10 +2932,17 @@ html[data-low='1'] body { background-image: none; }
    ============================================================ */
 #root { zoom: var(--ui-zoom, 1.07); }
 
-/* fon: rasm / oq / qora (uslub foni bo'lmasa) */
-.app-bg {
+/* FON: ekranni 100% qoplaydi (rasm / oq / qora).
+   MUHIM: qatlam `body::before` da turadi — `#root` ichidagi `zoom` unga ta'sir
+   qilmaydi (aks holda fon chetlarida bo'shliq qolib, ekran to'liq qoplanmasdi). */
+.app-bg { display: none; }
+html[data-lookbg='1'] body::before {
+  content: '';
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   z-index: -1;
   pointer-events: none;
   background-color: var(--look-solid, transparent);
@@ -2944,6 +2951,8 @@ html[data-low='1'] body { background-image: none; }
   background-position: center center, center center;
   background-repeat: no-repeat, no-repeat;
 }
+/* ilova o'zi ham rasmni to'sib qo'ymasin (fon ko'rinadigan bo'lsin) */
+html[data-lookbg='1'] .aura-app { min-height: 100dvh; }
 html[data-lookbg='1'],
 html[data-lookbg='1'] body,
 html[data-lookbg='1'] #root { background: transparent !important; }
@@ -3115,6 +3124,10 @@ html[data-lookbg='1'] .list {
   white-space: nowrap;
 }
 .lesson-acts.four .lesson-act > span:first-child { font-size: 23px; line-height: 1.1; }
+/* 5 bo'lim (Sahifa ham qo'shilganda) — sig'ishi uchun ixchamroq */
+.lesson-acts.five { gap: 6px; }
+.lesson-acts.five .lesson-act { padding: 11px 2px 10px; font-size: 11px; min-height: 58px; border-radius: 16px; }
+.lesson-acts.five .lesson-act > span:first-child { font-size: 20px; }
 
 /* HTML-quiz uslubi: savol va javoblar katta, aniq */
 .quiz-opt {

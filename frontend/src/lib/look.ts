@@ -305,10 +305,12 @@ export function applyLook(l: Look = getLook()) {
   const base = th.pal['--tg-bg'] || '#000';
   root.style.setProperty('--look-img', img);
   root.style.setProperty('--look-solid', solid);
+  /* YENGIL parda — fon aniq, tiniq ko'rinadi (ilgari 0.62→0.88 juda qoraytirardi).
+     Matn kontrasti uchun kartalar (92% oq) va header soyasi yetarli. */
   root.style.setProperty(
     '--look-scrim',
     on && img !== 'none'
-      ? `linear-gradient(180deg, ${rgba(base, 0.62)}, ${rgba(base, 0.88)})`
+      ? `linear-gradient(180deg, ${rgba(base, 0.16)}, ${rgba(base, 0.34)})`
       : 'none',
   );
 
