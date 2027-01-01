@@ -785,12 +785,14 @@ function bg(p: Promise<unknown>): void {
   p.catch(() => { /* jim */ });
 }
 /** navbatdagi runni atomik «egallash» (ikki yurituvchi bir savolni yubormasin) */
-async function claimRun(id: string, nowIso: string): Promise<any | null> {
+async function claimRun(id: string, nowIso: string, legacy = false): Promise<any | null> {
   try {
-    const { data } = await sb.from('quiz_runs')
+    let q = sb.from('quiz_runs')
       .update({ next_at: new Date(Date.now() + RUN_LEASE_MS).toISOString(), heartbeat_at: new Date().toISOString() })
-      .eq('id', id).eq('status', 'active').lte('next_at', nowIso)
-      .select('id,chat_id,question_ids,sent_count,total,secs,lesson_no,lesson_id,book_no,title,test_id,reported');
+      .eq('id', id).eq('status', 'active');
+    /* eski (next_at'siz) yozuv bo'lsa — shu shart bilan, aks holda vaqt bo'yicha */
+    q = legacy ? q.is('next_at', null) : q.lte('next_at', nowIso);
+    const { data } = await q.select('id,chat_id,question_ids,sent_count,total,secs,lesson_no,lesson_id,book_no,title,test_id,reported');
     return (data ?? [])[0] ?? null;
   } catch { return null; }
 }
@@ -849,13 +851,19 @@ async function sendStep(run: any): Promise<boolean> {
 async function drainRuns(maxMs = 100_000): Promise<number> {
   const t0 = Date.now();
   let steps = 0;
-  /* eski (next_at'siz) faol runlar — darhol navbatga qo'yamiz */
-  await sb.from('quiz_runs').update({ next_at: new Date().toISOString() })
-    .eq('status', 'active').is('next_at', null).then(() => {}, () => {});
   while (Date.now() - t0 < maxMs) {
     const nowIso = new Date().toISOString();
-    const { data: due } = await sb.from('quiz_runs').select('id')
-      .eq('status', 'active').lte('next_at', nowIso).order('next_at').limit(4);
+    /* muddati kelganlar (next_at'siz eski yozuvlar ham — darhol navbatga) */
+    const [{ data: dueA }, { data: dueB }] = await Promise.all([
+      sb.from('quiz_runs').select('id')
+        .eq('status', 'active').lte('next_at', nowIso).order('next_at', { ascending: true }).limit(4),
+      sb.from('quiz_runs').select('id')
+        .eq('status', 'active').is('next_at', null).limit(4),
+    ]);
+    const due: { id: string; legacy: boolean }[] = [
+      ...(dueB ?? []).map((d: any) => ({ id: String(d.id), legacy: true })),
+      ...(dueA ?? []).map((d: any) => ({ id: String(d.id), legacy: false })),
+    ];
     if (!(due ?? []).length) {
       const { data: nxt } = await sb.from('quiz_runs').select('next_at')
         .eq('status', 'active').not('next_at', 'is', null).order('next_at').limit(1);
@@ -866,8 +874,8 @@ async function drainRuns(maxMs = 100_000): Promise<number> {
       continue;
     }
     let did = 0;
-    for (const d of due ?? []) {
-      const run = await claimRun(String((d as any).id), nowIso);
+    for (const d of due) {
+      const run = await claimRun(d.id, nowIso, d.legacy);
       if (!run) continue;
       if (await sendStep(run)) { steps += 1; did += 1; }
       if (Date.now() - t0 > maxMs) break;
