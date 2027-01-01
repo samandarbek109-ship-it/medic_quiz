@@ -3184,6 +3184,26 @@ html[data-lookbg='1'] .list {
   color: #fff;
   border-color: transparent;
 }
+.ai-voice-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 6px 0 0 8px;
+  vertical-align: middle;
+  border: 1px solid var(--tg-line);
+  border-radius: 50%;
+  background: var(--tg-bg);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ai-voice-btn.on {
+  background: var(--tg-accent);
+  color: #fff;
+  border-color: transparent;
+}
+.ai-voice-btn:active { transform: scale(.92); }
 .ai-clean-bar {
   background: transparent;
   backdrop-filter: blur(14px);

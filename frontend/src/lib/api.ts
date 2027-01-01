@@ -87,7 +87,7 @@ const QUIZ_ACTIONS = new Set(['lesson_quiz', 'quiz_submit', 'cards_list', 'card_
 const FN_AGENT = `${URL}/functions/v1/tg-agent`;
 const AGENT_ACTIONS = new Set(['agent_brief', 'agent_teams', 'agent_cmd', 'group_agent', 'agent_catalog', 'lesson_note', 'lesson_points']);
 // ilova ichidagi AI yordamchi
-const AI_ACTIONS = new Set(['ai_chat']);
+const AI_ACTIONS = new Set(['ai_chat', 'tts', 'el_stt']);
 // ustozning YouTube kanali darslari
 const YT_ACTIONS = new Set(['youtube_get', 'youtube_set']);
 

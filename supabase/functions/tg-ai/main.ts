@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v28';
+export const version = 'v29';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -21,6 +21,13 @@ const AI_KEY = Deno.env.get('AI_API_KEY') ?? '';
 const AI_MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
 const AI_BASE = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
 const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
+/* ElevenLabs: ovozli javob (TTS) + zaxira transkripsiya (Scribe STT).
+   Kalit faqat Supabase secret sifatida saqlanadi — kodga yozilmaydi. */
+const EL_KEY = Deno.env.get('ELEVENLABS_API_KEY') ?? '';
+const EL_VOICE = Deno.env.get('ELEVENLABS_VOICE_ID') ?? '21m00Tcm4TlvDq8ikWAM';
+const EL_MODEL = Deno.env.get('ELEVENLABS_MODEL') ?? 'eleven_v4';
+const EL_STT_MODEL = Deno.env.get('ELEVENLABS_STT_MODEL') ?? 'scribe_v1';
+const EL_BASE = (Deno.env.get('ELEVENLABS_BASE_URL') ?? 'https://api.elevenlabs.io/v1').replace(/\/$/, '');
 const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
 const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Sen — «Arab tili» o‘quv platformasining mehribon ustozisan (isming — Ustoz AI). ' +
@@ -114,6 +121,80 @@ async function aiRaw(messages: Msg[], maxTokens = 900, temp = 0.5): Promise<stri
 }
 async function askAI(messages: Msg[]): Promise<string> {
   return plain(await aiRaw([{ role: 'system', content: AI_SYSTEM }, ...messages], 900, 0.6));
+}
+
+/* ---------------- ElevenLabs ovoz (TTS) va transkripsiya (STT) ---------------- */
+function cleanSpeech(text: string): string {
+  return plain(String(text ?? ''))
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[*_`#]/g, '')
+    .replace(/\n{2,}/g, '\n')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** base64 -> Uint8Array (Telegramga yuborish / klientga qaytarish uchun) */
+function toBase64(buf: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return btoa(bin);
+}
+
+async function elevenTts(text: string, voiceId?: string): Promise<Record<string, unknown>> {
+  if (!EL_KEY) throw new HttpError(503, 'ELEVENLABS_API_KEY sozlanmagan');
+  const spoken = cleanSpeech(text).slice(0, 2400);
+  if (!spoken) throw new HttpError(400, 'O‘qish uchun matn yo‘q');
+  const voice = String(voiceId ?? EL_VOICE).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || EL_VOICE;
+  const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
+  const res = await fetch(`${EL_BASE}/text-to-speech/${voice}`, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': EL_KEY,
+      'Content-Type': 'application/json',
+      Accept: 'audio/mpeg',
+    },
+    body: JSON.stringify({
+      text: spoken,
+      model_id: EL_MODEL,
+      ...(lang ? { language_code: lang } : {}),
+      output_format: 'mp3_44100_128',
+      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
+    }),
+  });
+  if (!res.ok) {
+    const err: any = await res.json().catch(() => null);
+    throw new HttpError(res.status, err?.detail?.message ?? `ElevenLabs xatosi (${res.status})`);
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (!buf.length || buf.length > 8_000_000) throw new HttpError(502, 'Ovoz fayli noto‘g‘ri yoki juda katta');
+  return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: voice, model: EL_MODEL };
+}
+
+/** Scribe orqali ovozni matnga (asosiy STT — Gemini, zaxira — shu) */
+async function elevenStt(audioBase64: string, mime: string): Promise<string> {
+  if (!EL_KEY) throw new HttpError(503, 'ELEVENLABS_API_KEY sozlanmagan');
+  const data = String(audioBase64 ?? '').replace(/^data:[^,]+,/, '');
+  if (!data) throw new HttpError(400, 'audioBase64 kerak');
+  if (data.length > 9_000_000) throw new HttpError(400, 'Ovoz juda katta');
+  const cleanMime = String(mime ?? 'audio/webm').split(';')[0] || 'audio/webm';
+  const ext = /ogg|oga/.test(cleanMime) ? 'ogg' : /mp3|mpeg/.test(cleanMime) ? 'mp3' : /mp4|m4a/.test(cleanMime) ? 'm4a' : /wav/.test(cleanMime) ? 'wav' : 'webm';
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const fd = new FormData();
+  fd.append('model_id', EL_STT_MODEL);
+  fd.append('file', new Blob([bytes], { type: cleanMime }), `audio.${ext}`);
+  const res = await fetch(`${EL_BASE}/speech-to-text`, {
+    method: 'POST',
+    headers: { 'xi-api-key': EL_KEY },
+    body: fd,
+  });
+  if (!res.ok) {
+    const err: any = await res.json().catch(() => null);
+    throw new HttpError(res.status, err?.detail?.message ?? `ElevenLabs STT xatosi (${res.status})`);
+  }
+  const out: any = await res.json().catch(() => null);
+  return String(out?.text ?? '').trim();
 }
 /* ---------------- KO'RISH (rasm / diagramma) ----------------
    Rasmni Gemini'ning multimodal kirishiga yuboramiz (inline_data).
@@ -610,6 +691,8 @@ export default async function handle(req: Request): Promise<Response> {
     }
     if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
     if (body.action === 'diagram') return json({ ok: true, data: await diagramSpec(body) });
+    if (body.action === 'tts') return json({ ok: true, data: await elevenTts(String(body.text ?? ''), body.voiceId) });
+    if (body.action === 'el_stt') return json({ ok: true, data: { text: await elevenStt(String(body.audioBase64 ?? ''), String(body.mime ?? '')) } });
     return json({ ok: false, error: `Noma'lum action: ${body.action}` }, 400);
   } catch (e) {
     const err = e as HttpError;

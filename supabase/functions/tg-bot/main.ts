@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v29';
+export const version = 'v30';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -104,6 +104,32 @@ async function sendPhotoB64(chatId: number, b64: string, caption = '', replyTo?:
       .then((x) => x.json()).catch(() => null);
     return r;
   } catch { return null; }
+}
+
+/** AI javobini ElevenLabs bilan ovozli xabar qilib yuborish (xato bo'lsa jim qolamiz) */
+async function sendVoiceText(chatId: number, text: string, replyTo?: number): Promise<boolean> {
+  try {
+    const clean = String(text ?? '').replace(/<[^>]+>/g, ' ').replace(/[*_`#]/g, '').trim();
+    if (clean.length < 12) return false;
+    const r: any = await fetch(`${FN}/tg-ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
+      body: JSON.stringify({ action: 'tts', telegramId: 0, text: clean.slice(0, 2400) }),
+    }).then((x) => x.json().catch(() => null)).catch(() => null);
+    const b64 = String(r?.data?.audioBase64 ?? '');
+    if (!r?.ok || !b64) return false;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('voice', new Blob([bytes], { type: 'audio/mpeg' }), 'ai.mp3');
+    if (replyTo) { fd.append('reply_to_message_id', String(replyTo)); fd.append('allow_sending_without_reply', 'true'); }
+    const sent: any = await fetch(`https://api.telegram.org/bot${BOT}/sendVoice`, { method: 'POST', body: fd })
+      .then((x) => x.json()).catch(() => null);
+    logEvt(chatId, 'ai_voice', `${sent?.ok ? 'ok' : 'fail'} · ${cut(clean, 50)}`, !!sent?.ok);
+    return !!sent?.ok;
+  } catch { return false; }
 }
 
 /** tg-ai funksiyasini chaqirish */
@@ -3093,6 +3119,7 @@ async function answerMedia(msg: any, chatId: number, prof: any, staff = false): 
       reply_to_message_id: msg.message_id, allow_sending_without_reply: true,
       disable_web_page_preview: true,
     });
+    if (ans) await sendVoiceText(chatId, ans, msg.message_id);
     logEvt(chatId, 'voice_qa', cut(said, 90), !!ans);
     return true;
   }
@@ -4511,6 +4538,7 @@ export default async function handle(req: Request): Promise<Response> {
           reply_to_message_id: msg.message_id,
           allow_sending_without_reply: true,
         });
+        if (answer) await sendVoiceText(chatId, answer, msg.message_id);
         logEvt(chatId, 'ai_group', cut(qtext, 60));
         return new Response('ok');
       }
@@ -5020,6 +5048,7 @@ export default async function handle(req: Request): Promise<Response> {
         disable_web_page_preview: true,
         reply_markup: wantsDiagram ? undefined : kb(chatId),
       });
+      if (answer) await sendVoiceText(chatId, answer);
       if (wantsDiagram) {
         await api('sendChatAction', { chat_id: chatId, action: 'upload_photo' });
         const ok = await sendDiagram(chatId, q || text);

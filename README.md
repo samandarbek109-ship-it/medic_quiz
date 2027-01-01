@@ -64,6 +64,18 @@ Supabase secrets (Project Settings → Edge Functions → Secrets):
 | `WEBAPP_URL` | Mini App manzili (bot tugmasi uchun) |
 | `TG_WEBHOOK_SECRET` | `tg-bot` webhook so'rovlarini tekshirish |
 | `TRIAL_DAYS` | yangi o'quvchiga sinov muddati (7 kun) |
+| `ELEVENLABS_API_KEY` | ElevenLabs ovozli AI kaliti — bot va «Ustoz AI» ovozli javoblari (TTS) + zaxira STT |
+| `ELEVENLABS_VOICE_ID` | *ixtiyoriy* — ovoz ID (sukut: `21m00Tcm4TlvDq8ikWAM`) |
+| `ELEVENLABS_MODEL` | *ixtiyoriy* — TTS modeli (sukut: `eleven_v4`, o‘zbek/arab tillarini qo‘llaydi) |
+| `ELEVENLABS_STT_MODEL` | *ixtiyoriy* — Scribe modeli (sukut: `scribe_v1`) |
+
+**ElevenLabs ovozli AI:** kalit faqat Supabase secret sifatida saqlanadi (`Dashboard →
+Project Settings → Edge Functions → Secrets` yoki `supabase secrets set ELEVENLABS_API_KEY=...`),
+kodga va brauzerga hech qachon yuborilmaydi. «Ustoz AI» javob berganda Mini App
+ElevenLabs orqali ovozda o‘qiydi (pufakchadagi 🔊 bilan qayta tinglash mumkin),
+bot esa `/ai`, guruhdagi `@bot` savoli va ovozli savol javobidan keyin ovozli xabar
+yuboradi. Kalit o‘rnatilmagan yoki xato bo‘lsa, Mini App brauzer ovoziga o‘tadi,
+bot esa faqat matn javob yuboradi — ish to‘xtamaydi.
 
 Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
 
