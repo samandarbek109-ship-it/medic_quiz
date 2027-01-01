@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v30';
+export const version = 'v31';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -117,7 +117,10 @@ async function sendVoiceText(chatId: number, text: string, replyTo?: number): Pr
       body: JSON.stringify({ action: 'tts', telegramId: 0, text: clean.slice(0, 2400) }),
     }).then((x) => x.json().catch(() => null)).catch(() => null);
     const b64 = String(r?.data?.audioBase64 ?? '');
-    if (!r?.ok || !b64) return false;
+    if (!r?.ok || !b64) {
+      logEvt(chatId, 'ai_voice_error', `tts: ${r?.error ?? 'ovoz olinmadi'}`, false);
+      return false;
+    }
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

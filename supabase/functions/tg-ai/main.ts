@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v29';
+export const version = 'v30';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -24,7 +24,7 @@ const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
 /* ElevenLabs: ovozli javob (TTS) + zaxira transkripsiya (Scribe STT).
    Kalit faqat Supabase secret sifatida saqlanadi — kodga yozilmaydi. */
 const EL_KEY = Deno.env.get('ELEVENLABS_API_KEY') ?? '';
-const EL_VOICE = Deno.env.get('ELEVENLABS_VOICE_ID') ?? '21m00Tcm4TlvDq8ikWAM';
+const EL_VOICE = (Deno.env.get('ELEVENLABS_VOICE_ID') ?? '').trim();
 const EL_MODEL = Deno.env.get('ELEVENLABS_MODEL') ?? 'eleven_v4';
 const EL_STT_MODEL = Deno.env.get('ELEVENLABS_STT_MODEL') ?? 'scribe_v1';
 const EL_BASE = (Deno.env.get('ELEVENLABS_BASE_URL') ?? 'https://api.elevenlabs.io/v1').replace(/\/$/, '');
@@ -140,34 +140,75 @@ function toBase64(buf: Uint8Array): string {
   return btoa(bin);
 }
 
+/** Ovoz ID: secret berilsa — o'sha; aks holda hisobdagi birinchi mavjud ovoz.
+ *  ElevenLabs eski "Default"/"Legacy" ovozlari 2026-12-31 da tugaganligi uchun
+ *  sabit ID ishlatilmaydi — /v1/voices orqali joriy ovoz aniqlanadi. */
+let cachedVoice = '';
+async function resolveVoice(requested?: string): Promise<string> {
+  const fixed = String(requested ?? EL_VOICE).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  if (fixed) return fixed;
+  if (cachedVoice) return cachedVoice;
+  try {
+    const r = await fetch(`${EL_BASE}/voices`, {
+      headers: { 'xi-api-key': EL_KEY },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (r.ok) {
+      const j: any = await r.json().catch(() => null);
+      const id = (j?.voices ?? []).find((v: any) => v?.voice_id)?.voice_id;
+      if (id) { cachedVoice = String(id); return cachedVoice; }
+    }
+  } catch { /* voices_read ruxsati bo'lmasa — zaxira ID lar sinab ko'riladi */ }
+  return '';
+}
+
 async function elevenTts(text: string, voiceId?: string): Promise<Record<string, unknown>> {
   if (!EL_KEY) throw new HttpError(503, 'ELEVENLABS_API_KEY sozlanmagan');
   const spoken = cleanSpeech(text).slice(0, 2400);
   if (!spoken) throw new HttpError(400, 'O‘qish uchun matn yo‘q');
-  const voice = String(voiceId ?? EL_VOICE).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || EL_VOICE;
   const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
-  const res = await fetch(`${EL_BASE}/text-to-speech/${voice}`, {
-    method: 'POST',
-    headers: {
-      'xi-api-key': EL_KEY,
-      'Content-Type': 'application/json',
-      Accept: 'audio/mpeg',
-    },
-    body: JSON.stringify({
-      text: spoken,
-      model_id: EL_MODEL,
-      ...(lang ? { language_code: lang } : {}),
-      output_format: 'mp3_44100_128',
-      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
-    }),
-  });
-  if (!res.ok) {
-    const err: any = await res.json().catch(() => null);
-    throw new HttpError(res.status, err?.detail?.message ?? `ElevenLabs xatosi (${res.status})`);
+  let voice = await resolveVoice(voiceId);
+  /* /v1/voices ishlamasa: avval Infinity/Default, keyin klassik ovozlar */
+  const candidates = voice ? [voice] : [
+    '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
+    'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
+    'pNInz6obpgDQGcFmaJgB', // Adam
+    'JBFqnCBsd6RMkjVDRZzb', // George
+  ];
+  let lastErr = 'ElevenLabs javob bermadi';
+  for (const v of candidates) {
+    const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': EL_KEY,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify({
+        text: spoken,
+        model_id: EL_MODEL,
+        ...(lang ? { language_code: lang } : {}),
+        output_format: 'mp3_44100_128',
+      }),
+    }).catch(() => null);
+    if (!res) { lastErr = 'ElevenLabs bilan aloqa uzildi'; continue; }
+    if (!res.ok) {
+      const err: any = await res.json().catch(() => null);
+      lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
+      /* ovoz topilmaganda keyingi nomzodga o'tamiz, boshqa xatoda to'xtaymiz */
+      if (/voice_not_found|voice.*not.*exist|unknown.*voice|404/i.test(lastErr)) continue;
+      break;
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
+    if (!voice) cachedVoice = v;
+    return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
   }
-  const buf = new Uint8Array(await res.arrayBuffer());
-  if (!buf.length || buf.length > 8_000_000) throw new HttpError(502, 'Ovoz fayli noto‘g‘ri yoki juda katta');
-  return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: voice, model: EL_MODEL };
+  sb.from('bot_events').insert({
+    chat_id: 999999999999, kind: 'ai_voice_error',
+    detail: `tts: ${lastErr}`.slice(0, 280), ok: false,
+  }).then(() => {}, () => {});
+  throw new HttpError(502, lastErr);
 }
 
 /** Scribe orqali ovozni matnga (asosiy STT — Gemini, zaxira — shu) */
