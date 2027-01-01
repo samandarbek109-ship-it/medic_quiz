@@ -3792,6 +3792,31 @@ export default async function handle(req: Request): Promise<Response> {
       lines.push(`poll: ${pi.status} ${Date.now() - t1}ms ${pb.length}b ${pi.headers.get('content-type') ?? ''}`);
       return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
+    if (reqUrl.searchParams.get('diag') === 'poll') {
+      const lines: string[] = [];
+      for (const [nm, url] of [
+        ['flux', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&nologo=true&seed=3'],
+        ['flux-model', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&model=flux&nologo=true'],
+        ['turbo', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512&model=turbo&nologo=true'],
+        ['plain', 'https://image.pollinations.ai/prompt/' + encodeURIComponent('red apple flat illustration') + '?width=512&height=512'],
+      ] as [string, string][]) {
+        try {
+          await sleep(1200);
+          const t0 = Date.now();
+          const r = await fetch(url);
+          const buf = new Uint8Array(await r.arrayBuffer());
+          const txt = (r.headers.get('content-type') ?? '').includes('json') ? new TextDecoder().decode(buf).slice(0, 200) : '';
+          lines.push(`${nm}: ${r.status} ${Date.now() - t0}ms ${buf.length}b ${r.headers.get('content-type') ?? ''} ${txt}`);
+        } catch (e) { lines.push(`${nm}: xato ${cut(String(e), 100)}`); }
+      }
+      /* rasmni Telegram sendPhoto URL bilan yuborish mumkinmi — bilvosita: URL ochiqmi */
+      /* quickchart chart render (bar) */
+      await sleep(300);
+      const qc = await fetch('https://quickchart.io/chart?w=700&h=400&bkg=white&c=' + encodeURIComponent('{"type":"bar","data":{"labels":["olma","anor","uzum"],"datasets":[{"label":"Soni","data":[3,7,5]}]},"options":{"plugins":{"title":{"display":true,"text":"Mevalar"}}}}'));
+      const qb = new Uint8Array(await qc.arrayBuffer());
+      lines.push(`chart: ${qc.status} ${qb.length}b ${qc.headers.get('content-type') ?? ''}`);
+      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('diag') === 'media') {
       const lines: string[] = [];
       const ak = Deno.env.get('AI_API_KEY') ?? '';
