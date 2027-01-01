@@ -39,7 +39,7 @@ jobs:
 
       - name: Edge funksiyalar sintaksisi
         run: |
-          for f in $(ls supabase/functions/*/main.ts supabase/functions/tg-admin/handle.ts supabase/functions/*/index.ts); do
+          for f in $(ls supabase/functions/*/main.ts supabase/functions/tg-admin/handle.ts supabase/functions/*/index.ts supabase/functions/tg-bot/png.ts supabase/functions/tg-bot/font.ts supabase/functions/tg-bot/diagram.ts); do
             ./frontend/node_modules/.bin/esbuild "$f" \
               --format=esm --loader:.ts=ts --log-level=error > /dev/null || exit 1
           done

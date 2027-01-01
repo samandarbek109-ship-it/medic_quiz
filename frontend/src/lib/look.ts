@@ -307,12 +307,16 @@ export function applyLook(l: Look = getLook()) {
   root.style.setProperty('--look-solid', solid);
   /* YENGIL parda — fon aniq, tiniq ko'rinadi (ilgari 0.62→0.88 juda qoraytirardi).
      Matn kontrasti uchun kartalar (92% oq) va header soyasi yetarli. */
+  /* JUDA YENGIL parda: fon tiniq va aniq ko'rinadi, lekin matn o'qiladi.
+     (Ilgari 0.16→0.34 edi — rasm xiralashardi.) */
   root.style.setProperty(
     '--look-scrim',
     on && img !== 'none'
-      ? `linear-gradient(180deg, ${rgba(base, 0.16)}, ${rgba(base, 0.34)})`
+      ? `linear-gradient(180deg, ${rgba(base, 0.06)}, ${rgba(base, 0.18)})`
       : 'none',
   );
+  /* fon ustidagi «shovqin» (nuqta, chiziq, naqsh) o'chiriladi — toza ko'rinsin */
+  root.dataset.fonClean = on ? '1' : '0';
 
   // Telegram chrome ranglari
   try {

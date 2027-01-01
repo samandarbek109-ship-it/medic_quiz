@@ -7,7 +7,7 @@
 //  · group_agent   — guruh ichida agentga savol → agent guruhga javob yozadi
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v27';
+export const version = 'v28';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -61,7 +61,9 @@ async function ask(prompt: string, system: string, maxTokens = 900): Promise<str
 const SYSTEM_UZ =
   'Sen «AI Ustoz» — arab tili va tibbiyot fanlaridan o‘qituvchining yordamchisisan. ' +
   'Har doim o‘zbek tilida (lotin yozuvida) yozasan. Qisqa, iliq, aniq va dalda beruvchi bo‘l. ' +
-  'Raqamlarni o‘ylab topmaysan — faqat berilgan ma’lumotdan foydalanasan. Emoji kam ishlat.';
+  'Raqamlarni o‘ylab topmaysan — faqat berilgan ma’lumotdan foydalanasan. Emoji kam ishlat. ' +
+  'QAT’IY: diniy ibora, duo, duo-tabrik, «alaykum», «barakalla», «inshaalloh» kabi so‘zlarni ISHLATMA — ' +
+  'oddiy, jonli, odamzod kabi gapir: «Salom», «Zo‘r», «Yaxshi», «Rahmat» kabi so‘zlar bilan.';
 
 /* ---------------- auth ---------------- */
 async function auth(req: Request, body: any) {
@@ -148,7 +150,7 @@ async function brief(me: any) {
       SYSTEM_UZ, 500,
     );
   } catch {
-    text = `Assalomu alaykum, ${me.first_name ?? 'do‘stim'}! ` +
+    text = `Salom, ${me.first_name ?? 'do‘stim'}! ` +
       `Hozirgacha ${quiz} test bali va ${cards} flehkard bali to‘pladingiz (${stars} yulduz). ` +
       (next ? `Keyingi qadam: «${next.title}» darsini ochib, testini ishlang — har savol 10 ball. ` : 'Barcha darslar yakunlangan, zo‘r! ') +
       'Har kuni 5 daqiqa — va natija ancha yuqori bo‘ladi. Sizga ishonaman!';

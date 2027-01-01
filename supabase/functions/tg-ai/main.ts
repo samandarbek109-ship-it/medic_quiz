@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v29';
+export const version = 'v28';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -21,7 +21,6 @@ const AI_KEY = Deno.env.get('AI_API_KEY') ?? '';
 const AI_MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
 const AI_BASE = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
 const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
-const GEMINI_NATIVE = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
 const APP_URL = Deno.env.get('WEBAPP_URL') ?? 'https://samandarbek109-ship-it.github.io/medic_quiz/';
 const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Sen — «Arab tili» o‘quv platformasining mehribon ustozisan (isming — Ustoz AI). ' +
@@ -32,7 +31,11 @@ const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'MUHIM: sen o‘zing xabar yubora olmaysan — «yuborildi», «qilindi», «bajarildi» deb yozish taqiqlanadi; ' +
   'faqat tizim bajargan amal natijasini ko‘rsatasan. ' +
   'O‘quvchi dars yoki material so‘rasa — «guruhlarga tashlayman», «hammaga yuboraman», «e‘lon qilaman» DEMA. ' +
-  'Darslarni ilovaning «Darslar» bo‘limida ochishlarini, yoki botda <code>/dars 3</code> deb yozishlarini ayt.';
+  'Darslarni ilovaning «Darslar» bo‘limida ochishlarini, yoki botda <code>/dars 3</code> deb yozishlarini ayt. ' +
+  'JONLI MULOQOT: odamzod bilan gaplashgandek yoz — «Salom», «Zo‘r savol», «Yaxshi», «Tushundim». ' +
+  'QAT’IY: diniy ibora, duo-tabrik, «assalomu alaykum», «barakalla», «inshaalloh», «mashalla», «alhamdulillah», ' +
+  '«haj» yoki «masjid» kabi diniy mavzularga kiradigan so‘zlar ISHLATILMAYDI — faqat dunyoviy til o‘rgatish. ' +
+  'Guruh a’zosi savol bersa — sen o‘sha guruhdagi ustoz yordamchisisan, jonli va qisqa javob ber.';
 const STAFF = ['admin', 'teacher'];
 /** ustoz yordamchisi (profiles.assistant_of) ham ustoz huquqida */
 const isStaff = (p: any) => !!p && (STAFF.includes(p.role) || !!p.assistant_of);
@@ -75,7 +78,6 @@ function plain(text: string): string {
     .replace(/^#{1,6}\s+/gm, '').replace(/`{1,3}/g, '').replace(/^\s*[-*]\s+/gm, '• ').trim();
 }
 async function history(telegramId: number, limit = 16): Promise<Msg[]> {
-  if (!telegramId) return [];
   const { data } = await sb.from('ai_messages').select('role,content').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(limit);
   return (data ?? []).reverse().map((m: any) => ({ role: m.role, content: m.content }));
@@ -113,6 +115,133 @@ async function aiRaw(messages: Msg[], maxTokens = 900, temp = 0.5): Promise<stri
 async function askAI(messages: Msg[]): Promise<string> {
   return plain(await aiRaw([{ role: 'system', content: AI_SYSTEM }, ...messages], 900, 0.6));
 }
+/* ---------------- KO'RISH (rasm / diagramma) ----------------
+   Rasmni Gemini'ning multimodal kirishiga yuboramiz (inline_data).
+   Base64 rasm yoki GIF/JPEG/PNG — hammasi shu yo'ldan boradi.
+   Gemini kaliti bo'lmasa — xato qaytaramiz (yolg'on javob bermaymiz). */
+const VISION_MODEL = Deno.env.get('VISION_MODEL') ?? '';
+const VISION_SYSTEM =
+  'Sen — «Ustoz AI»: arab tili va tibbiyot fanlaridan mehribon ustozsan. ' +
+  'Foydalanuvchi rasm yubordi. Rasmda nima borligini qisqa ayt, ' +
+  'agar rasmda matn, misol, mashq yoki jadval bo‘lsa — uni o‘qib, tushuntir va kerak bo‘lsa yechib ber. ' +
+  'Har doim o‘zbek tilida (lotin yozuvida) yoz. Markdown (** , ##, backtick) ISHLATMA. ' +
+  'Javob 3-8 qator, tartibli va aniq bo‘lsin. 1200 belgidan oshmasin.';
+
+/** OpenAI-mos API orqali rasm bilan savol (AI_BASE/chat/completions) */
+async function askVisionOpenAI(imageB64: string, mime: string, text: string): Promise<string> {
+  const model = VISION_MODEL || AI_MODEL;
+  const res = await fetch(`${AI_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: VISION_SYSTEM },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: text || 'Rasmda nima bor? Qisqa tushuntir.' },
+            { type: 'image_url', image_url: { url: `data:${mime};base64,${imageB64}` } },
+          ],
+        },
+      ],
+      temperature: 0.4,
+      max_tokens: 900,
+    }),
+  });
+  const body: any = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
+  return String(body?.choices?.[0]?.message?.content ?? '').trim();
+}
+
+/** Gemini native API orqali rasm bilan savol (inline_data) */
+async function askVisionGemini(imageB64: string, mime: string, text: string): Promise<string> {
+  const model = VISION_MODEL || AI_MODEL;
+  const base = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
+  const res = await fetch(`${base}/models/${model}:generateContent?key=${AI_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: VISION_SYSTEM }] },
+      contents: [{ role: 'user', parts: [
+        { text: text || 'Rasmda nima bor? Qisqa tushuntir.' },
+        { inline_data: { mime_type: mime, data: imageB64 } },
+      ] }],
+      generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
+    }),
+  });
+  const out: any = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(out?.error?.message ?? `AI xatosi (${res.status})`);
+  return (out?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('').trim();
+}
+
+/* ---------------- DIAGRAMMA (rasm) spetsifikatsiyasi ----------------
+   Matn so'rovdan rasm uchun tuzilma (slide/mindmap/table/bars/flow/note)
+   qaytaramiz. Bot buni o'zining PNG chizuvchisi bilan rasmga aylantiradi. */
+const DIAGRAM_SYSTEM = [
+  'Sen diagramma dizaynerisan. O‘quv matnidan rasm (diagramma) uchun FAQAT JSON qaytarasan.',
+  'Izoh yozma, kod belgisi (```) ishlatma. Bitta JSON obyekt.',
+  'Turlar:',
+  '{"type":"slide","title":"<sarlavha>","bullets":["<band>","<band>"],"footer":"<kichik yozuv>"} — mavzuni tushuntirish (3-5 band)',
+  '{"type":"mindmap","center":"<markaz>","branches":["<shox>","<shox>"]} — fikr xaritasi (2-5 shox)',
+  '{"type":"table","title":"<sarlavha>","head":["<ustun>"],"rows":[["<katak>","<katak>"]]} — jadval (2-4 ustun)',
+  '{"type":"bars","title":"<sarlavha>","labels":["<nom>"],"values":[1,2,3]} — ustunli grafik (sonlar)',
+  '{"type":"flow","title":"<sarlavha>","steps":["<qadam>","<qadam>"]} — ketma-ket qadamlar',
+  '{"type":"note","label":"<yorliq>","text":"<matn>"} — bitta muhim eslatma',
+  'Qoidalar: matn faqat lotin o‘zbek yozuvida, QISQA (har band <= 34 belgi). Diniy mazmun YOZMA.',
+  'Rasmlar 8x8 shrift bilan chiziladi — faqat ASCII (a-z, 0-9, tinish) ishlat: "o‘" -> "o", "g‘" -> "g".',
+].join('\n');
+
+async function diagramSpec(body: any) {
+  const text = String(body.text ?? '').trim().slice(0, 600);
+  const kind = String(body.kind ?? '').trim();
+  if (!text) throw new HttpError(400, 'text kerak');
+  const hint = kind ? `Tur: ${kind}. ` : '';
+  const out = await aiRaw([{ role: 'system', content: DIAGRAM_SYSTEM }, { role: 'user', content: hint + text }], 700, 0.3);
+  const m = out.match(/\{[\s\S]*\}/);
+  if (!m) throw new HttpError(502, 'Diagramma tuzilmasi chiqmadi');
+  try {
+    return { spec: JSON.parse(m[0]) };
+  } catch {
+    throw new HttpError(502, 'Diagramma JSON xato');
+  }
+}
+
+/** rasm bilan savol: avval OpenAI-mos, bo'lmasa Gemini native */
+async function askVision(imageB64: string, mime: string, text: string): Promise<string> {
+  if (!AI_KEY) throw new Error('AI kaliti sozlanmagan');
+  try {
+    const out = await askVisionOpenAI(imageB64, mime, text);
+    if (out) return plain(out);
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? '');
+    /* model rasmni qo'llamasa — Gemini native'ni sinab ko'ramiz */
+    if (!/not found|unsupported|does not exist|invalid/i.test(msg)) throw e;
+  }
+  const out2 = await askVisionGemini(imageB64, mime, text);
+  if (!out2) throw new Error('Rasm tahlil qilinmadi');
+  return plain(out2);
+}
+
+/** vision action — botdan yoki ilovadan */
+async function vision(body: any, telegramId: number, name?: string) {
+  const imageB64 = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '').trim();
+  const mime = String(body.mime ?? 'image/jpeg').split(';')[0] || 'image/jpeg';
+  const text = String(body.text ?? body.caption ?? '').trim().slice(0, 800);
+  if (!imageB64) throw new HttpError(400, 'imageBase64 kerak');
+  if (imageB64.length > 9_000_000) throw new HttpError(400, 'Rasm juda katta (5MB dan oshmasin)');
+  await save(telegramId, 'user', text ? `[rasm] ${text}` : '[rasm]', name);
+  let answer = '';
+  try {
+    answer = await askVision(imageB64, mime, text);
+  } catch (e) {
+    answer = `⚠️ Rasmni ko‘rishda muammo: ${(e as Error).message}`;
+  }
+  if (!answer) answer = 'Rasm tahlil qilinmadi — boshqa rasm bilan urinib ko‘ring.';
+  await save(telegramId, 'assistant', answer);
+  return { answer: answer.slice(0, 3800) };
+}
+
 function uzAgo(iso?: string | null): string {
   if (!iso) return 'hali kirmagan';
   const diff = Date.now() - new Date(iso).getTime();
@@ -382,11 +511,6 @@ async function runPlan(me: any, p: Plan, stats?: string): Promise<string> {
 async function chat(body: any, telegramId: number, name?: string) {
   const text = String(body.text ?? '').trim();
   if (!text) throw new HttpError(400, 'text kerak');
-  /* ichki chaqiruv (telegramId=0): tarix yozilmaydi, kontekst yo‘q, amal yo‘q */
-  if (!telegramId) {
-    const ans = await askAI([{ role: 'user', content: text }]);
-    return { answer: String(ans ?? '').slice(0, 3800) };
-  }
   if (/^\/(reset|tozala|yangi)$/i.test(text)) {
     await sb.from('ai_messages').delete().eq('telegram_id', telegramId);
     return { answer: '🧹 Suhbat tozalandi. Yangi savolingizni yozing.' };
@@ -446,114 +570,6 @@ async function chat(body: any, telegramId: number, name?: string) {
   await save(telegramId, 'assistant', answer);
   return { answer: answer.slice(0, 3800) };
 }
-/* ---------------- MULTIMODAL: rasm (vision) va ovoz (STT) ----------------
-   Bot rasм/ovoz yuborganda shu yerga keladi.
-   Gemini: OpenAI-mos `image_url` / `input_audio` ham, native `inline_data` ham ishlaydi.
-   Kalit yo'q bo'lsa — xato qaytaramiz (bot foydalanuvchiga tushunarli aytadi). */
-
-/** rasmni AI ga ko'rsatib savol berish (OCR, diagramma tahlili, uy ishi tekshirish) */
-async function vision(body: any, telegramId: number, name?: string): Promise<{ answer: string; text: string }> {
-  const img = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '');
-  const mime = String(body.mime ?? 'image/jpeg').split(';')[0] || 'image/jpeg';
-  const prompt = String(body.text ?? '').trim() || 'Bu rasmda nima bor? Qisqa va aniq ayt.';
-  if (!img) throw new HttpError(400, 'imageBase64 kerak');
-  if (!AI_KEY) throw new HttpError(503, 'AI kaliti sozlanmagan');
-  if (img.length > 12_000_000) throw new HttpError(413, 'Rasm juda katta (10 MB dan oshmasin)');
-
-  const snap = await snapshot(telegramId);
-  const sys = AI_SYSTEM + (snap ? `\n\nKONTEKST:\n${snap.stats}` : '');
-  const classify = String(body.classify ?? '') === 'receipt';
-  const userText = 'O‘QUVCHI RASM YUBORDI (Telegram). Rasmni diqqat bilan ko‘r va savolga javob ber. ' +
-    (classify
-      ? 'ENG AVVAL: agar bu rasm to‘lov cheki / kvitansiya / bank o‘tkazmasi / chek skrinshoti bo‘lsa — ' +
-        'javobni AYNAN «RECEIPT» so‘zi bilan boshlab, keyin 1 qatorda nima ko‘rinishini yoz. ' +
-        'Aks holda oddiy javob ber. '
-      : '') +
-    'Agar rasm arabcha matn/sahifa bo‘lsa — matnni o‘qib (OCR) kerakli joyni ajrat. ' +
-    'Agar uy ishi yoki mashq bo‘lsa — qadamma-qadam tekshir, xatoni ko‘rsat, to‘g‘risini yoz. ' +
-    'Agar diagramma/grafika bo‘lsa — nima tasvirlanganini tushuntir. ' +
-    'Javob o‘zbek tilida, qisqa va tartibli (3-6 qator).\n\nSAVOL: ' + prompt;
-
-  /* 1) Gemini OpenAI-mos endpoint (rasm data-URL sifatida) */
-  try {
-    const r = await fetch(`${AI_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
-      body: JSON.stringify({
-        model: AI_MODEL, temperature: 0.3, max_tokens: 900,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: [
-            { type: 'text', text: userText },
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${img}` } },
-          ] },
-        ],
-      }),
-    });
-    const j: any = await r.json().catch(() => null);
-    if (r.ok) {
-      const txt = plain(String(j?.choices?.[0]?.message?.content ?? '').trim());
-      if (txt) return { answer: txt.slice(0, 3800), text: prompt };
-    }
-    /* 2) native Gemini (inline_data) — zaxira yo'li */
-    const r2 = await fetch(`${GEMINI_NATIVE}/models/${AI_MODEL}:generateContent?key=${AI_KEY}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: userText }, { inline_data: { mime_type: mime, data: img } }] }],
-        systemInstruction: { parts: [{ text: sys }] },
-        generationConfig: { temperature: 0.3, maxOutputTokens: 900 },
-      }),
-    });
-    const j2: any = await r2.json().catch(() => null);
-    const txt2 = (j2?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ').trim();
-    if (!r2.ok || !txt2) {
-      const msg = j2?.error?.message ?? j?.error?.message ?? `AI xatosi (${r.status})`;
-      throw new Error(msg);
-    }
-    return { answer: plain(txt2).slice(0, 3800), text: prompt };
-  } catch (e) {
-    throw new HttpError(502, `Rasmni tushunmadim: ${(e as Error).message}`);
-  }
-}
-
-/** ovozli xabar → matn (o'zbek/arab tilida), ixtiyoriy: tarjima yoki qisqa izoh */
-async function audio(body: any, telegramId: number, name?: string): Promise<{ text: string; raw: string }> {
-  const b64 = String(body.audioBase64 ?? '').replace(/^data:[^,]+,/, '');
-  const mime = String(body.mime ?? 'audio/ogg').split(';')[0] || 'audio/ogg';
-  if (!b64) throw new HttpError(400, 'audioBase64 kerak');
-  if (!AI_KEY) throw new HttpError(503, 'AI kaliti sozlanmagan');
-  if (b64.length > 12_000_000) throw new HttpError(413, 'Ovoz juda katta (3 daqiqadan oshmasin)');
-  const instr = String(body.prompt ?? '').trim() ||
-    'Bu ovozli xabar. Uni so‘zma-so‘z matnga o‘gir (o‘zbek yoki arab tilida bo‘lishi mumkin). ' +
-    'Faqat transkripsiyani yoz — izoh, tarjima yoki qo‘shimcha gap yozma. Ovoz tushunarsiz bo‘lsa bo‘sh satr qaytar.';
-  const r = await fetch(`${GEMINI_NATIVE}/models/${AI_MODEL}:generateContent?key=${AI_KEY}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: instr }, { inline_data: { mime_type: mime, data: b64 } }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 900 },
-    }),
-  });
-  const j: any = await r.json().catch(() => null);
-  if (!r.ok) throw new HttpError(502, `Ovozni eshitolmadim: ${j?.error?.message ?? r.status}`);
-  const raw = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ').trim();
-  return { text: raw, raw };
-}
-
-/** sof generatsiya (ichki vazifa): berilgan system + user → xom javob.
- *  AI_SYSTEM personasiz ishlaydi (DOT kod, JSON, test savollari kabi texnik topshiriqlar). */
-async function gen(body: any): Promise<{ answer: string }> {
-  const system = String(body.system ?? '').trim() ||
-    'Sen aniq texnik topshiriqlarni bajaruvchi yordamchisan. Faqat so‘ralgan formatda javob ber.';
-  const text = String(body.text ?? '').trim();
-  if (!text) throw new HttpError(400, 'text kerak');
-  const raw = await aiRaw(
-    [{ role: 'system', content: system }, { role: 'user', content: text }],
-    Number(body.maxTokens ?? 900) || 900,
-    Number(body.temperature ?? 0.2),
-  );
-  return { answer: String(raw ?? '').slice(0, 8000) };
-}
-
 async function summary(body: any, telegramId: number) {
   const { data } = await sb.from('ai_messages').select('role,content,created_at').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(40);
@@ -577,10 +593,9 @@ export default async function handle(req: Request): Promise<Response> {
     let telegramId = 0;
     let name: string | undefined;
     if (BOT_TOKEN && botKey === BOT_TOKEN) {
-      /* Bot kaliti bilan kelgan ichki chaqiruvlar (diagramma, test tuzish) —
-         telegramId 0 ham bo‘lishi mumkin (foydalanuvchiga bog‘lanmagan AI vazifa). */
-      telegramId = Number(body.telegramId ?? 0) || 0;
+      telegramId = Number(body.telegramId ?? 0);
       name = body.name;
+      if (!telegramId) throw new HttpError(400, 'telegramId kerak');
     } else if (initData) {
       const tg = await verifyInitData(initData);
       telegramId = Number(tg.id ?? 0);
@@ -590,12 +605,11 @@ export default async function handle(req: Request): Promise<Response> {
       throw new HttpError(403, 'forbidden');
     }
     if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
-    if (body.action === 'gen') return json({ ok: true, data: await gen(body) });
-    if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
-    if (body.action === 'stt') return json({ ok: true, data: await audio(body, telegramId, name) });
     if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
       return json({ ok: true, data: await chat(body, telegramId, name) });
     }
+    if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
+    if (body.action === 'diagram') return json({ ok: true, data: await diagramSpec(body) });
     return json({ ok: false, error: `Noma'lum action: ${body.action}` }, 400);
   } catch (e) {
     const err = e as HttpError;
