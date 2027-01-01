@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v33';
+export const version = 'v34';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -124,13 +124,24 @@ async function sendVoiceText(chatId: number, text: string, replyTo?: number): Pr
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const fd = new FormData();
-    fd.append('chat_id', String(chatId));
-    fd.append('voice', new Blob([bytes], { type: 'audio/mpeg' }), 'ai.mp3');
-    if (replyTo) { fd.append('reply_to_message_id', String(replyTo)); fd.append('allow_sending_without_reply', 'true'); }
-    const sent: any = await fetch(`https://api.telegram.org/bot${BOT}/sendVoice`, { method: 'POST', body: fd })
+    const ct = String(r?.data?.contentType ?? 'audio/mpeg');
+    const ext = /wav/i.test(ct) ? 'wav' : 'mp3';
+    const mkFd = (field: string) => {
+      const f = new FormData();
+      f.append('chat_id', String(chatId));
+      f.append(field, new Blob([bytes], { type: ct }), `ai.${ext}`);
+      if (replyTo) { f.append('reply_to_message_id', String(replyTo)); f.append('allow_sending_without_reply', 'true'); }
+      return f;
+    };
+    let sent: any = await fetch(`https://api.telegram.org/bot${BOT}/sendVoice`, { method: 'POST', body: mkFd('voice') })
       .then((x) => x.json()).catch(() => null);
-    logEvt(chatId, 'ai_voice', `${sent?.ok ? 'ok' : 'fail'} · ${cut(clean, 50)}`, !!sent?.ok);
+    let via = 'voice';
+    if (!sent?.ok) {
+      sent = await fetch(`https://api.telegram.org/bot${BOT}/sendAudio`, { method: 'POST', body: mkFd('audio') })
+        .then((x) => x.json()).catch(() => null);
+      via = 'audio';
+    }
+    logEvt(chatId, 'ai_voice', `${sent?.ok ? 'ok' : 'fail'} · ${via} · ${cut(clean, 50)}`, !!sent?.ok);
     return !!sent?.ok;
   } catch { return false; }
 }

@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v32';
+export const version = 'v33';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -162,48 +162,129 @@ async function resolveVoice(requested?: string): Promise<string> {
   return '';
 }
 
+function fromBase64(b64: string): Uint8Array {
+  const clean = String(b64 ?? '').replace(/^data:[^,]+,/, '').replace(/\s+/g, '');
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/** Gemini TTS raw PCM (16-bit, mono) ni WAV ga o'ramiz */
+function wavFromPcm(pcm: Uint8Array, rate = 24000): Uint8Array {
+  const out = new Uint8Array(44 + pcm.length);
+  const dv = new DataView(out.buffer);
+  const wstr = (o: number, t: string) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
+  wstr(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length, true); wstr(8, 'WAVE'); wstr(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  wstr(36, 'data'); dv.setUint32(40, pcm.length, true); out.set(pcm, 44);
+  return out;
+}
+
+/* Kalitda text_to_speech ruxsati bo'lmasa, ElevenLabs chaqiruvlari darhol tushadi —
+   shu izolyatsiya muddati davomida Gemini zaxirasiga to'g'ridan-to'g'ri o'tamiz */
+let elBlocked = '';
+let geminiTtsModel = '';
+
+/** Zaxira TTS: Gemini native AUDIO javob (PCM) → WAV base64 */
+async function geminiTts(spokenRaw: string): Promise<Record<string, unknown>> {
+  const spoken = spokenRaw.slice(0, 1200);
+  const base = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
+  const voiceName = (Deno.env.get('GEMINI_TTS_VOICE') ?? 'Kore').trim() || 'Kore';
+  const envModel = (Deno.env.get('GEMINI_TTS_MODEL') ?? '').trim();
+  const models = [...new Set([geminiTtsModel, envModel,
+    'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts', 'gemini-3.1-flash-tts-preview',
+  ].filter(Boolean))];
+  let lastErr = 'Gemini TTS javob bermadi';
+  for (const model of models) {
+    try {
+      const res = await fetch(`${base}/models/${model}:generateContent?key=${AI_KEY}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: spoken }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+          },
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      const out: any = await res.json().catch(() => null);
+      if (!res.ok) { lastErr = `${model}: ${out?.error?.message ?? res.status}`; continue; }
+      const part = (out?.candidates?.[0]?.content?.parts ?? []).find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
+      const dataB64 = String(part?.inlineData?.data ?? part?.inline_data?.data ?? '');
+      const mime = String(part?.inlineData?.mimeType ?? part?.inline_data?.mime_type ?? '');
+      if (!dataB64) { lastErr = `${model}: audio qismi yo‘q`; continue; }
+      const rate = Number((mime.match(/rate=(\d+)/i) ?? [])[1] ?? 24000) || 24000;
+      geminiTtsModel = model;
+      return {
+        audioBase64: toBase64(wavFromPcm(fromBase64(dataB64), rate)),
+        contentType: 'audio/wav', voiceId: `gemini:${model}:${voiceName}`, model,
+      };
+    } catch (e) { lastErr = `${model}: ${(e as Error)?.message ?? String(e)}`; }
+  }
+  throw new Error(lastErr.slice(0, 240));
+}
+
 async function elevenTts(text: string, voiceId?: string): Promise<Record<string, unknown>> {
-  if (!EL_KEY) throw new HttpError(503, 'ELEVENLABS_API_KEY sozlanmagan');
   const spoken = cleanSpeech(text).slice(0, 2400);
   if (!spoken) throw new HttpError(400, 'O‘qish uchun matn yo‘q');
-  const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
-  const voice = await resolveVoice(voiceId);
-  /* Tanlangan ovoz ishlamasa (topilmadi / tarif cheklovi), zaxira ovozlar sinanadi */
-  const fallbacks = [
-    '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
-    'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
-    'pNInz6obpgDQGcFmaJgB', // Adam
-    'JBFqnCBsd6RMkjVDRZzb', // George
-  ];
-  const candidates = [...new Set([voice, ...fallbacks].filter(Boolean))];
-  let lastErr = 'ElevenLabs javob bermadi';
-  for (const v of candidates) {
-    const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
-      method: 'POST',
-      headers: {
-        'xi-api-key': EL_KEY,
-        'Content-Type': 'application/json',
-        Accept: 'audio/mpeg',
-      },
-      body: JSON.stringify({
-        text: spoken,
-        model_id: EL_MODEL,
-        ...(lang ? { language_code: lang } : {}),
-        output_format: 'mp3_44100_128',
-      }),
-    }).catch(() => null);
-    if (!res) { lastErr = 'ElevenLabs bilan aloqa uzildi'; continue; }
-    if (!res.ok) {
-      const err: any = await res.json().catch(() => null);
-      lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
-      /* ovoz topilmaganda keyingi nomzodga o'tamiz, boshqa xatoda to'xtaymiz */
-      if (res.status === 404 || res.status === 402 || /voice_not_found|voice.*not.*exist|unknown.*voice|payment|plan/i.test(lastErr)) continue;
-      break;
+  let lastErr = EL_KEY ? (elBlocked || 'ElevenLabs javob bermadi') : 'ELEVENLABS_API_KEY sozlanmagan';
+  if (EL_KEY && !elBlocked) {
+    const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
+    const voice = await resolveVoice(voiceId);
+    /* Tanlangan ovoz ishlamasa (topilmadi / tarif cheklovi), zaxira ovozlar sinanadi */
+    const fallbacks = [
+      '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
+      'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
+      'pNInz6obpgDQGcFmaJgB', // Adam
+      'JBFqnCBsd6RMkjVDRZzb', // George
+    ];
+    const candidates = [...new Set([voice, ...fallbacks].filter(Boolean))];
+    for (const v of candidates) {
+      const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
+        method: 'POST',
+        headers: {
+          'xi-api-key': EL_KEY,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text: spoken,
+          model_id: EL_MODEL,
+          ...(lang ? { language_code: lang } : {}),
+          output_format: 'mp3_44100_128',
+        }),
+      }).catch(() => null);
+      if (!res) { lastErr = 'ElevenLabs bilan aloqa uzildi'; continue; }
+      if (!res.ok) {
+        const err: any = await res.json().catch(() => null);
+        lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
+        /* Kalitda text_to_speech ruxsati yo'q — barcha ovozlar bir xil xato beradi */
+        if ((res.status === 401 || res.status === 403) && /permission/i.test(lastErr)) { elBlocked = lastErr; break; }
+        if (res.status === 404 || res.status === 402 || /voice_not_found|voice.*not.*exist|unknown.*voice|payment|plan/i.test(lastErr)) continue;
+        break;
+      }
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
+      cachedVoice = v;
+      return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
     }
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
-    cachedVoice = v;
-    return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
+  }
+  /* Zaxira: Gemini TTS — ElevenLabs kalitida ruxsat/tarif bo'lmasa ham ovoz chiqadi */
+  if (AI_KEY) {
+    try {
+      const fb = await geminiTts(spoken);
+      sb.from('bot_events').insert({
+        chat_id: 999999999999, kind: 'ai_voice_fallback',
+        detail: `gemini tts ok · el: ${lastErr}`.slice(0, 280), ok: true,
+      }).then(() => {}, () => {});
+      return fb;
+    } catch (e) {
+      lastErr = `${lastErr} | gemini: ${(e as Error)?.message ?? String(e)}`;
+    }
   }
   sb.from('bot_events').insert({
     chat_id: 999999999999, kind: 'ai_voice_error',

@@ -81,7 +81,7 @@ export default function Agent() {
       if (seq !== speakSeq.current) return;
       const b64 = String(r?.audioBase64 ?? '');
       if (!b64) throw new Error('ElevenLabs bo‘sh javob');
-      const el = new Audio(`data:audio/mpeg;base64,${b64}`);
+      const el = new Audio(`data:${String(r?.contentType ?? 'audio/mpeg')};base64,${b64}`);
       audio = el;
       const done = () => { if (audio === el) { audio = null; setSpeaking(null); } };
       el.onended = done;
