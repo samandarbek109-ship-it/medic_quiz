@@ -1479,16 +1479,28 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
     el.click();
   }, []);
 
+  /* Bir vaqtda bir nechta rasm/fayl tanlash mumkin — har biri ketma-ket yuboriladi.
+     Cheklov yo'q: xohlagancha rasm tanlab, bir bosishda jo'natish mumkin. */
   const pickFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.size > 20 * 1024 * 1024) { popup('Fayl 20MB dan oshmasligi kerak'); return; }
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
     setSheet(false);
-    const b64 = await fileToBase64(f);
-    const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('audio/') ? 'voice'
-      : f.type.startsWith('video/') ? 'video' : 'file';
-    await send({ body: f.name, kind, fileBase64: b64, mime: f.type });
     e.target.value = '';
+    const tooBig = files.filter((f) => f.size > 20 * 1024 * 1024);
+    const okFiles = files.filter((f) => f.size <= 20 * 1024 * 1024);
+    if (tooBig.length) popup(`${tooBig.length} ta fayl 20MB dan katta — o'tkazib yuborildi`);
+    if (!okFiles.length) return;
+    if (okFiles.length > 1) popup(`${okFiles.length} ta fayl yuborilmoqda…`);
+    for (const f of okFiles) {
+      try {
+        const b64 = await fileToBase64(f);
+        const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('audio/') ? 'voice'
+          : f.type.startsWith('video/') ? 'video' : 'file';
+        await send({ body: f.name, kind, fileBase64: b64, mime: f.type });
+      } catch (err: any) {
+        popup(err?.message ?? `«${f.name}» yuborilmadi`);
+      }
+    }
   }, [send]);
 
   /* ---------- ovoz / dumaloq video yozish ---------- */
@@ -2120,7 +2132,7 @@ export default function ChatPage({ role }: { role: 'student' | 'teacher' | 'admi
           </div>
         </>
       )}
-      <input ref={fileRef} type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx" hidden onChange={pickFile} />
+      <input ref={fileRef} type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx" multiple hidden onChange={pickFile} />
 
       {lightbox && (
         <div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-3" onClick={() => setLightbox(null)}>

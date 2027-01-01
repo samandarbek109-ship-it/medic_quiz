@@ -3163,3 +3163,68 @@ html[data-lookbg='1'] .list {
   border: 1px solid var(--tg-line);
   box-shadow: var(--tg-shadow);
 }
+
+/* ── «Ustoz AI» — toza savol oynasi (faqat savol yozish joyi) ── */
+.ai-clean { position: relative; }
+.ai-clean .agent-bubble {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 16px 16px 16px 4px;
+  font-size: 14px;
+  line-height: 1.55;
+  background: var(--tg-surface);
+  border: 1px solid var(--aura-glass-line);
+  box-shadow: var(--tg-shadow);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ai-clean .agent-bubble.mine {
+  border-radius: 16px 16px 4px 16px;
+  background: var(--tg-accent);
+  color: #fff;
+  border-color: transparent;
+}
+.ai-clean-bar {
+  background: transparent;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+.ai-clean-bar .composer-input {
+  border-radius: 22px;
+  padding: 11px 14px;
+  font-size: 14.5px;
+  background: var(--tg-surface);
+  border: 1px solid var(--aura-glass-line);
+  box-shadow: var(--tg-shadow);
+}
+.ai-clean-bar .composer-fab,
+.ai-clean-bar .composer-mic {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+/* ── Fon toza ko'rinsin: ustidagi bezak/shovqin qatlamlari o'chadi ── */
+html[data-fon-clean='1'] .aura-app::before,
+html[data-fon-clean='1'] .aura-app::after,
+html[data-fon-clean='1'] .app-bg,
+html[data-fon-clean='1'] .bg-blobs,
+html[data-fon-clean='1'] .bg-noise { display: none !important; }
+
+/* Karta va sirtlar fondan biroz ajralib tursin — fon esa aniq ko'rinsin */
+html[data-fon-clean='1'] .card,
+html[data-fon-clean='1'] .card-flat,
+html[data-fon-clean='1'] .list {
+  background: color-mix(in srgb, var(--tg-sec) 88%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+html[data-fon-clean='1'] .tg-header {
+  background: transparent !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}

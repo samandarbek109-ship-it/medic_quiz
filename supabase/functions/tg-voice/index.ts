@@ -47,7 +47,10 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const body = await req.json().catch(() => ({}));
-    await verify(body.initData ?? req.headers.get('x-telegram-init-data') ?? '');
+    /* bot (x-bot-key) yoki ilova (initData) — ikkalasi ham qabul qilinadi */
+    const botKey = req.headers.get('x-bot-key') ?? '';
+    const fromBot = !!BOT && botKey === BOT;
+    if (!fromBot) await verify(body.initData ?? req.headers.get('x-telegram-init-data') ?? '');
     const audio = String(body.audioBase64 ?? '').replace(/^data:[^,]+,/, '');
     const mime = String(body.mime ?? 'audio/webm').split(';')[0];
     if (!audio) throw new Error('audioBase64 kerak');
