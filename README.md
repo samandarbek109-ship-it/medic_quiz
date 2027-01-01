@@ -67,6 +67,33 @@ Supabase secrets (Project Settings → Edge Functions → Secrets):
 
 Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-bot`
 
+### Ikkinchi bot — multimodal AI yordamchi (`tg-me`)
+
+@Vazifa_tashlaymanbot (`BOT_TOKEN_2`) to‘liq multimodal AI yordamchiga ulangan:
+
+- **Matn** — suhbat xotirasi bilan (o‘zbek/arab tili);
+- **Rasm / stiker / image document** — `image_url` orqali tahlil;
+- **Ovozli xabar / audio / video-note** — avval transkripsiya, keyin javob;
+- **Hujjat** — TXT/MD/JSON/CSV/kod va PDF.
+
+AI provayderi: OpenAI-mos `https://freemodel.in/v1/chat/completions`, model
+`deepseek-v4.1-flash-1017`. FreeModel hisobi tasdiqlanmaguncha yoki xatolik
+bersa, mavjud `AI_API_KEY` (Gemini) zaxira sifatida avtomatik ishlaydi.
+
+| Secret | Vazifasi |
+|---|---|
+| `BOT_TOKEN_2` | Ikkinchi bot tokeni |
+| `FREEMODEL_IN_API_KEY` | FreeModel API kaliti |
+| `BOT2_AI_BASE_URL` | `https://freemodel.in/v1` |
+| `BOT2_AI_MODEL` | `deepseek-v4.1-flash-1017` |
+| `BOT2_VISION_MODEL` | Rasm tahlili modeli (ixtiyoriy) |
+| `BOT2_WEBHOOK_SECRET` | `tg-me` webhook imzosi (asosiy botdan alohida) |
+
+Webhook: `https://eskydtbogeafushwwhtm.supabase.co/functions/v1/tg-me`
+(`GET .../tg-me?boot=1` — webhook va bot profilini qayta o‘rnatish).
+Suhbatlar `ai_messages` da `bot='tg-me'` bilan asosiy botdan ajratilgan
+(`supabase/migrations/0012_bot2_multimodal_ai.sql`).
+
 **v24 (2026-12-31):**
 
 - Bot matnlari tozalandi — xom `<b>`/`\n`/`**` belgilar endi chiqmaydi
