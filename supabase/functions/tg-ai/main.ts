@@ -75,6 +75,7 @@ function plain(text: string): string {
     .replace(/^#{1,6}\s+/gm, '').replace(/`{1,3}/g, '').replace(/^\s*[-*]\s+/gm, '• ').trim();
 }
 async function history(telegramId: number, limit = 16): Promise<Msg[]> {
+  if (!telegramId) return [];
   const { data } = await sb.from('ai_messages').select('role,content').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(limit);
   return (data ?? []).reverse().map((m: any) => ({ role: m.role, content: m.content }));
@@ -381,6 +382,11 @@ async function runPlan(me: any, p: Plan, stats?: string): Promise<string> {
 async function chat(body: any, telegramId: number, name?: string) {
   const text = String(body.text ?? '').trim();
   if (!text) throw new HttpError(400, 'text kerak');
+  /* ichki chaqiruv (telegramId=0): tarix yozilmaydi, kontekst yo‘q, amal yo‘q */
+  if (!telegramId) {
+    const ans = await askAI([{ role: 'user', content: text }]);
+    return { answer: String(ans ?? '').slice(0, 3800) };
+  }
   if (/^\/(reset|tozala|yangi)$/i.test(text)) {
     await sb.from('ai_messages').delete().eq('telegram_id', telegramId);
     return { answer: '🧹 Suhbat tozalandi. Yangi savolingizni yozing.' };
@@ -556,9 +562,10 @@ export default async function handle(req: Request): Promise<Response> {
     let telegramId = 0;
     let name: string | undefined;
     if (BOT_TOKEN && botKey === BOT_TOKEN) {
-      telegramId = Number(body.telegramId ?? 0);
+      /* Bot kaliti bilan kelgan ichki chaqiruvlar (diagramma, test tuzish) —
+         telegramId 0 ham bo‘lishi mumkin (foydalanuvchiga bog‘lanmagan AI vazifa). */
+      telegramId = Number(body.telegramId ?? 0) || 0;
       name = body.name;
-      if (!telegramId) throw new HttpError(400, 'telegramId kerak');
     } else if (initData) {
       const tg = await verifyInitData(initData);
       telegramId = Number(tg.id ?? 0);
