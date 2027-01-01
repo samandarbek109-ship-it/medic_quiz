@@ -3671,6 +3671,85 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('diag') === 'vision' || reqUrl.searchParams.get('diag') === 'audio') {
+      const lines: string[] = [];
+      const ak = Deno.env.get('AI_API_KEY') ?? '';
+      const model = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
+      const base = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
+      lines.push(`model:${model} key:${ak ? 'bor' : 'YOQ'}`);
+      if (reqUrl.searchParams.get('diag') === 'vision') {
+        /* grafik rasm (quickchart) → matn savol bilan birga AI ga yuboramiz */
+        const chart = `https://quickchart.io/chart?c=${encodeURIComponent('{type:"bar",data:{labels:["olma","anor","uzum"],datasets:[{label:"soni",data:[3,7,5]}]}}')}&format=png&w=420&h=260&bkg=white`;
+        const imgRes = await fetch(chart);
+        const imgBuf = new Uint8Array(await imgRes.arrayBuffer());
+        lines.push(`chart: ${imgRes.status} ${imgBuf.length}b`);
+        const b64 = btoa(String.fromCharCode(...imgBuf));
+        const dataUrl = `data:image/png;base64,${b64}`;
+        // 1) OpenAI-mos format
+        try {
+          const t0 = Date.now();
+          const r = await fetch(`${base}/chat/completions`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ak}` },
+            body: JSON.stringify({ model, max_tokens: 200, messages: [{ role: 'user', content: [
+              { type: 'text', text: 'Bu grafikda qaysi meva eng ko‘p? Bir so‘z bilan javob ber.' },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ] }] }),
+          });
+          const j: any = await r.json().catch(() => null);
+          lines.push(`openai-vision: ${r.status} ${Date.now() - t0}ms → ${cut(String(j?.choices?.[0]?.message?.content ?? j?.error?.message ?? ''), 200)}`);
+        } catch (e) { lines.push(`openai-vision xato: ${cut(String(e), 120)}`); }
+        // 2) Gemini native format
+        try {
+          const t0 = Date.now();
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [
+              { text: 'Bu grafikda qaysi meva eng ko‘p? Bir so‘z bilan javob ber.' },
+              { inline_data: { mime_type: 'image/png', data: b64 } },
+            ] }], generationConfig: { temperature: 0, maxOutputTokens: 200 } }),
+          });
+          const j: any = await r.json().catch(() => null);
+          const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
+          lines.push(`native-vision: ${r.status} ${Date.now() - t0}ms → ${cut(txt || String(j?.error?.message ?? ''), 200)}`);
+        } catch (e) { lines.push(`native-vision xato: ${cut(String(e), 120)}`); }
+      } else {
+        /* ovoz: kichik mp3 namunani yuklab, matnga o‘girishni sinaymiz */
+        const sample = reqUrl.searchParams.get('src') ?? 'https://download.samplelib.com/mp3/sample-3s.mp3';
+        try {
+          const t0 = Date.now();
+          const ares = await fetch(sample);
+          const abuf = new Uint8Array(await ares.arrayBuffer());
+          lines.push(`sample: ${ares.status} ${abuf.length}b ${ares.headers.get('content-type') ?? ''}`);
+          const b64 = btoa(String.fromCharCode(...abuf.slice(0, 600000)));
+          try {
+            const t1 = Date.now();
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts: [
+                { text: 'Bu ovozli xabarni so‘zma-so‘z matnga o‘gir (faqat transkripsiya).' },
+                { inline_data: { mime_type: 'audio/mpeg', data: b64 } },
+              ] }], generationConfig: { temperature: 0, maxOutputTokens: 400 } }),
+            });
+            const j: any = await r.json().catch(() => null);
+            const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
+            lines.push(`native-audio: ${r.status} ${Date.now() - t1}ms → ${cut(txt || String(j?.error?.message ?? ''), 300)}`);
+          } catch (e) { lines.push(`native-audio xato: ${cut(String(e), 120)}`); }
+          try {
+            const t2 = Date.now();
+            const r = await fetch(`${base}/chat/completions`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ak}` },
+              body: JSON.stringify({ model, max_tokens: 300, messages: [{ role: 'user', content: [
+                { type: 'text', text: 'Bu ovozli xabarni matnga o‘gir (faqat transkripsiya).' },
+                { type: 'input_audio', input_audio: { data: b64, format: 'mp3' } },
+              ] }] }),
+            });
+            const j: any = await r.json().catch(() => null);
+            lines.push(`openai-audio: ${r.status} ${Date.now() - t2}ms → ${cut(String(j?.choices?.[0]?.message?.content ?? j?.error?.message ?? ''), 300)}`);
+          } catch (e) { lines.push(`openai-audio xato: ${cut(String(e), 120)}`); }
+        } catch (e) { lines.push(`sample xato: ${cut(String(e), 120)}`); }
+      }
+      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('diag') === 'media') {
       const lines: string[] = [];
       const ak = Deno.env.get('AI_API_KEY') ?? '';
