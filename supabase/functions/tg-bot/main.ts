@@ -728,9 +728,14 @@ const RUN_STALE_MS = 90 * 1000;
 async function quizLocked(chatId: number): Promise<{ id: string; lesson_no: number | null } | null> {
   try {
     const { data } = await sb.from('quiz_runs')
-      .select('id,created_at,heartbeat_at,lesson_no').eq('chat_id', chatId).eq('status', 'active')
+      .select('id,created_at,heartbeat_at,lesson_no,next_at').eq('chat_id', chatId).eq('status', 'active')
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (!data) return null;
+    /* navbat kutayotgan bo'lsa (next_at kelajakda) — run tirik, uzun savol ham «o'lik» sanalmaydi */
+    const nx = (data as any).next_at ? new Date((data as any).next_at).getTime() : 0;
+    if (nx && nx > Date.now() - RUN_STALE_MS) {
+      return { id: (data as any).id, lesson_no: (data as any).lesson_no ?? null };
+    }
     const hb = (data as any).heartbeat_at ? new Date((data as any).heartbeat_at).getTime() : 0;
     const created = new Date((data as any).created_at ?? 0).getTime();
     const dead = hb ? Date.now() - hb > RUN_STALE_MS : Date.now() - created > RUN_TTL_MS;
@@ -1237,31 +1242,11 @@ async function rewardReferrer(friendId: number): Promise<void> {
 }
 
 /** to'plamdagi hamma savolga javob berilgan bo'lsa — reytingni guruhga yuboradi */
-async function maybeFinishRun(chatId: number, questionId: string) {
-  try {
-    const { data: runs } = await sb.from('quiz_runs')
-      .select('id,question_ids,total,sent_count,reported,status').eq('chat_id', chatId)
-      .in('status', ['active', 'done']).eq('reported', false)
-      .order('created_at', { ascending: false }).limit(6);
-    for (const r of runs ?? []) {
-      const ids: string[] = (Array.isArray((r as any).question_ids) ? (r as any).question_ids : []).map(String);
-      if (!ids.includes(questionId)) continue;
-      const lastId = ids[ids.length - 1];
-      const sent = Number((r as any).sent_count ?? 0);
-      if (String((r as any).status) === 'active' && !(sent >= ids.length && questionId === lastId)) {
-        /* test hali ketmoqda — yakunlashni navbat o'zi qiladi */
-        return;
-      }
-      const { data: ans } = await sb.from('quiz_answers')
-        .select('question_id').eq('chat_id', chatId).eq('run_id', (r as any).id).limit(2000);
-      const done = new Set((ans ?? []).map((a: any) => String(a.question_id)));
-      if (String((r as any).status) === 'active') return; /* navbat finishRun qiladi */
-      if (done.has(lastId) || done.size >= ids.length) {
-        await finishRun({ id: (r as any).id, chat_id: chatId }, ids);
-      }
-      return;
-    }
-  } catch { /* jim */ }
+/* Testni yakunlash navbatning o'zida (sendStep → finishRun) bo'ladi: shu bilan
+   savol-javob kelishi bilan qo'shimcha yozuv urinishlari bo'lmaydi va natija
+   aynan bir marta, aynan shu test savollari bo'yicha chiqadi. */
+async function maybeFinishRun(_chatId: number, _questionId: string) {
+  /* ataylab bo'sh — yakunlash navbatda (cron=quiztick / fon vazifasi) */
 }
 
 /* ---------------- savol-javob yozish (❓ Savol tugma) ----------------
@@ -4125,10 +4110,12 @@ export default async function handle(req: Request): Promise<Response> {
     /* osilib qolgan testlarni yopish (navbat yurituvchisi o'lgan bo'lsa) */
     if (reqUrl.searchParams.get('cron') === 'quizreap') {
       const { data: stale } = await sb.from('quiz_runs')
-        .select('id,chat_id,question_ids,sent_count,total,reported,created_at,heartbeat_at')
+        .select('id,chat_id,question_ids,sent_count,total,reported,created_at,heartbeat_at,next_at')
         .eq('status', 'active').order('created_at', { ascending: false }).limit(20);
       let closed = 0;
       for (const r of stale ?? []) {
+        const nx = (r as any).next_at ? new Date((r as any).next_at).getTime() : 0;
+        if (nx && nx > Date.now() - 120_000) continue;   /* navbatda — hali tirik */
         const hb = (r as any).heartbeat_at ? new Date((r as any).heartbeat_at).getTime() : new Date((r as any).created_at).getTime();
         if (Date.now() - hb < 120_000) continue;   /* hali tirik — tegilmaydi */
         const ids: string[] = (Array.isArray((r as any).question_ids) ? (r as any).question_ids : []).map(String);
