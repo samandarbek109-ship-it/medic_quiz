@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v31';
+export const version = 'v32';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -114,7 +114,7 @@ async function sendVoiceText(chatId: number, text: string, replyTo?: number): Pr
     const r: any = await fetch(`${FN}/tg-ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
-      body: JSON.stringify({ action: 'tts', telegramId: 0, text: clean.slice(0, 2400) }),
+      body: JSON.stringify({ action: 'tts', telegramId: chatId, text: clean.slice(0, 2400) }),
     }).then((x) => x.json().catch(() => null)).catch(() => null);
     const b64 = String(r?.data?.audioBase64 ?? '');
     if (!r?.ok || !b64) {
@@ -198,17 +198,17 @@ async function aiVision(payload: Record<string, unknown>): Promise<string | null
   } catch { return null; }
 }
 
-/** ovozli xabar → matn (STT): Telegram faylini yuklab, Gemini'ga yuboramiz */
+/** ovozli xabar → matn (STT): Telegram faylini yuklab, Gemini → ElevenLabs orqali matnga */
 async function sttFromTelegram(fileId: string): Promise<string> {
   try {
     const f: any = await api('getFile', { file_id: fileId });
     const fp = String(f?.result?.file_path ?? '');
-    if (!fp) return '';
-    const bin = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
-    if (!bin.ok) return '';
+    if (!fp) { logEvt(null, 'voice_stt_error', 'getFile: file_path yo‘q', false); return ''; }
+    const bin = await fetch(`https://api.telegram.org/file/bot${BOT}/${fp}`);
+    if (!bin.ok) { logEvt(null, 'voice_stt_error', `fayl yuklanmadi (${bin.status})`, false); return ''; }
     const buf = new Uint8Array(await bin.arrayBuffer());
-    /* 4MB dan katta ovozni Gemini'ga yubormaymiz */
-    if (buf.length > 4_000_000) return '';
+    /* 4MB dan katta ovozni yubormaymiz */
+    if (buf.length > 4_000_000) { logEvt(null, 'voice_stt_error', 'ovoz 4MB dan katta', false); return ''; }
     let binStr = '';
     const chunk = 0x8000;
     for (let i = 0; i < buf.length; i += chunk) {
@@ -222,9 +222,18 @@ async function sttFromTelegram(fileId: string): Promise<string> {
       body: JSON.stringify({ action: 'stt', telegramId: 0, audioBase64: b64, mime }),
     }).catch(() => null);
     const j: any = await r?.json().catch(() => null);
-    if (j?.ok) return String(j.data?.text ?? '').trim();
+    if (j?.ok && String(j.data?.text ?? '').trim()) return String(j.data.text).trim();
+    /* zaxira: ElevenLabs Scribe */
+    const r2 = await fetch(`${FN}/tg-ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
+      body: JSON.stringify({ action: 'el_stt', telegramId: 0, audioBase64: b64, mime }),
+    }).catch(() => null);
+    const j2: any = await r2?.json().catch(() => null);
+    if (j2?.ok && String(j2.data?.text ?? '').trim()) return String(j2.data.text).trim();
+    logEvt(null, 'voice_stt_error', cut(`${j?.error ?? 'Gemini bo‘sh'} | ${j2?.error ?? 'Scribe bo‘sh'}`, 200), false);
     return '';
-  } catch { return ''; }
+  } catch (e) { logEvt(null, 'voice_stt_error', cut(String(e), 200), false); return ''; }
 }
 
 /** rasmni yuklab, base64 qilib qaytaradi (vision uchun) */
@@ -233,7 +242,7 @@ async function imageBase64(fileId: string): Promise<{ b64: string; mime: string 
     const f: any = await api('getFile', { file_id: fileId });
     const fp = String(f?.result?.file_path ?? '');
     if (!fp) return null;
-    const bin = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
+    const bin = await fetch(`https://api.telegram.org/file/bot${BOT}/${fp}`);
     if (!bin.ok) return null;
     const buf = new Uint8Array(await bin.arrayBuffer());
     if (buf.length > 6_000_000) return null;
@@ -3168,7 +3177,7 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
         const f = await api('getFile', { file_id: fileId });
         const filePath = f?.result?.file_path;
         if (filePath) {
-          const bin = await fetch(`https://api.telegram.org/bot${BOT}/${filePath}`);
+          const bin = await fetch(`https://api.telegram.org/file/bot${BOT}/${filePath}`);
           if (bin.ok) {
             const bytes = new Uint8Array(await bin.arrayBuffer());
             const ext = filePath.split('.').pop() || 'jpg';
@@ -3233,7 +3242,7 @@ async function captureSubmission(msg: any, chatId: number, prof: any): Promise<b
       const f: any = await api('getFile', { file_id: fileId });
       const fp = String(f?.result?.file_path ?? '');
       if (fp) {
-        const bin = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
+        const bin = await fetch(`https://api.telegram.org/file/bot${BOT}/${fp}`);
         if (bin.ok) {
           const bytes = new Uint8Array(await bin.arrayBuffer());
           const ext = fp.split('.').pop() || 'bin';
