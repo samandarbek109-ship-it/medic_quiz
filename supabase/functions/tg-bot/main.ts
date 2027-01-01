@@ -4210,6 +4210,58 @@ export default async function handle(req: Request): Promise<Response> {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
+    if (reqUrl.searchParams.get('selftest') === 'mm') {
+      const lines: string[] = [];
+      /* 1) rasm → vision roundtrip (chart PNG) */
+      try {
+        const chart = `https://quickchart.io/chart?w=420&h=260&bkg=white&c=${encodeURIComponent('{type:"bar",data:{labels:["olma","anor"],datasets:[{data:[3,9]}]}}')}`;
+        const ir = await fetch(chart);
+        const ib = new Uint8Array(await ir.arrayBuffer());
+        lines.push(`chart_png:${ir.status} ${ib.length}b`);
+        const v = await aiX('vision', {
+          telegramId: 0, name: 'selftest', text: 'Qaysi meva ko‘proq? Bir so‘z.',
+          imageBase64: b64of(ib), mime: 'image/png', classify: 'receipt',
+        });
+        lines.push(`vision:ok=${v.ok} → ${cut(String(v.data?.answer ?? v.error ?? ''), 160).replace(/\n/g, ' ')}`);
+      } catch (e) { lines.push(`vision xato: ${cut(String(e), 140)}`); }
+      /* 2) ovoz → stt roundtrip */
+      try {
+        const ar = await fetch('https://download.samplelib.com/mp3/sample-3s.mp3');
+        const ab = new Uint8Array(await ar.arrayBuffer());
+        lines.push(`audio:${ar.status} ${ab.length}b`);
+        const t = await aiX('stt', { telegramId: 0, audioBase64: b64of(ab.slice(0, 500000)), mime: 'audio/mpeg' });
+        lines.push(`stt:ok=${t.ok} → ${cut(String(t.data?.text ?? t.error ?? ''), 160).replace(/\n/g, ' ')}`);
+      } catch (e) { lines.push(`stt xato: ${cut(String(e), 140)}`); }
+      /* 3) diagramma DOT → AI → quickchart */
+      try {
+        const ask = 'Sen o‘quv diagrammalari chizuvchi yordamchisan. MAVZU: izofa (arab tili). ' +
+          'Shu mavzu bo‘yicha Graphviz DOT kodi tuz. FAQAT DOT: digraph G { ... } ' +
+          'graph [rankdir=TB]; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", color="#4a6fa5"]; ' +
+          'edge [color="#4a6fa5"]; 6-12 tugun, lotin nomlari n1,n2, yorliqlar qisqa o‘zbekcha.';
+        const aiRes = await ai('chat', { telegramId: 0, name: 'diagram', text: ask });
+        const m = String(aiRes ?? '').match(/digraph[\s\S]*\{[\s\S]*\}/i);
+        const dot = m ? m[0].slice(0, 3000) : '';
+        lines.push(`dot_ai:${dot ? `bor(${dot.length}b)` : 'YOQ'}`);
+        if (dot) {
+          const qr = await fetch(`https://quickchart.io/graphviz?format=png&w=900&h=640&graph=${encodeURIComponent(dot)}`);
+          const qb = new Uint8Array(await qr.arrayBuffer());
+          lines.push(`dot_png:${qr.status} ${qb.length}b ${qr.headers.get('content-type') ?? ''}`);
+        }
+      } catch (e) { lines.push(`diagram xato: ${cut(String(e), 140)}`); }
+      /* 4) rasm generatsiya (pollinations flux) */
+      try {
+        const pr = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent('flat vector educational illustration of an apple tree, clean bright colors, no text')}?width=768&height=768&model=flux&nologo=true&seed=5`);
+        const pb = new Uint8Array(await pr.arrayBuffer());
+        lines.push(`img_gen:${pr.status} ${pb.length}b ${pr.headers.get('content-type') ?? ''}`);
+      } catch (e) { lines.push(`img xato: ${cut(String(e), 140)}`); }
+      /* 5) jadvallar mavjudmi */
+      try {
+        const r1: any = await sb.from('bot_referrals').select('id', { count: 'exact', head: true });
+        const r2: any = await sb.from('bot_media').select('id', { count: 'exact', head: true });
+        lines.push(`bot_referrals:${r1.error ? 'XATO ' + r1.error.message : 'ok'} bot_media:${r2.error ? 'XATO ' + r2.error.message : 'ok'}`);
+      } catch (e) { lines.push(`tables xato: ${cut(String(e), 120)}`); }
+      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('cron') === 'promo') {
       const res = await promoBroadcast(false);
       return new Response(`cron promo: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
