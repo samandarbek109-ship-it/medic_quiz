@@ -612,9 +612,11 @@ async function quizUnlock(chatId: number) {
   } catch { /* jim */ }
 }
 
-/** faol run holati: 'active' | 'stopped' | 'done' | '' */
+/** faol run holati: 'active' | 'stopped' | 'done'.
+ *  runId bo'lmasa (insert id qaytarmadi) — 'active' qaytaramiz: test baribir
+ *  yuborilsin, tekshiruvsiz to'xtab qolmasin. */
 async function quizRunStatus(runId: string): Promise<string> {
-  if (!runId) return '';
+  if (!runId) return 'active';
   try {
     const { data } = await sb.from('quiz_runs').select('status').eq('id', runId).maybeSingle();
     return String((data as any)?.status ?? '');
@@ -624,6 +626,7 @@ async function quizRunStatus(runId: string): Promise<string> {
 /** savollar orasidagi kutish: har ~2.5 soniyada run holatini tekshiradi va
  *  heartbeat yozadi. true — davom etamiz, false — test to'xtatildi. */
 async function quizWait(runId: string, ms: number): Promise<boolean> {
+  if (!runId) { await sleep(ms); return true; }
   const end = Date.now() + ms;
   let beatAt = Date.now();
   while (Date.now() < end) {
