@@ -3750,6 +3750,48 @@ export default async function handle(req: Request): Promise<Response> {
       }
       return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
+    if (reqUrl.searchParams.get('diag') === 'voiceid') {
+      const lines: string[] = [];
+      const ak = Deno.env.get('AI_API_KEY') ?? '';
+      const model = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
+      lines.push(`AI_SYSTEM_env:${Deno.env.get('AI_SYSTEM') ? 'bor' : 'yoq'}`);
+      const { data: ab } = await sb.from('audio_books').select('title,file_id,kind').eq('kind', 'voice').order('created_at', { ascending: false }).limit(1).maybeSingle();
+      lines.push(`voice_row:${ab ? String(ab.title) : 'yoq'}`);
+      if (ab?.file_id) {
+        const f: any = await api('getFile', { file_id: ab.file_id });
+        const fp = String(f?.result?.file_path ?? '');
+        lines.push(`file_path:${fp || 'yoq'}`);
+        if (fp) {
+          const bin: any = await fetch(`https://api.telegram.org/bot${BOT}/${fp}`);
+          const buf = new Uint8Array(await bin.arrayBuffer());
+          lines.push(`bytes:${buf.length} mime:${bin.headers.get('content-type') ?? '-'}`);
+          const b64 = btoa(String.fromCharCode(...buf.slice(0, 900000)));
+          const mime = /\.oga$|\.ogg$/i.test(fp) ? 'audio/ogg' : /\.mp3$/i.test(fp) ? 'audio/mpeg' : 'audio/ogg';
+          const t0 = Date.now();
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${ak}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [
+              { text: 'Bu ovozli xabarni so‘zma-so‘z matnga o‘gir (faqat transkripsiya).' },
+              { inline_data: { mime_type: mime, data: b64 } },
+            ] }], generationConfig: { temperature: 0, maxOutputTokens: 300 } }),
+          });
+          const j: any = await r.json().catch(() => null);
+          const txt = (j?.candidates?.[0]?.content?.parts ?? []).map((x: any) => x?.text ?? '').join(' ');
+          lines.push(`stt_${mime}: ${r.status} ${Date.now() - t0}ms → ${cut(txt || String(j?.error?.message ?? ''), 300)}`);
+        }
+      }
+      /* DOT render sinovi (o‘zbekcha yorliqlar bilan) */
+      const dot = 'digraph G { rankdir=LR; node [shape=box, style="rounded,filled", fillcolor="#eef4ff", fontname="Arial"]; a [label="مبتدأ (ega)"]; b [label="خبر (kesim)"]; c [label="izofa"]; a -> b [label="حكم"]; b -> c; }';
+      const qc = await fetch(`https://quickchart.io/graphviz?format=png&w=900&h=620&graph=${encodeURIComponent(dot)}`);
+      const qb = new Uint8Array(await qc.arrayBuffer());
+      lines.push(`dot: ${qc.status} ${qb.length}b ${qc.headers.get('content-type') ?? ''}`);
+      /* pollinations rasm sinovi */
+      const t1 = Date.now();
+      const pi = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent('flat educational illustration of a red apple on white background, clean, no text')}?width=768&height=768&nologo=true&seed=7`);
+      const pb = new Uint8Array(await pi.arrayBuffer());
+      lines.push(`poll: ${pi.status} ${Date.now() - t1}ms ${pb.length}b ${pi.headers.get('content-type') ?? ''}`);
+      return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (reqUrl.searchParams.get('diag') === 'media') {
       const lines: string[] = [];
       const ak = Deno.env.get('AI_API_KEY') ?? '';
