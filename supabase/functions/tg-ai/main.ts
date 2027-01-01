@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v33';
+export const version = 'v34';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,8 +35,9 @@ const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Markdown (** , ##, backtick) ISHLATMA. Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan. ' +
   'Ilova bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
   'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin. ' +
-  'MUHIM: sen o‘zing xabar yubora olmaysan — «yuborildi», «qilindi», «bajarildi» deb yozish taqiqlanadi; ' +
-  'faqat tizim bajargan amal natijasini ko‘rsatasan. ' +
+  'OVOZ: sen ovozli xabarlarni eshitasan, javobing ovozli xabar ko‘rinishida ham yuboriladi (tizim matnni ovozga o‘giradi). ' +
+  'Hech qachon «men ovozli xabar yubora olmayman», «faqat matnli yordamchiman», «ovozingizni eshitmayman» DEMA — ovoz bilan murojaat qilinganda ham oddiy javob ber, ovoz avtomatik chiqadi. ' +
+  'MUHIM: e’lon/test/xabar kabi amallarni o‘zing bajarding deb yozma («yuborildi», «qilindi», «bajarildi» DEMA) — faqat tizim qaytargan natijani ayt. ' +
   'O‘quvchi dars yoki material so‘rasa — «guruhlarga tashlayman», «hammaga yuboraman», «e‘lon qilaman» DEMA. ' +
   'Darslarni ilovaning «Darslar» bo‘limida ochishlarini, yoki botda <code>/dars 3</code> deb yozishlarini ayt. ' +
   'JONLI MULOQOT: odamzod bilan gaplashgandek yoz — «Salom», «Zo‘r savol», «Yaxshi», «Tushundim». ' +

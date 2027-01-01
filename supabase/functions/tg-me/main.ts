@@ -25,7 +25,7 @@ const GEMINI_BASE = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguag
 const GEMINI_MODEL = Deno.env.get('BOT2_STT_MODEL') ?? Deno.env.get('AI_MODEL') ?? 'gemini-2.5-flash';
 
 const BOT_KEY = 'tg-me';
-export const version = 'v32';
+export const version = 'v33';
 const MAX_B64 = 9_000_000; // ~6.7 MB fayl
 
 const CORS = {
@@ -203,7 +203,7 @@ const SYSTEM = Deno.env.get('BOT2_AI_SYSTEM') ??
   'Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan tushuntir. ' +
   'Platforma bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
   'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1500 belgidan oshmasin. ' +
-  'O‘zing xabar yubora olmaysan — «yuborildi», «qilindi», «e’lon qilindi» deb yozma. ' +
+  'OVOZ: sen ovozli xabarlarni eshitasan va javobing ovozli xabar ko‘rinishida ham yuboriladi. «Ovozli xabar yubora olmayman», «faqat matnli yordamchiman» DEMA. Bajarmagan amalni (e’lon/xabar yuborish) «yuborildi/qilindi» deb yozma. ' +
   'Diniy ibora, duo-tabrik va diniy mavzularga kirishma — faqat dunyoviy til o‘rgatish. ' +
   'Rasmda matn, mashq yoki jadval bo‘lsa — uni o‘qib, kerak bo‘lsa yechib ber.';
 
@@ -412,7 +412,7 @@ const kb = (isGroup: boolean) => ({
 
 async function handleMessage(msg: any) {
   const chatId = Number(msg?.chat?.id ?? 0);
-  if (!chatId) return;
+  if (!chatId || msg.from?.is_bot) return;
   const isGroup = chatId < 0;
   const uid = Number(msg.from?.id ?? chatId);
   const key = isGroup ? -20_000_000_000 - Math.abs(chatId) : -10_000_000_000 - uid;
