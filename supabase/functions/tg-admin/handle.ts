@@ -3,7 +3,7 @@
 // tg-api bilan bir xil autentifikatsiya (Telegram initData HMAC-SHA256).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v5-tenant';
+export const version = 'v28';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',

@@ -3,7 +3,7 @@
 // Kichik va tez: bitta so'rov — bitta javob (og'ir join yo'q).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v27';
+export const version = 'v28';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
