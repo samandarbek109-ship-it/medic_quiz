@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v32';
+export const version = 'v33';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -3104,6 +3104,7 @@ async function answerMedia(msg: any, chatId: number, prof: any, staff = false): 
       allow_sending_without_reply: true,
       disable_web_page_preview: true,
     });
+    if (ans) await sendVoiceText(chatId, ans, msg.message_id);
     logEvt(chatId, 'vision', cap ? cut(cap, 80) : 'rasm', !!ans);
     return true;
   }

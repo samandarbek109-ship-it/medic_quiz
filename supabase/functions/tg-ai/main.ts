@@ -3,7 +3,7 @@
 // Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v31';
+export const version = 'v32';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -167,14 +167,15 @@ async function elevenTts(text: string, voiceId?: string): Promise<Record<string,
   const spoken = cleanSpeech(text).slice(0, 2400);
   if (!spoken) throw new HttpError(400, 'O‘qish uchun matn yo‘q');
   const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
-  let voice = await resolveVoice(voiceId);
-  /* /v1/voices ishlamasa: avval Infinity/Default, keyin klassik ovozlar */
-  const candidates = voice ? [voice] : [
+  const voice = await resolveVoice(voiceId);
+  /* Tanlangan ovoz ishlamasa (topilmadi / tarif cheklovi), zaxira ovozlar sinanadi */
+  const fallbacks = [
     '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
     'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
     'pNInz6obpgDQGcFmaJgB', // Adam
     'JBFqnCBsd6RMkjVDRZzb', // George
   ];
+  const candidates = [...new Set([voice, ...fallbacks].filter(Boolean))];
   let lastErr = 'ElevenLabs javob bermadi';
   for (const v of candidates) {
     const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
@@ -196,12 +197,12 @@ async function elevenTts(text: string, voiceId?: string): Promise<Record<string,
       const err: any = await res.json().catch(() => null);
       lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
       /* ovoz topilmaganda keyingi nomzodga o'tamiz, boshqa xatoda to'xtaymiz */
-      if (/voice_not_found|voice.*not.*exist|unknown.*voice|404/i.test(lastErr)) continue;
+      if (res.status === 404 || res.status === 402 || /voice_not_found|voice.*not.*exist|unknown.*voice|payment|plan/i.test(lastErr)) continue;
       break;
     }
     const buf = new Uint8Array(await res.arrayBuffer());
     if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
-    if (!voice) cachedVoice = v;
+    cachedVoice = v;
     return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
   }
   sb.from('bot_events').insert({
