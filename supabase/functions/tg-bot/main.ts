@@ -25,7 +25,7 @@ import { RULE_Q } from './seed.ts';
 import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 
-export const version = 'v27';
+export const version = 'v28';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';

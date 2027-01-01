@@ -4,7 +4,7 @@
 // har bir so'rov initData bilan tasdiqlanadi va rol bo'yicha cheklanadi.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v27';
+export const version = 'v28';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
