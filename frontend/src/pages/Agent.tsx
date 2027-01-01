@@ -1,13 +1,16 @@
 // «Ustoz AI» — ilova ichidagi savol oynasi.
 // Ataylab sodda: faqat savol yozish joyi va suhbat. Ortiqcha panel, buyruq
 // ro'yxati, maslahat chiplari yo'q — foydalanuvchi yozadi, AI javob beradi.
+// Ovoz: ElevenLabs (tg-ai action=tts), kalit yo'q/xato bo'lsa — brauzer TTS.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../lib/api';
 import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
 type Msg = { role: 'user' | 'assistant'; content: string; at: number };
 
-/** ovozni matnga (STT) — tg-voice */
+let audio: HTMLAudioElement | null = null;
+
+/** ovozni matnga (STT) — Gemini (tg-voice), xato bo'lsa ElevenLabs Scribe */
 async function listenOnce(): Promise<string> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofon mavjud emas');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -29,19 +32,13 @@ async function listenOnce(): Promise<string> {
     fr.onerror = () => rej(new Error('Ovoz o‘qilmadi'));
     fr.readAsDataURL(blob);
   });
-  const r: any = await call('stt', { audioBase64: b64, mime: 'audio/webm' }, { timeoutMs: 45000 });
-  return String(r?.text ?? '').trim();
-}
-
-function speakText(text: string) {
-  const synth = window.speechSynthesis;
-  if (!synth) return;
-  synth.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, ''));
-  const v = (synth.getVoices?.() ?? []).find((x) => /uz|uzbek/i.test(x.lang));
-  if (v) u.lang = v.lang;
-  u.rate = 1;
-  synth.speak(u);
+  try {
+    const r: any = await call('stt', { audioBase64: b64, mime: 'audio/webm' }, { timeoutMs: 45000 });
+    return String(r?.text ?? '').trim();
+  } catch {
+    const r: any = await call('el_stt', { audioBase64: b64, mime: 'audio/webm' }, { timeoutMs: 45000, retry: false });
+    return String(r?.text ?? '').trim();
+  }
 }
 
 export default function Agent() {
@@ -50,17 +47,72 @@ export default function Agent() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const speakSeq = useRef(0);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [msgs, busy]);
+
+  useEffect(() => () => {
+    audio?.pause();
+    audio = null;
+    window.speechSynthesis?.cancel();
+  }, []);
 
   useEffect(() => {
     call<{ profile?: { role?: string } }>('me')
       .then((r) => setStaff(['admin', 'teacher'].includes(String(r?.profile?.role ?? ''))))
       .catch(() => { /* jim */ });
   }, []);
+
+  /** ElevenLabs bilan o'qib berish; sozlanmagan/xato bo'lsa brauzer ovozi */
+  const speakText = useCallback(async (raw: string) => {
+    const clean = raw.replace(/[*_#`]/g, '').trim();
+    if (!clean) return;
+    const seq = ++speakSeq.current;
+    audio?.pause();
+    audio = null;
+    window.speechSynthesis?.cancel();
+    setSpeaking(clean);
+    try {
+      const r: any = await call('tts', { text: clean }, { timeoutMs: 40000, retry: false });
+      if (seq !== speakSeq.current) return;
+      const b64 = String(r?.audioBase64 ?? '');
+      if (!b64) throw new Error('ElevenLabs bo‘sh javob');
+      const el = new Audio(`data:audio/mpeg;base64,${b64}`);
+      audio = el;
+      const done = () => { if (audio === el) { audio = null; setSpeaking(null); } };
+      el.onended = done;
+      el.onerror = done;
+      await el.play();
+      return;
+    } catch { /* zaxira: brauzer TTS */ }
+    if (seq !== speakSeq.current) return;
+    const synth = window.speechSynthesis;
+    if (!synth) { setSpeaking(null); return; }
+    const u = new SpeechSynthesisUtterance(clean);
+    const v = (synth.getVoices?.() ?? []).find((x) => /uz|uzbek/i.test(x.lang));
+    if (v) u.lang = v.lang;
+    u.rate = 1;
+    u.onend = () => setSpeaking(null);
+    u.onerror = () => setSpeaking(null);
+    synth.speak(u);
+  }, []);
+
+  const toggleSpeak = useCallback((raw: string) => {
+    if (speaking === raw) {
+      ++speakSeq.current;
+      audio?.pause();
+      audio = null;
+      window.speechSynthesis?.cancel();
+      setSpeaking(null);
+      return;
+    }
+    haptic('light');
+    speakText(raw);
+  }, [speaking, speakText]);
 
   const ask = useCallback(async (q: string) => {
     const question = q.trim();
@@ -83,7 +135,7 @@ export default function Agent() {
       popup(e.message ?? 'AI javob bermadi');
       setMsgs((prev) => [...prev, { role: 'assistant', content: '⚠️ Javob kelmadi. Qayta urinib ko‘ring.', at: Date.now() }]);
     } finally { setBusy(false); }
-  }, [busy, staff]);
+  }, [busy, staff, speakText]);
 
   const mic = useCallback(async () => {
     if (listening || busy) return;
@@ -105,7 +157,19 @@ export default function Agent() {
       <div className="flex-1 space-y-2 pt-2">
         {msgs.map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`agent-bubble ${m.role === 'user' ? 'mine' : ''}`}>{m.content}</div>
+            <div className={`agent-bubble ${m.role === 'user' ? 'mine' : ''}`}>
+              {m.content}
+              {m.role === 'assistant' && (
+                <button
+                  className={`ai-voice-btn ${speaking === m.content ? 'on' : ''}`}
+                  onClick={() => toggleSpeak(m.content)}
+                  aria-label={speaking === m.content ? 'ovozni to‘xtatish' : 'ovozda tinglash'}
+                  title={speaking === m.content ? 'To‘xtatish' : 'Tinglash'}
+                >
+                  {speaking === m.content ? '⏹' : '🔊'}
+                </button>
+              )}
+            </div>
           </div>
         ))}
         {busy && (
