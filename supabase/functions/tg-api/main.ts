@@ -203,7 +203,7 @@ async function actionCatalog(me: any) {
   const modIds = (mods ?? []).map((m: any) => m.id);
   const { data: lessons } = await sb
     .from('lessons')
-    .select('id,module_id,title,description,video_url,pdf_url,order_index,duration_min,deadline_at,tasks(id,kind,title,deadline_at,max_score)')
+    .select('id,module_id,title,description,video_url,pdf_url,page_url,order_index,duration_min,deadline_at,tasks(id,kind,title,deadline_at,max_score)')
     .in('module_id', modIds.length ? modIds : ['00000000-0000-0000-0000-000000000000'])
     .order('order_index');
   const { data: prog } = await sb.from('lesson_progress').select('*').eq('student_id', me.id);
@@ -499,9 +499,22 @@ async function results(me: any) {
   const { data: penalties } = await sb.from('penalties').select('*').eq('student_id', me.id).order('created_at', { ascending: false });
   const categories = ['total', 'tests', 'recitation', 'attendance'];
   const boards: any = {};
+  /* USTOZ IZOLYATSIYASI: o'qituvchi/yordamchi FAQAT o'z o'quvchilari jadvalini ko'radi.
+     Admin — hamma; o'quvchi — umumiy musobaqa (motivatsiya uchun). */
+  const isTeacherLike = ['teacher'].includes(String(me.role ?? '')) || isAssistant(me);
+  const scope = isTeacherLike ? await ownedStudentIds(ownerOf(me)) : null;
+  const scopeSet = scope ? new Set(scope) : null;
   for (const c of categories) {
-    const { data: topRows } = await sb.from('v_leaderboard').select('student_id,score')
-      .eq('category', c).order('score', { ascending: false }).limit(10);
+    let topRows: any[] = [];
+    if (!scopeSet) {
+      const { data } = await sb.from('v_leaderboard').select('student_id,score')
+        .eq('category', c).order('score', { ascending: false }).limit(10);
+      topRows = data ?? [];
+    } else if (scopeSet.size) {
+      const { data } = await sb.from('v_leaderboard').select('student_id,score')
+        .eq('category', c).in('student_id', [...scopeSet]).order('score', { ascending: false }).limit(500);
+      topRows = (data ?? []).slice(0, 10);
+    }
     const topIds = (topRows ?? []).map((r: any) => r.student_id);
     const { data: topProfiles } = topIds.length
       ? await sb.from('profiles').select('id,first_name,last_name,photo_url').in('id', topIds)
@@ -511,8 +524,10 @@ async function results(me: any) {
     const { data: mine } = await sb.from('v_leaderboard').select('score').eq('category', c).eq('student_id', me.id).maybeSingle();
     let rank: number | null = null;
     if (mine) {
-      const { count } = await sb.from('v_leaderboard').select('student_id', { count: 'exact', head: true })
+      let q = sb.from('v_leaderboard').select('student_id', { count: 'exact', head: true })
         .eq('category', c).gt('score', mine.score);
+      if (scopeSet) q = scopeSet.size ? q.in('student_id', [...scopeSet]) : q.in('student_id', ['00000000-0000-0000-0000-000000000000']);
+      const { count } = await q;
       rank = (count ?? 0) + 1;
     }
     boards[c] = { top: top ?? [], my_score: mine?.score ?? 0, my_rank: rank };
@@ -658,6 +673,65 @@ async function qaMine(me: any) {
     .order('created_at', { ascending: false })
     .limit(50);
   return data ?? [];
+}
+
+/* ---------------- topshiriqlar (o'quvchi yuborgan ovoz/rasm/matn) ----------------
+   O'quvchi botga ovoz/rasm yuborib «topshiriq» deb yozadi → student_submissions.
+   Ustoz o'z o'quvchilarining topshiriqlarini ko'radi va qabul/redo qiladi. */
+async function submissionsList(me: any, body: any) {
+  requireStaff(me);
+  const owner = scopeOwner(me, body);
+  const status = String(body.status ?? 'pending');
+  let q = sb.from('student_submissions')
+    .select('id,user_id,profile_id,lesson_id,kind,file_id,file_url,caption,text,status,review_note,score,created_at,reviewed_at,profile:profiles!student_submissions_profile_id_fkey(first_name,last_name,username)')
+    .eq('status', status)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (owner) {
+    const ids = await ownedStudentIds(owner);
+    if (!ids.length) return [];
+    q = q.in('profile_id', ids);
+  }
+  const { data } = await q;
+  const rows: any[] = data ?? [];
+  /* telegram file_id → havola (tg-file submissions rejimi orqali) */
+  return rows.map((r: any) => ({
+    ...r,
+    file_url: r.file_url ?? (r.file_id ? `${SUPABASE_URL}/functions/v1/tg-file?id=${encodeURIComponent(r.id)}` : null),
+  }));
+}
+
+async function submissionReview(me: any, body: any) {
+  requireStaff(me);
+  const status = String(body.status ?? '');
+  if (!['accepted', 'redo'].includes(status)) throw new HttpError(400, 'Holat noto‘g‘ri');
+  const owner = scopeOwner(me, body);
+  const { data: row } = await sb.from('student_submissions').select('id,profile_id,status,kind').eq('id', body.id).maybeSingle();
+  if (!row) throw new HttpError(404, 'Topshiriq topilmadi');
+  if (owner) {
+    const ids = await ownedStudentIds(owner);
+    if (!ids.includes(String(row.profile_id ?? ''))) throw new HttpError(403, 'Bu topshiriq boshqa ustoz o‘quvchisiniki');
+  }
+  await sb.from('student_submissions').update({
+    status, review_note: String(body.note ?? '').trim() || null,
+    reviewed_by: me.telegram_id ?? null, reviewed_at: new Date().toISOString(),
+  }).eq('id', row.id);
+  /* o'quvchiga Telegram orqali xabar */
+  const { data: prof } = await sb.from('profiles').select('telegram_id,first_name').eq('id', row.profile_id).maybeSingle();
+  if (prof?.telegram_id && BOT_TOKEN) {
+    const note = String(body.note ?? '').trim();
+    const verdict = status === 'accepted' ? '✅ <b>Topshiriqingiz qabul qilindi</b>' : '↺ <b>Topshiriqni qayta ishlash kerak</b>';
+    await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: prof.telegram_id,
+        text: `${verdict}${note ? `\n\n💬 ${note}` : ''}`,
+        parse_mode: 'HTML',
+      }),
+    }).catch(() => null);
+  }
+  await sb.from('audit_logs').insert({ actor_id: me.id, action: 'submission_' + status, entity: 'student_submission', entity_id: row.id });
+  return { ok: true };
 }
 
 /* ---------------- testlar ---------------- */
@@ -1033,6 +1107,8 @@ export default async function handle(req: Request): Promise<Response> {
       qa_list: qaList,
       qa_answer: qaAnswer,
       qa_mine: qaMine,
+      submissions_list: submissionsList,
+      submission_review: submissionReview,
       test_get: testGet,
       test_start: testStart,
       test_submit: testSubmit,

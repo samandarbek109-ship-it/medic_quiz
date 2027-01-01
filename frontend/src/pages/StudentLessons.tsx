@@ -6,13 +6,21 @@ import { useApi, Spinner, Empty, ErrorBox } from '../hooks/useApi';
 import { isInTelegram, haptic, notifyHaptic, popup, getStartParam } from '../lib/telegram';
 import YouTubeLessons from '../components/YouTubeLessons';
 import { BookRule } from './Book';
-import { bookPageNo } from '../lib/book';
+import { sahifaOf } from '../lib/book';
+import { getWebApp } from '../lib/telegram';
 
 /* ---------------- YouTube havolasidan ID ajratish ---------------- */
 export function ytId(url?: string | null): string | null {
   if (!url) return null;
   const m = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
   return m ? m[1] : null;
+}
+
+/** tashqi havolani Telegram ichida ochish (t.me sahifa postlari shu yo'l bilan ochiladi) */
+function openOutside(url: string) {
+  const wa = getWebApp() as any;
+  if (wa?.openLink) { wa.openLink(url); return; }
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 /* ---------------- video: YouTube bo'lsa — ilova ichida ---------------- */
@@ -527,20 +535,23 @@ function LessonTabs({ lesson, guest, reload }: {
   guest: boolean;
   reload: () => void;
 }) {
-  const [tab, setTab] = useState<'qoida' | 'test' | 'karta' | 'reyting'>('test');
+  const nav = useNavigate();
+  const sahifa = sahifaOf(lesson);
+  const [tab, setTab] = useState<'qoida' | 'sahifa' | 'test' | 'karta' | 'reyting'>('test');
   const acts = [
     { id: 'qoida', icon: '📖', name: 'Qoida' },
+    ...(sahifa ? [{ id: 'sahifa' as const, icon: '📄', name: 'Sahifa' }] : []),
     { id: 'test', icon: '📝', name: 'Test' },
     { id: 'karta', icon: '🗂', name: 'Fleshkard' },
     { id: 'reyting', icon: '🏆', name: 'Reyting' },
   ] as const;
   return (
     <div className="space-y-2.5">
-      <div className="lesson-acts four" role="tablist" aria-label="Dars bo‘limlari">
+      <div className={`lesson-acts ${acts.length >= 5 ? 'five' : 'four'}`} role="tablist" aria-label="Dars bo‘limlari">
         {acts.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id}
-            onClick={() => { setTab(t.id); haptic('light'); }}
-            className={`lesson-act ${tab === t.id ? 'on' : ''}`}>
+            onClick={() => { setTab(t.id as any); haptic('light'); }}
+            className={`lesson-act ${tab === (t.id as any) ? 'on' : ''}`}>
             <span>{t.icon}</span>
             <span>{t.name}</span>
           </button>
@@ -551,6 +562,36 @@ function LessonTabs({ lesson, guest, reload }: {
           <LessonNote lessonId={lesson.id} />
           <BookRule orderIndex={lesson.order_index} />
         </>
+      )}
+      {tab === 'sahifa' && sahifa && (
+        sahifa.kind === 'book' ? (
+          <button className="sahifa-row" onClick={() => { haptic('light'); nav(`/kitob/${sahifa.no}`); }}>
+            <span className="sahifa-ic">📄</span>
+            <span className="flex-1 min-w-0 text-left">
+              <span className="block text-[13px] font-semibold">{sahifa.label}</span>
+              <span className="block text-[11.5px] text-tg-hint">{sahifa.sub}</span>
+            </span>
+            <span className="text-tg-accent text-[12px]">ochish ›</span>
+          </button>
+        ) : sahifa.kind === 'link' ? (
+          <button className="sahifa-row" onClick={() => { haptic('light'); openOutside(sahifa.url); }}>
+            <span className="sahifa-ic">📄</span>
+            <span className="flex-1 min-w-0 text-left">
+              <span className="block text-[13px] font-semibold">{sahifa.label}</span>
+              <span className="block text-[11.5px] text-tg-hint">{sahifa.sub}</span>
+            </span>
+            <span className="text-tg-accent text-[12px]">ochish ›</span>
+          </button>
+        ) : (
+          <a href={tgFileUrl(lesson.id, 'page')} target="_blank" rel="noreferrer" className="card overflow-hidden p-0 block">
+            <img src={tgFileUrl(lesson.id, 'page')} alt="Dars sahifasi" loading="lazy"
+              className="w-full object-contain bg-tg-surface" style={{ maxHeight: 540 }} />
+            <div className="flex items-center justify-between px-3 py-2 text-[12px] text-tg-hint">
+              <span>📄 {sahifa.label}</span>
+              <span className="text-tg-accent">kattalashtirish ↗</span>
+            </div>
+          </a>
+        )
       )}
       {tab === 'test' && (guest
         ? <div className="card p-4 text-[14px] text-tg-hint">Testni ishlash uchun ilovani Telegram orqali oching.</div>
@@ -652,6 +693,7 @@ export default function StudentLessons() {
   if (lesson) {
     const task = lesson.tasks?.[0];
     const videoSrc = tgMedia(lesson.video_url, lesson.id, 'video');
+    const sahifa = sahifaOf(lesson);
     return (
       <div className="space-y-3">
         <button onClick={() => { setOpenId(null); haptic(); }} className="back-link">← Darslar ro‘yxati</button>
@@ -697,33 +739,57 @@ export default function StudentLessons() {
               <VideoBox url={lesson.video_url} />
             )}
 
-            {/* sahifa: kitob beti (bazadagi page_url) yoki ustoz kanalga tashlagan rasm */}
-            {bookPageNo(lesson.page_url) ? (
-              <button className="sahifa-row" onClick={() => { haptic('light'); nav(`/kitob/${bookPageNo(lesson.page_url)}`); }}>
+            {/* sahifa: kitob beti (page_url) · tashqi havola (t.me) · ustoz yuklagan rasm */}
+            {sahifa?.kind === 'book' ? (
+              <button className="sahifa-row" onClick={() => { haptic('light'); nav(`/kitob/${sahifa.no}`); }}>
                 <span className="sahifa-ic">📄</span>
                 <span className="flex-1 min-w-0 text-left">
-                  <span className="block text-[13px] font-semibold">Sahifa · {bookPageNo(lesson.page_url)}-bet</span>
-                  <span className="block text-[11.5px] text-tg-hint">Kitobchadagi qoida va misollar</span>
+                  <span className="block text-[13px] font-semibold">{sahifa.label}</span>
+                  <span className="block text-[11.5px] text-tg-hint">{sahifa.sub}</span>
                 </span>
                 <span className="text-tg-accent text-[12px]">ochish ›</span>
               </button>
-            ) : !noPage && (
-              <div className="card overflow-hidden p-0">
-                <a href={tgFileUrl(lesson.id, 'page')} target="_blank" rel="noreferrer" className="block">
-                  <img
-                    src={tgFileUrl(lesson.id, 'page')}
-                    alt="Dars sahifasi"
-                    loading="lazy"
-                    onError={() => setNoPage(true)}
-                    className="w-full object-contain bg-tg-surface"
-                    style={{ maxHeight: 540 }}
-                  />
-                </a>
-                <div className="flex items-center justify-between px-3 py-2 text-[12px] text-tg-hint">
-                  <span>📄 Dars sahifasi</span>
-                  <span className="text-tg-accent">kattalashtirish ↗</span>
-                </div>
-              </div>
+            ) : sahifa?.kind === 'link' ? (
+              <button className="sahifa-row" onClick={() => { haptic('light'); openOutside(sahifa.url); }}>
+                <span className="sahifa-ic">📄</span>
+                <span className="flex-1 min-w-0 text-left">
+                  <span className="block text-[13px] font-semibold">{sahifa.label}</span>
+                  <span className="block text-[11.5px] text-tg-hint">{sahifa.sub}</span>
+                </span>
+                <span className="text-tg-accent text-[12px]">ochish ›</span>
+              </button>
+            ) : (
+              <>
+                {!noPage && (
+                  <div className="card overflow-hidden p-0">
+                    <a href={tgFileUrl(lesson.id, 'page')} target="_blank" rel="noreferrer" className="block">
+                      <img
+                        src={tgFileUrl(lesson.id, 'page')}
+                        alt="Dars sahifasi"
+                        loading="lazy"
+                        onError={() => setNoPage(true)}
+                        className="w-full object-contain bg-tg-surface"
+                        style={{ maxHeight: 540 }}
+                      />
+                    </a>
+                    <div className="flex items-center justify-between px-3 py-2 text-[12px] text-tg-hint">
+                      <span>📄 {sahifa?.label ?? 'Dars sahifasi'}</span>
+                      <span className="text-tg-accent">kattalashtirish ↗</span>
+                    </div>
+                  </div>
+                )}
+                {/* sahifa umuman yo'q bo'lsa — kitob chaqiruvi (kitobdagi qoida va misollar) */}
+                {noPage && (
+                  <button className="sahifa-row" onClick={() => { haptic('light'); nav('/kitob'); }}>
+                    <span className="sahifa-ic">📖</span>
+                    <span className="flex-1 min-w-0 text-left">
+                      <span className="block text-[13px] font-semibold">Kitobchadagi qoida va misollar</span>
+                      <span className="block text-[11.5px] text-tg-hint">23 ta bet — rasm, qoida, mashq</span>
+                    </span>
+                    <span className="text-tg-accent text-[12px]">ochish ›</span>
+                  </button>
+                )}
+              </>
             )}
 
         </>

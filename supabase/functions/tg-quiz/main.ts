@@ -361,13 +361,36 @@ async function lessonAnswers(me: any, body: any) {
 }
 
 /* ---------------- 4) musobaqa jadvali ---------------- */
+/** ustoz maydoni: guruhlari → o'quvchilari (yordamchi uchun ustoz id si) */
+const ownerKey = (me: any) => String(me?.assistant_of ?? me?.id ?? '');
+async function ownedStudents(owner: string): Promise<string[]> {
+  const { data: gr } = await sb.from('groups').select('id').eq('teacher_id', owner);
+  const gids = (gr ?? []).map((g: any) => String(g.id));
+  if (!gids.length) return [];
+  const { data: mem } = await sb.from('group_members').select('student_id').in('group_id', gids);
+  return [...new Set((mem ?? []).map((r: any) => String(r.student_id)))];
+}
 async function pointsBoard(me: any, body: any) {
   const limit = Math.min(Number(body.limit ?? 50), 100);
+  /* USTOZ IZOLYATSIYASI: o'qituvchi/yordamchi faqat o'z o'quvchilarini ko'radi.
+     Admin va o'quvchi — umumiy jadval (o'quvchiga motivatsiya uchun ochiq). */
+  const teacherLike = String(me?.role ?? '') === 'teacher' || !!me?.assistant_of;
+  let scope: string[] | null = null;
+  if (teacherLike) scope = await ownedStudents(ownerKey(me));
+  const emptyId = '00000000-0000-0000-0000-000000000000';
+  const ids = scope ? (scope.length ? scope : [emptyId]) : null;
+  let qP = sb.from('profiles').select('id,first_name,last_name,username,photo_url');
+  let qA = sb.from('test_attempts').select('student_id,score').in('status', ['submitted', 'auto_finished']);
+  let qS = sb.from('study_points').select('student_id,points');
+  let qL = sb.from('lesson_progress').select('student_id,stars');
+  if (ids) {
+    qP = qP.in('id', ids);
+    qA = qA.in('student_id', ids);
+    qS = qS.in('student_id', ids);
+    qL = qL.in('student_id', ids);
+  }
   const [{ data: profs }, { data: atts }, { data: pts }, { data: prog }] = await Promise.all([
-    sb.from('profiles').select('id,first_name,last_name,username,photo_url').limit(3000),
-    sb.from('test_attempts').select('student_id,score').in('status', ['submitted', 'auto_finished']).limit(20000),
-    sb.from('study_points').select('student_id,points').limit(20000),
-    sb.from('lesson_progress').select('student_id,stars').limit(20000),
+    qP.limit(3000), qA.limit(20000), qS.limit(20000), qL.limit(20000),
   ]);
   const agg = new Map<string, { quiz: number; cards: number; stars: number; tests: number }>();
   const row = (id: string) => {

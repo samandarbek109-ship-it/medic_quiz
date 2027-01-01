@@ -205,7 +205,7 @@ export async function guestCatalog() {
   /* modul topilmasa ham darslar ko‘rinadi (mehmon rejimi bo‘sh qolmasin) */
   let lessonsQuery = supabase
     .from('lessons')
-    .select('id,module_id,title,description,duration_min,deadline_at,order_index,tasks(id,kind,title,deadline_at)');
+    .select('id,module_id,title,description,page_url,duration_min,deadline_at,order_index,tasks(id,kind,title,deadline_at)');
   if (modIds.length) lessonsQuery = lessonsQuery.in('module_id', modIds);
   const { data: lessons, error: lessonsErr } = await lessonsQuery.order('order_index').limit(200);
   if (lessonsErr) console.warn('guestCatalog lessons:', lessonsErr.message);

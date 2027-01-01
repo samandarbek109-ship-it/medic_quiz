@@ -620,8 +620,21 @@ async function lessonSave(me: any, body: any) {
   if (error) throw new HttpError(500, error.message);
   if (body.task) await upsertTask(data.id, body.task);
   await sb.from('audit_logs').insert({ actor_id: me.id, action: 'lesson_created', entity: 'lesson', entity_id: data.id });
-  const { data: students } = await sb.from('profiles').select('telegram_id').eq('role', 'student');
-  await notify((students ?? []).map((s: any) => s.telegram_id), `Yangi dars qo'shildi: <b>${body.title}</b>`);
+  /* XABAR: faqat shu darsning o'quvchilari — ustozning guruhlari (yoki admin
+     umumiy dars yaratgan bo'lsa — hamma). Boshqa ustoz o'quvchilariga xabar bormaydi. */
+  const lessonOwner = me.role === 'admin' ? (owner || null) : ownerOf(me);
+  let tgIds: number[] = [];
+  if (lessonOwner) {
+    const sids = await ownedStudentIds(lessonOwner);
+    if (sids.length) {
+      const { data: sp } = await sb.from('profiles').select('telegram_id').in('id', sids).eq('is_blocked', false);
+      tgIds = (sp ?? []).map((x: any) => Number(x.telegram_id)).filter(Boolean);
+    }
+  } else {
+    const { data: students } = await sb.from('profiles').select('telegram_id').eq('role', 'student').eq('is_blocked', false);
+    tgIds = (students ?? []).map((x: any) => Number(x.telegram_id)).filter(Boolean);
+  }
+  if (tgIds.length) await notify(tgIds, `Yangi dars qo'shildi: <b>${body.title}</b>`);
   return data;
 }
 

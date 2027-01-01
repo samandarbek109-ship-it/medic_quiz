@@ -53,9 +53,64 @@ export function pageForLesson(orderIndex?: number | null): number | null {
 
 export const bookPageUrl = (n: number) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/kitob/${n}`;
 
+/** kitobdagi sahifalar soni (pages.json: 1..23) */
+export const BOOK_PAGE_MAX = 23;
+
 export function bookPageNo(url?: string | null): number | null {
-  const m = String(url ?? '').match(/\/kitob\/(\d{1,2})/);
-  return m ? Number(m[1]) : null;
+  const raw = String(url ?? '').trim();
+  if (!raw) return null;
+  const m = raw.match(/\/kitob\/(\d{1,3})/);
+  if (m) return Number(m[1]);
+  if (/^\d{1,3}$/.test(raw)) return Number(raw);
+  return null;
+}
+
+/** dars sarlavhasidagi «N-dars · N-sahifa» dan sahifa raqami */
+export function titlePageNo(title?: string | null): number | null {
+  const m = String(title ?? '').match(/·\s*(\d{1,3})\s*[-–—]?\s*sahifa/i);
+  const n = m ? Number(m[1]) : 0;
+  return n > 0 ? n : null;
+}
+
+/** Darsning «Sahifa» manbasi:
+ *  - book: ilovadagi kitobcha beti (pages.json, 1..23)
+ *  - link: tashqi havola (masalan t.me dagi kitob rasmi) — Telegram ichida ochiladi
+ *  - tg   : ustoz yuklagan rasm (tg-file orqali)
+ *  - null : sahifa yo'q */
+export type SahifaTarget =
+  | { kind: 'book'; no: number; label: string; sub: string }
+  | { kind: 'link'; url: string; label: string; sub: string }
+  | { kind: 'tg'; label: string; sub: string }
+  | null;
+
+export function sahifaOf(lesson: {
+  order_index?: number | null;
+  title?: string | null;
+  page_url?: string | null;
+}): SahifaTarget {
+  const pageUrl = String(lesson?.page_url ?? '').trim();
+  const tPage = titlePageNo(lesson?.title);
+  const curated = pageForLesson(lesson?.order_index);
+  const labelOf = (n?: number | null) => (n ? `Sahifa · ${n}-bet` : 'Sahifani ochish');
+
+  if (pageUrl.startsWith('tg:')) {
+    return { kind: 'tg', label: labelOf(tPage), sub: 'Dars sahifasi · kattalashtirish mumkin' };
+  }
+  if (pageUrl) {
+    if (/kitob\//i.test(pageUrl)) {
+      const kitob = bookPageNo(pageUrl) ?? curated;
+      if (kitob) return { kind: 'book', no: kitob, label: labelOf(kitob), sub: 'Kitobchadagi qoida va misollar' };
+    }
+    if (/^https?:\/\//i.test(pageUrl)) {
+      return {
+        kind: 'link', url: pageUrl, label: labelOf(tPage ?? curated),
+        sub: /t\.me\//i.test(pageUrl) ? 'Kitob sahifasi · Telegram’da ochiladi' : 'Sahifani ochish',
+      };
+    }
+  }
+  /* page_url yo'q — darsga mos kitob beti (LESSON_PAGE jadvali) */
+  if (curated) return { kind: 'book', no: curated, label: labelOf(tPage ?? curated), sub: 'Kitobchadagi qoida va misollar' };
+  return null;
 }
 
 /* ---------------- matnni ovozga aylantirish (TTS) ---------------- */

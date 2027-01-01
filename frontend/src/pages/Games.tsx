@@ -10,23 +10,15 @@ type Game = {
   id: string; title: string; desc: string; url: string; tag: string; topic: string; arabic: string; cls: string; embed: boolean;
 };
 
+/* O'yinlar ro'yxati — faqat o'zimizning «Marvarid Dengizi» o'yini qoldi.
+   Boshqa platformaga tegishli o'yinlar (zamonaviytalim.uz) olib tashlandi. */
 const GROUPS: { key: string; title: string; hint: string; games: Game[] }[] = [
   {
-    key: 'zt',
-    title: 'Zamonaviy Ta’lim',
-    hint: 'Rasmiy o‘quv o‘yinlari · Telegram ichida ochiladi',
+    key: 'own',
+    title: 'Marvarid Dengizi',
+    hint: 'Madina 1-kitob lug‘ati · ilova ichida ochiladi',
     games: [
-      { id: 'hawk', title: 'Oq lochin parvozi', desc: 'So‘z halqalari — vaqt bilan sinov', url: 'https://www.zamonaviytalim.uz/qollanmalar/cefrVocab1/oyin', tag: '1-dars', topic: 'Oila', arabic: 'الأُسْرَةُ', cls: 'g-1', embed: false },
-      { id: 'ice', title: 'Muzdagi qushchalar', desc: 'Tarjima, ko‘plik va bo‘sh gap', url: 'https://www.zamonaviytalim.uz/qollanmalar/cefrVocab1/oyin/2', tag: '2-dars', topic: 'Uy', arabic: 'البَيْتُ', cls: 'g-2', embed: false },
-      { id: 'race', title: 'So‘z poygasi', desc: 'Tezlik bilan lug‘atni mustahkamlash', url: 'https://www.zamonaviytalim.uz/qollanmalar/cefrVocab1/oyin/3', tag: '3-dars', topic: 'Shahar', arabic: 'المَدِينَةُ', cls: 'g-3', embed: false },
-    ],
-  },
-  {
-    key: 'bonus',
-    title: 'Bonus',
-    hint: 'Ilova ichida ochiladi',
-    games: [
-      { id: 'cat', title: 'Animatsion so‘z o‘yini', desc: 'Rasm va animatsiya orqali yodlash', url: 'https://animated-cat-7913fe.netlify.app', tag: 'Bonus', topic: 'Lug‘at', arabic: 'الكَلِمَةُ', cls: 'g-4', embed: true },
+      { id: 'cat', title: 'Marvarid Dengizi', desc: '3D arabcha lug‘at o‘yini — rasm va animatsiya orqali yodlash', url: 'https://animated-cat-7913fe.netlify.app', tag: '1-kitob', topic: 'Lug‘at', arabic: 'الكَلِمَةُ', cls: 'g-4', embed: true },
     ],
   },
 ];
