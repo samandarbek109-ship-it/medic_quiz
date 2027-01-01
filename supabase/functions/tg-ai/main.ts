@@ -1,9 +1,14 @@
-// tg-ai — «Ustoz AI»: bot (x-bot-key) va ilova ichidagi yordamchi (initData).
-// Ustoz/admin uchun: hisobot, e'lon (broadcast), shaxsiy xabar, so'rovnoma, jonli dars rejalashtirish.
-// Tabiiy til → amal: Gemini «plan» rejimida JSON qaytaradi, biz bajarib, natijani yozamiz.
+// tg-ai — «Ustoz AI»: yagona AI dvigateli (bot + Mini App).
+// Oddiy xabarlar: BEPUL Google AI Studio (Gemini) kaliti.
+// /vazifapro, kuchli modellar, rasm/video (Nano Banana, Veo...) — ruxsat yoki balans bilan.
+// Kalitlar, karta va avtomatik rejim admin tomonidan bot orqali app_settings da saqlanadi.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {
+  catalog, resolveModel, findModel, supportsCapability, generateText, generateImage, generateVideo, toBase64,
+  DEFAULT_FREE, DEFAULT_PRO, plain, type ChatMsg, type Keys, type ModelSpec,
+} from './models.ts';
 
-export const version = 'v34';
+export const version = 'v36';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -17,13 +22,9 @@ const sb = createClient(
   { auth: { persistSession: false } },
 );
 const BOT_TOKEN = Deno.env.get('BOT_TOKEN') ?? '';
-const AI_KEY = Deno.env.get('AI_API_KEY') ?? '';
-const AI_MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
-const AI_BASE = (Deno.env.get('AI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
 const POL_KEY = Deno.env.get('POLLINATIONS_API_KEY') ?? '';
-/* ElevenLabs: ovozli javob (TTS) + zaxira transkripsiya (Scribe STT).
-   Kalit faqat Supabase secret sifatida saqlanadi — kodga yozilmaydi. */
-const EL_KEY = Deno.env.get('ELEVENLABS_API_KEY') ?? '';
+/* ElevenLabs: faqat aniq so'rovda (/ovoz, /tekshir ... ovoz) ishlatiladi.
+   Kalit Supabase secret yoki admin /kalit elevenlabs orqali app_settings da. */
 const EL_VOICE = (Deno.env.get('ELEVENLABS_VOICE_ID') ?? '').trim();
 const EL_MODEL = Deno.env.get('ELEVENLABS_MODEL') ?? 'eleven_v4';
 const EL_STT_MODEL = Deno.env.get('ELEVENLABS_STT_MODEL') ?? 'scribe_v1';
@@ -35,8 +36,8 @@ const AI_SYSTEM = Deno.env.get('AI_SYSTEM') ??
   'Markdown (** , ##, backtick) ISHLATMA. Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan. ' +
   'Ilova bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
   'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1200 belgidan oshmasin. ' +
-  'OVOZ: sen ovozli xabarlarni eshitasan, javobing ovozli xabar ko‘rinishida ham yuboriladi (tizim matnni ovozga o‘giradi). ' +
-  'Hech qachon «men ovozli xabar yubora olmayman», «faqat matnli yordamchiman», «ovozingizni eshitmayman» DEMA — ovoz bilan murojaat qilinganda ham oddiy javob ber, ovoz avtomatik chiqadi. ' +
+  'OVOZ: ovozli xabarlarni eshitasan, lekin ovozli javob Faqat foydalanuvchi /ovoz buyrug‘ini bersa yuboriladi — hech qachon avtomatik ovoz yubormaysan. ' +
+  'Hech qachon «men ovozli xabar yubora olmayman», «faqat matnli yordamchiman», «ovozingizni eshitmayman» DEMA — ovoz bilan murojaat qilinganda ham oddiy matnli javob ber. ' +
   'MUHIM: e’lon/test/xabar kabi amallarni o‘zing bajarding deb yozma («yuborildi», «qilindi», «bajarildi» DEMA) — faqat tizim qaytargan natijani ayt. ' +
   'O‘quvchi dars yoki material so‘rasa — «guruhlarga tashlayman», «hammaga yuboraman», «e‘lon qilaman» DEMA. ' +
   'Darslarni ilovaning «Darslar» bo‘limida ochishlarini, yoki botda <code>/dars 3</code> deb yozishlarini ayt. ' +
@@ -79,12 +80,165 @@ async function verifyInitData(initData: string): Promise<any> {
   throw new HttpError(401, 'initData imzosi noto`g`ri');
 }
 
+/* ---------------- Sozlamalar (app_settings) va hamyon ---------------- */
+type Settings = {
+  keys: Keys;
+  card: { text?: string; photoFileId?: string };
+  auto: { enabled: boolean };
+  defaultModel: string;
+  proModel: string;
+  customModels: ModelSpec[];
+};
+const DEFAULTS: Settings = {
+  keys: {}, card: {}, auto: { enabled: false },
+  defaultModel: DEFAULT_FREE, proModel: DEFAULT_PRO, customModels: [],
+};
+async function getSetting<T = any>(key: string, fallback: T): Promise<T> {
+  try {
+    const { data } = await sb.from('app_settings').select('value').eq('key', key).maybeSingle();
+    return (data?.value ?? fallback) as T;
+  } catch { return fallback; }
+}
+async function setSetting(key: string, value: unknown) {
+  const { error } = await sb.from('app_settings').upsert({ key, value, updated_at: new Date().toISOString() });
+  if (error) throw new HttpError(500, `Sozlama saqlanmadi: ${error.message}`);
+}
+async function settings(): Promise<Settings> {
+  const [keys, card, auto, def, pro, custom] = await Promise.all([
+    getSetting<Keys>('ai_keys', {}),
+    getSetting<Settings['card']>('ai_card', {}),
+    getSetting<Settings['auto']>('ai_auto', { enabled: false }),
+    getSetting<string>('ai_default_model', DEFAULT_FREE),
+    getSetting<string>('ai_pro_model', DEFAULT_PRO),
+    getSetting<ModelSpec[]>('ai_models_custom', []),
+  ]);
+  return {
+    keys: { ...(keys ?? {}) },
+    card: card ?? {},
+    auto: { enabled: !!auto?.enabled },
+    defaultModel: String(def || DEFAULT_FREE),
+    proModel: String(pro || DEFAULT_PRO),
+    customModels: Array.isArray(custom) ? custom : [],
+  };
+}
+/** kalitlar: admin /kalit bilan yozilgan bo'lsa — ustun, aks holda Supabase secret */
+function effectiveKeys(s: Settings): Keys {
+  const k = s.keys ?? {};
+  return {
+    ...k,
+    google: k.google || k.gemini || k.ai_studio || k.aistudio || Deno.env.get('AI_API_KEY') || Deno.env.get('GEMINI_API_KEY') || '',
+    elevenlabs: k.elevenlabs || Deno.env.get('ELEVENLABS_API_KEY') || '',
+    openai: k.openai || Deno.env.get('OPENAI_API_KEY') || '',
+    anthropic: k.anthropic || k.claude || Deno.env.get('ANTHROPIC_API_KEY') || '',
+    openrouter: k.openrouter || Deno.env.get('OPENROUTER_API_KEY') || '',
+    groq: k.groq || Deno.env.get('GROQ_API_KEY') || '',
+    replicate: k.replicate || Deno.env.get('REPLICATE_API_TOKEN') || '',
+    pollinations: k.pollinations || POL_KEY || '',
+  };
+}
+async function wallet(telegramId: number): Promise<{ balance_uzs: number; is_allowed: boolean; total_spent_uzs: number }> {
+  const { data } = await sb.from('ai_wallets').select('balance_uzs,is_allowed,total_spent_uzs')
+    .eq('telegram_id', telegramId).maybeSingle();
+  return {
+    balance_uzs: Number(data?.balance_uzs ?? 0),
+    is_allowed: !!data?.is_allowed,
+    total_spent_uzs: Number(data?.total_spent_uzs ?? 0),
+  };
+}
+async function usageLog(telegramId: number, spec: Pick<ModelSpec, 'id' | 'tier'>, kind: string, cost: number, ok: boolean, detail = '') {
+  await sb.from('ai_usage').insert({
+    telegram_id: telegramId, model: spec.id, tier: spec.tier, kind,
+    cost_uzs: cost, ok, detail: String(detail).slice(0, 300),
+  }).then(() => {}, () => {});
+}
+/**
+ * Kuchli model: admin itself, yoki admin ochib qo'ygan (`is_allowed`) +
+ * balans yetarli bo'lishi shart. Admin to'lovni tasdiqlasa ham ruxsati ochiladi.
+ * Free modellar uchun hamyon talab qilinmaydi.
+ */
+async function checkAccess(telegramId: number, spec: ModelSpec, s: Settings, prof: any) {
+  if (spec.tier === 'free') return { ok: true as const, charge: 0, freePass: true };
+  if (String(prof?.role ?? '') === 'admin') return { ok: true as const, charge: 0, freePass: true };
+  const w = await wallet(telegramId);
+  if (!w.is_allowed) {
+    throw new HttpError(402,
+      `🔒 «${spec.label}» kuchli model uchun admin ruxsati kerak.\n` +
+      'Avval /tolov <summa> yozing va karta chekingizni yuboring. Admin chekni tasdiqlagach foydalanish ochiladi.');
+  }
+  if (w.balance_uzs < spec.price) {
+    const card = s.card?.text ? `\n💳 Karta: ${s.card.text}` : '';
+    throw new HttpError(402,
+      `🔒 «${spec.label}» uchun balansingiz ${fmtUzs(w.balance_uzs)} so‘m, ` +
+      `${fmtUzs(spec.price)} so‘m kerak.${card}\n` +
+      'Balansni to‘ldirish: /tolov <summa>, so‘ng cheque rasmini /tolov izohi bilan yuboring.');
+  }
+  return { ok: true as const, charge: spec.price, freePass: false };
+}
+async function charge(telegramId: number, cost: number, requestKey: string, spec: ModelSpec, kind: string) {
+  if (cost <= 0) return;
+  const rounded = Math.round(cost);
+  const { error } = await sb.rpc('ai_charge_wallet', {
+    p_telegram_id: telegramId,
+    p_cost: rounded,
+    p_request_key: requestKey,
+    p_model: spec.id,
+    p_kind: kind,
+  });
+  if (error) {
+    const message = String(error.message ?? '');
+    if (/insufficient|balance/i.test(message)) throw new HttpError(402, 'Balans yetarli emas — /tolov bilan to‘ldiring.');
+    throw new HttpError(500, `Balans saqlanmadi: ${message || 'RPC xatosi'}`);
+  }
+}
+async function refund(telegramId: number, cost: number, requestKey: string) {
+  if (cost <= 0) return;
+  const { error } = await sb.rpc('ai_refund_wallet', {
+    p_telegram_id: telegramId,
+    p_cost: Math.round(cost),
+    p_request_key: requestKey,
+  });
+  if (error) {
+    // Original provider xatoni yashirmaymiz; refund xatosi auditga yoziladi.
+    await usageLog(telegramId, { id: 'wallet-refund', tier: 'pro' }, 'chat', 0, false, `refund: ${error.message}`);
+  }
+}
+/**
+ * Pullik model uchun balans atomik şekilde rezerv qilinadi. Provider/xato
+ * sodir bo'lsa reservation qaytariladi; ikki parallel so'rov balansni
+ * salbiy qilolmaydi. Freel/admin chaqiruvlarda wallet talab qilinmaydi.
+ */
+async function paidCall<T>(
+  telegramId: number,
+  spec: ModelSpec,
+  kind: string,
+  cost: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  let reserved = false;
+  const requestKey = crypto.randomUUID();
+  try {
+    if (cost > 0) {
+      await charge(telegramId, cost, requestKey, spec, kind);
+      reserved = true;
+    }
+    const result = await fn();
+    await usageLog(telegramId, spec, kind, cost, true);
+    return result;
+  } catch (e) {
+    if (reserved) await refund(telegramId, cost, requestKey);
+    await usageLog(telegramId, spec, kind, 0, false, String((e as Error)?.message ?? e));
+    throw e;
+  }
+}
+const fmtUzs = (n: number) => Number(n || 0).toLocaleString('uz-UZ').replace(/,/g, ' ');
+async function requireAdmin(telegramId: number) {
+  const p = await meProfile(telegramId);
+  if (String(p?.role ?? '') !== 'admin') throw new HttpError(403, '⛔ Bu amal faqat platforma egasi (admin) uchun.');
+  return p;
+}
+
 /* ---------------- AI provayder ---------------- */
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
-function plain(text: string): string {
-  return text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '').replace(/`{1,3}/g, '').replace(/^\s*[-*]\s+/gm, '• ').trim();
-}
 async function history(telegramId: number, limit = 16): Promise<Msg[]> {
   const { data } = await sb.from('ai_messages').select('role,content').eq('telegram_id', telegramId)
     .order('created_at', { ascending: false }).limit(limit);
@@ -93,35 +247,39 @@ async function history(telegramId: number, limit = 16): Promise<Msg[]> {
 async function save(telegramId: number, role: Msg['role'], content: string, name?: string) {
   await sb.from('ai_messages').insert({ telegram_id: telegramId, role, content, name: name ?? null });
 }
-async function askFree(messages: Msg[]): Promise<string> {
-  const trimmed = messages.slice(-6).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content.slice(0, 1200) }));
-  const res = await fetch('https://text.pollinations.ai/openai', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(POL_KEY ? { Authorization: `Bearer ${POL_KEY}` } : {}) },
-    body: JSON.stringify({ model: 'openai', messages: trimmed, referrer: 'arab-tili-edu' }),
-  });
-  const body: any = await res.json().catch(() => null);
-  if (res.status === 402) {
-    const wait = Number(String(body?.error?.message ?? '').match(/after (\d+)s/)?.[1] ?? 45);
-    return `⏳ Hozir AI band (bepul limit). ${wait} soniyadan keyin yozing.`;
+/** Bepul model tanlaymiz; vision so'rovida matn-only zaxira ishlatilmaydi. */
+function pickFree(s: Settings, cap: 'chat' | 'vision' = 'chat'): ModelSpec {
+  const googleKey = !!effectiveKeys(s).google;
+  const usable = (m: ModelSpec | null): m is ModelSpec => !!m
+    && m.tier === 'free'
+    && supportsCapability(m, cap)
+    && (m.provider !== 'google' || googleKey);
+  let m = findModel(s.defaultModel, s.customModels);
+  if (!usable(m)) m = findModel(DEFAULT_FREE, s.customModels);
+  if (!usable(m)) m = catalog(s.customModels).find((candidate) => usable(candidate)) ?? null;
+  if (usable(m)) return m;
+  if (cap === 'chat') {
+    const fallback = findModel('pollinations', s.customModels);
+    if (usable(fallback)) return fallback;
   }
-  if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
-  return String(body?.choices?.[0]?.message?.content ?? body?.choices?.[0]?.text ?? '').trim();
+  throw new Error(cap === 'vision'
+    ? 'Rasmni tahlil qilish uchun Google AI Studio kaliti sozlanmagan.'
+    : 'Bepul matn modeli sozlanmagan.');
 }
-/** asosiy chaqiruv: AI kaliti bo'lsa — Gemini (OpenAI-mos), bo'lmasa — Pollinations */
+function requiredModel(input: unknown, s: Settings): ModelSpec {
+  const m = findModel(String(input ?? ''), s.customModels);
+  if (!m) throw new HttpError(400, `Model topilmadi: ${String(input ?? '')}. /modellar ro‘yxatidan tanlang.`);
+  return m;
+}
+/** ichki yordamchi chaqiruvlar (diagramma, plan): doim bepul model */
 async function aiRaw(messages: Msg[], maxTokens = 900, temp = 0.5): Promise<string> {
-  if (!AI_KEY) return await askFree(messages);
-  const res = await fetch(`${AI_BASE}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
-    body: JSON.stringify({ model: AI_MODEL, messages, temperature: temp, max_tokens: maxTokens }),
-  });
-  const body: any = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
-  return String(body?.choices?.[0]?.message?.content ?? '').trim();
+  const s = await settings();
+  return await generateText(pickFree(s), effectiveKeys(s), messages, { maxTokens, temp });
 }
 async function askAI(messages: Msg[]): Promise<string> {
-  return plain(await aiRaw([{ role: 'system', content: AI_SYSTEM }, ...messages], 900, 0.6));
+  const s = await settings();
+  return plain(await generateText(pickFree(s), effectiveKeys(s),
+    [{ role: 'system', content: AI_SYSTEM }, ...messages], { maxTokens: 900, temp: 0.6 }));
 }
 
 /* ---------------- ElevenLabs ovoz (TTS) va transkripsiya (STT) ---------------- */
@@ -134,24 +292,15 @@ function cleanSpeech(text: string): string {
     .trim();
 }
 
-/** base64 -> Uint8Array (Telegramga yuborish / klientga qaytarish uchun) */
-function toBase64(buf: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-  return btoa(bin);
-}
-
-/** Ovoz ID: secret berilsa — o'sha; aks holda hisobdagi birinchi mavjud ovoz.
- *  ElevenLabs eski "Default"/"Legacy" ovozlari 2026-12-31 da tugaganligi uchun
- *  sabit ID ishlatilmaydi — /v1/voices orqali joriy ovoz aniqlanadi. */
+/** Ovoz ID: secret berilsa — o'sha; aks holda hisobdagi birinchi mavjud ovoz. */
 let cachedVoice = '';
-async function resolveVoice(requested?: string): Promise<string> {
+async function resolveVoice(key: string, requested?: string): Promise<string> {
   const fixed = String(requested ?? EL_VOICE).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
   if (fixed) return fixed;
   if (cachedVoice) return cachedVoice;
   try {
     const r = await fetch(`${EL_BASE}/voices`, {
-      headers: { 'xi-api-key': EL_KEY },
+      headers: { 'xi-api-key': key },
       signal: AbortSignal.timeout(10000),
     });
     if (r.ok) {
@@ -163,129 +312,46 @@ async function resolveVoice(requested?: string): Promise<string> {
   return '';
 }
 
-function fromBase64(b64: string): Uint8Array {
-  const clean = String(b64 ?? '').replace(/^data:[^,]+,/, '').replace(/\s+/g, '');
-  const bin = atob(clean);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-/** Gemini TTS raw PCM (16-bit, mono) ni WAV ga o'ramiz */
-function wavFromPcm(pcm: Uint8Array, rate = 24000): Uint8Array {
-  const out = new Uint8Array(44 + pcm.length);
-  const dv = new DataView(out.buffer);
-  const wstr = (o: number, t: string) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
-  wstr(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length, true); wstr(8, 'WAVE'); wstr(12, 'fmt ');
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
-  wstr(36, 'data'); dv.setUint32(40, pcm.length, true); out.set(pcm, 44);
-  return out;
-}
-
-/* Kalitda text_to_speech ruxsati bo'lmasa, ElevenLabs chaqiruvlari darhol tushadi —
-   shu izolyatsiya muddati davomida Gemini zaxirasiga to'g'ridan-to'g'ri o'tamiz */
-let elBlocked = '';
-let geminiTtsModel = '';
-
-/** Zaxira TTS: Gemini native AUDIO javob (PCM) → WAV base64 */
-async function geminiTts(spokenRaw: string): Promise<Record<string, unknown>> {
-  const spoken = spokenRaw.slice(0, 1200);
-  const base = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
-  const voiceName = (Deno.env.get('GEMINI_TTS_VOICE') ?? 'Kore').trim() || 'Kore';
-  const envModel = (Deno.env.get('GEMINI_TTS_MODEL') ?? '').trim();
-  const models = [...new Set([geminiTtsModel, envModel,
-    'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts', 'gemini-3.1-flash-tts-preview',
-  ].filter(Boolean))];
-  let lastErr = 'Gemini TTS javob bermadi';
-  for (const model of models) {
-    try {
-      const res = await fetch(`${base}/models/${model}:generateContent?key=${AI_KEY}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: spoken }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-          },
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
-      const out: any = await res.json().catch(() => null);
-      if (!res.ok) { lastErr = `${model}: ${out?.error?.message ?? res.status}`; continue; }
-      const part = (out?.candidates?.[0]?.content?.parts ?? []).find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
-      const dataB64 = String(part?.inlineData?.data ?? part?.inline_data?.data ?? '');
-      const mime = String(part?.inlineData?.mimeType ?? part?.inline_data?.mime_type ?? '');
-      if (!dataB64) { lastErr = `${model}: audio qismi yo‘q`; continue; }
-      const rate = Number((mime.match(/rate=(\d+)/i) ?? [])[1] ?? 24000) || 24000;
-      geminiTtsModel = model;
-      return {
-        audioBase64: toBase64(wavFromPcm(fromBase64(dataB64), rate)),
-        contentType: 'audio/wav', voiceId: `gemini:${model}:${voiceName}`, model,
-      };
-    } catch (e) { lastErr = `${model}: ${(e as Error)?.message ?? String(e)}`; }
-  }
-  throw new Error(lastErr.slice(0, 240));
-}
-
+/** Faqat ElevenLabs (bepul tarif) orqali ovoz — faqat aniq so'rovda chaqiriladi */
 async function elevenTts(text: string, voiceId?: string): Promise<Record<string, unknown>> {
   const spoken = cleanSpeech(text).slice(0, 2400);
   if (!spoken) throw new HttpError(400, 'O‘qish uchun matn yo‘q');
-  let lastErr = EL_KEY ? (elBlocked || 'ElevenLabs javob bermadi') : 'ELEVENLABS_API_KEY sozlanmagan';
-  if (EL_KEY && !elBlocked) {
-    const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
-    const voice = await resolveVoice(voiceId);
-    /* Tanlangan ovoz ishlamasa (topilmadi / tarif cheklovi), zaxira ovozlar sinanadi */
-    const fallbacks = [
-      '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
-      'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
-      'pNInz6obpgDQGcFmaJgB', // Adam
-      'JBFqnCBsd6RMkjVDRZzb', // George
-    ];
-    const candidates = [...new Set([voice, ...fallbacks].filter(Boolean))];
-    for (const v of candidates) {
-      const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
-        method: 'POST',
-        headers: {
-          'xi-api-key': EL_KEY,
-          'Content-Type': 'application/json',
-          Accept: 'audio/mpeg',
-        },
-        body: JSON.stringify({
-          text: spoken,
-          model_id: EL_MODEL,
-          ...(lang ? { language_code: lang } : {}),
-          output_format: 'mp3_44100_128',
-        }),
-      }).catch(() => null);
-      if (!res) { lastErr = 'ElevenLabs bilan aloqa uzildi'; continue; }
-      if (!res.ok) {
-        const err: any = await res.json().catch(() => null);
-        lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
-        /* Kalitda text_to_speech ruxsati yo'q — barcha ovozlar bir xil xato beradi */
-        if ((res.status === 401 || res.status === 403) && /permission/i.test(lastErr)) { elBlocked = lastErr; break; }
-        if (res.status === 404 || res.status === 402 || /voice_not_found|voice.*not.*exist|unknown.*voice|payment|plan/i.test(lastErr)) continue;
-        break;
-      }
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
-      cachedVoice = v;
-      return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
-    }
+  const key = effectiveKeys(await settings()).elevenlabs;
+  if (!key) {
+    throw new HttpError(503, 'ElevenLabs kaliti sozlanmagan: admin /kalit elevenlabs <API_KALIT> yuborsin.');
   }
-  /* Zaxira: Gemini TTS — ElevenLabs kalitida ruxsat/tarif bo'lmasa ham ovoz chiqadi */
-  if (AI_KEY) {
-    try {
-      const fb = await geminiTts(spoken);
-      sb.from('bot_events').insert({
-        chat_id: 999999999999, kind: 'ai_voice_fallback',
-        detail: `gemini tts ok · el: ${lastErr}`.slice(0, 280), ok: true,
-      }).then(() => {}, () => {});
-      return fb;
-    } catch (e) {
-      lastErr = `${lastErr} | gemini: ${(e as Error)?.message ?? String(e)}`;
+  const lang = (Deno.env.get('ELEVENLABS_LANGUAGE') ?? '').trim();
+  const voice = await resolveVoice(key, voiceId);
+  const fallbacks = [
+    '6WwXjDDEMyNmFG95zycZ', // Eldrin (Infinity)
+    'OZ0L6eISlOejga3XjDFt', // Talia (Infinity)
+    'pNInz6obpgDQGcFmaJgB', // Adam
+    'JBFqnCBsd6RMkjVDRZzb', // George
+  ];
+  const candidates = [...new Set([voice, ...fallbacks].filter(Boolean))];
+  let lastErr = 'ElevenLabs javob bermadi';
+  for (const v of candidates) {
+    const res = await fetch(`${EL_BASE}/text-to-speech/${v}`, {
+      method: 'POST',
+      headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: JSON.stringify({
+        text: spoken, model_id: EL_MODEL,
+        ...(lang ? { language_code: lang } : {}),
+        output_format: 'mp3_44100_128',
+      }),
+      signal: AbortSignal.timeout(45000),
+    }).catch(() => null);
+    if (!res) { lastErr = 'ElevenLabs bilan aloqa uzildi'; continue; }
+    if (!res.ok) {
+      const err: any = await res.json().catch(() => null);
+      lastErr = `${res.status}: ${err?.detail?.message ?? err?.message ?? `ElevenLabs xatosi (${res.status})`}`;
+      if (res.status === 404 || res.status === 402 || /voice_not_found|voice.*not.*exist|unknown.*voice|payment|plan/i.test(lastErr)) continue;
+      break;
     }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8_000_000) { lastErr = 'Ovoz fayli noto‘g‘ri yoki juda katta'; continue; }
+    cachedVoice = v;
+    return { audioBase64: toBase64(buf), contentType: 'audio/mpeg', voiceId: v, model: EL_MODEL };
   }
   sb.from('bot_events').insert({
     chat_id: 999999999999, kind: 'ai_voice_error',
@@ -294,9 +360,10 @@ async function elevenTts(text: string, voiceId?: string): Promise<Record<string,
   throw new HttpError(502, lastErr);
 }
 
-/** Scribe orqali ovozni matnga (asosiy STT — Gemini, zaxira — shu) */
+/** Scribe orqali ovozni matnga */
 async function elevenStt(audioBase64: string, mime: string): Promise<string> {
-  if (!EL_KEY) throw new HttpError(503, 'ELEVENLABS_API_KEY sozlanmagan');
+  const key = effectiveKeys(await settings()).elevenlabs;
+  if (!key) throw new HttpError(503, 'ElevenLabs kaliti sozlanmagan — /kalit elevenlabs <API_KALIT>');
   const data = String(audioBase64 ?? '').replace(/^data:[^,]+,/, '');
   if (!data) throw new HttpError(400, 'audioBase64 kerak');
   if (data.length > 9_000_000) throw new HttpError(400, 'Ovoz juda katta');
@@ -310,7 +377,7 @@ async function elevenStt(audioBase64: string, mime: string): Promise<string> {
   fd.append('file', new Blob([bytes], { type: cleanMime }), `audio.${ext}`);
   const res = await fetch(`${EL_BASE}/speech-to-text`, {
     method: 'POST',
-    headers: { 'xi-api-key': EL_KEY },
+    headers: { 'xi-api-key': key },
     body: fd,
   });
   if (!res.ok) {
@@ -320,65 +387,13 @@ async function elevenStt(audioBase64: string, mime: string): Promise<string> {
   const out: any = await res.json().catch(() => null);
   return String(out?.text ?? '').trim();
 }
-/* ---------------- KO'RISH (rasm / diagramma) ----------------
-   Rasmni Gemini'ning multimodal kirishiga yuboramiz (inline_data).
-   Base64 rasm yoki GIF/JPEG/PNG — hammasi shu yo'ldan boradi.
-   Gemini kaliti bo'lmasa — xato qaytaramiz (yolg'on javob bermaymiz). */
-const VISION_MODEL = Deno.env.get('VISION_MODEL') ?? '';
+/* ---------------- KO'RISH (rasm / diagramma) ---------------- */
 const VISION_SYSTEM =
   'Sen — «Ustoz AI»: arab tili va tibbiyot fanlaridan mehribon ustozsan. ' +
   'Foydalanuvchi rasm yubordi. Rasmda nima borligini qisqa ayt, ' +
   'agar rasmda matn, misol, mashq yoki jadval bo‘lsa — uni o‘qib, tushuntir va kerak bo‘lsa yechib ber. ' +
   'Har doim o‘zbek tilida (lotin yozuvida) yoz. Markdown (** , ##, backtick) ISHLATMA. ' +
   'Javob 3-8 qator, tartibli va aniq bo‘lsin. 1200 belgidan oshmasin.';
-
-/** OpenAI-mos API orqali rasm bilan savol (AI_BASE/chat/completions) */
-async function askVisionOpenAI(imageB64: string, mime: string, text: string): Promise<string> {
-  const model = VISION_MODEL || AI_MODEL;
-  const res = await fetch(`${AI_BASE}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AI_KEY}` },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: VISION_SYSTEM },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: text || 'Rasmda nima bor? Qisqa tushuntir.' },
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${imageB64}` } },
-          ],
-        },
-      ],
-      temperature: 0.4,
-      max_tokens: 900,
-    }),
-  });
-  const body: any = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error?.message ?? `AI xatosi (${res.status})`);
-  return String(body?.choices?.[0]?.message?.content ?? '').trim();
-}
-
-/** Gemini native API orqali rasm bilan savol (inline_data) */
-async function askVisionGemini(imageB64: string, mime: string, text: string): Promise<string> {
-  const model = VISION_MODEL || AI_MODEL;
-  const base = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
-  const res = await fetch(`${base}/models/${model}:generateContent?key=${AI_KEY}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: VISION_SYSTEM }] },
-      contents: [{ role: 'user', parts: [
-        { text: text || 'Rasmda nima bor? Qisqa tushuntir.' },
-        { inline_data: { mime_type: mime, data: imageB64 } },
-      ] }],
-      generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
-    }),
-  });
-  const out: any = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(out?.error?.message ?? `AI xatosi (${res.status})`);
-  return (out?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('').trim();
-}
 
 /* ---------------- DIAGRAMMA (rasm) spetsifikatsiyasi ----------------
    Matn so'rovdan rasm uchun tuzilma (slide/mindmap/table/bars/flow/note)
@@ -412,22 +427,6 @@ async function diagramSpec(body: any) {
   }
 }
 
-/** rasm bilan savol: avval OpenAI-mos, bo'lmasa Gemini native */
-async function askVision(imageB64: string, mime: string, text: string): Promise<string> {
-  if (!AI_KEY) throw new Error('AI kaliti sozlanmagan');
-  try {
-    const out = await askVisionOpenAI(imageB64, mime, text);
-    if (out) return plain(out);
-  } catch (e) {
-    const msg = String((e as Error)?.message ?? '');
-    /* model rasmni qo'llamasa — Gemini native'ni sinab ko'ramiz */
-    if (!/not found|unsupported|does not exist|invalid/i.test(msg)) throw e;
-  }
-  const out2 = await askVisionGemini(imageB64, mime, text);
-  if (!out2) throw new Error('Rasm tahlil qilinmadi');
-  return plain(out2);
-}
-
 /** vision action — botdan yoki ilovadan */
 async function vision(body: any, telegramId: number, name?: string) {
   const imageB64 = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '').trim();
@@ -435,16 +434,32 @@ async function vision(body: any, telegramId: number, name?: string) {
   const text = String(body.text ?? body.caption ?? '').trim().slice(0, 800);
   if (!imageB64) throw new HttpError(400, 'imageBase64 kerak');
   if (imageB64.length > 9_000_000) throw new HttpError(400, 'Rasm juda katta (5MB dan oshmasin)');
+  const s = await settings();
+  const spec = body.model ? requiredModel(body.model, s)
+    : (Deno.env.get('VISION_MODEL') ? requiredModel(Deno.env.get('VISION_MODEL')!, s) : pickFree(s, 'vision'));
+  const prof = await meProfile(telegramId);
+  const access = await checkAccess(telegramId, spec, s, prof);
   await save(telegramId, 'user', text ? `[rasm] ${text}` : '[rasm]', name);
   let answer = '';
   try {
-    answer = await askVision(imageB64, mime, text);
+    answer = await paidCall(telegramId, spec, 'vision', access.charge, async () => {
+      const raw = await generateText(spec, effectiveKeys(s), [
+        { role: 'system', content: VISION_SYSTEM },
+        { role: 'user', content: text || 'Rasmda nima bor? Qisqa tushuntir.' },
+      ], { maxTokens: 1000, temp: 0.4, image: { b64: imageB64, mime } });
+      const cleaned = plain(raw);
+      if (!cleaned) throw new Error('Rasm tahlil qilindi, lekin javob bo‘sh');
+      return cleaned;
+    });
   } catch (e) {
+    // Balans yetmaganda 402 xatosi qaytadi; provider xatoni esa
+    // qisqa ogohlantirish bilan ko'rsatamiz.
+    if (e instanceof HttpError) throw e;
     answer = `⚠️ Rasmni ko‘rishda muammo: ${(e as Error).message}`;
   }
   if (!answer) answer = 'Rasm tahlil qilinmadi — boshqa rasm bilan urinib ko‘ring.';
   await save(telegramId, 'assistant', answer);
-  return { answer: answer.slice(0, 3800) };
+  return { answer: answer.slice(0, 3800), model: spec.id, tier: spec.tier, cost_uzs: access.charge };
 }
 
 function uzAgo(iso?: string | null): string {
@@ -788,19 +803,203 @@ async function summary(body: any, telegramId: number) {
   return { summary: answer, count: rows.length };
 }
 
+/* ---------------- YAGONA AI CHAQIRUV / VAZIFA TEKSHIRISH / MEDIA ---------------- */
+const CHECK_SYSTEM =
+  'Sen tajribali, juda aniq va mehribon Arab tili ustozisan. O‘quvchining vazifasini (topshirig‘ini) ' +
+  'sinchkovlik bilan tekshirasan. Xatolarni o‘ylab topmaysan: faqat haqiqatan yozilgan narsaga tayanasan. ' +
+  'Javobni o‘zbek tilida (lotin yozuvida), odamdek tabiiy, sodda va tushunarli qilib yozasan — ' +
+  'rasmiy qolip, Markdown (** , ##, backtick) va diniy iboralar ISHLATMAYSAN. ' +
+  'Tuzilma: 1) Umumiy baho (to‘g‘ri bajarilganmi, necha % aniqlik bilan), ' +
+  '2) To‘g‘ri qilgan jihatlari, 3) Aniq xatolar va NIMA UCHUN xato ekani (qoida bilan, misol bilan), ' +
+  '4) To‘g‘ri namuna / tuzatilgan varianti, 5) Keyingi mashq uchun bitta qisqa maslahat. ' +
+  'Agar vazifa matni/rasmi yetarli bo‘lmasa, nima yetishmayotganini aniq so‘ra. 6-14 qator, 1800 belgidan oshmasin.';
+
+async function ask(body: any, telegramId: number, name?: string) {
+  const text = String(body.text ?? '').trim().slice(0, 6000);
+  const imageB64 = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '').trim();
+  const mime = String(body.mime ?? 'image/jpeg').split(';')[0] || 'image/jpeg';
+  if (!text && !imageB64) throw new HttpError(400, 'Savol yoki rasm yuboring.');
+  const s = await settings();
+  const spec = body.model
+    ? requiredModel(body.model, s)
+    : body.pro
+      ? requiredModel(s.proModel || DEFAULT_PRO, s)
+      : pickFree(s, imageB64 ? 'vision' : 'chat');
+  const prof = await meProfile(telegramId);
+  const access = await checkAccess(telegramId, spec, s, prof);
+  const msgs: ChatMsg[] = body.noHistory ? [] : await history(telegramId, 12);
+  if (text || imageB64) msgs.push({ role: 'user', content: text || 'Rasmni tahlil qiling va izohlang.' });
+  await save(telegramId, 'user', text || '[rasm]', name);
+  const answer = await paidCall(telegramId, spec, imageB64 ? 'vision' : 'chat', access.charge, async () => {
+    const raw = await generateText(spec, effectiveKeys(s), msgs, {
+      maxTokens: Math.max(100, Math.min(4000, Number(body.maxTokens) || (spec.tier === 'pro' ? 2200 : 1200))),
+      temp: body.pro || spec.tier === 'pro' ? 0.35 : 0.6,
+      system: body.system ? String(body.system).slice(0, 3000) : AI_SYSTEM,
+      image: imageB64 ? { b64: imageB64, mime } : undefined,
+    });
+    const cleaned = plain(raw);
+    if (!cleaned) throw new Error('Model bo‘sh javob qaytardi');
+    return cleaned;
+  });
+  await save(telegramId, 'assistant', answer.slice(0, 3800));
+  return { kind: 'text', answer: answer.slice(0, 3800), model: spec.id, tier: spec.tier, cost_uzs: access.charge };
+}
+
+async function checkHomework(body: any, telegramId: number, name?: string) {
+  const text = String(body.text ?? '').trim().slice(0, 6000);
+  const imageB64 = String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, '').trim();
+  const mime = String(body.mime ?? 'image/jpeg').split(';')[0] || 'image/jpeg';
+  const context = String(body.context ?? '').trim().slice(0, 1200);
+  if (!text && !imageB64) throw new HttpError(400, 'Tekshirish uchun vazifa yuboring (matn, rasm yoki ovozli javob).');
+  const s = await settings();
+  const spec = body.model ? requiredModel(body.model, s) : pickFree(s, imageB64 ? 'vision' : 'chat');
+  const prof = await meProfile(telegramId);
+  const access = await checkAccess(telegramId, spec, s, prof);
+  const prompt =
+    (context ? `VAZIFA / DARS KONTEKSTI:\n${context}\n\n` : '') +
+    `O‘QUVCHI BAJARGAN ISH:\n${text || '(rasmda ko‘rsatilgan)'}\n\n` +
+    'Yuqoridagi ishni qoida bo‘yicha aniq tekshirib, odamdek sodda tushuntirib baho ber.';
+  const answer = await paidCall(telegramId, spec, imageB64 ? 'vision' : 'check', access.charge, async () => {
+    const raw = await generateText(spec, effectiveKeys(s), [
+      { role: 'system', content: CHECK_SYSTEM },
+      { role: 'user', content: prompt },
+    ], { maxTokens: spec.tier === 'pro' ? 2600 : 1600, temp: 0.2, image: imageB64 ? { b64: imageB64, mime } : undefined });
+    const cleaned = plain(raw);
+    if (!cleaned) throw new Error('Tekshiruv javobi bo‘sh chiqdi');
+    return cleaned;
+  });
+  await save(telegramId, 'user', `[tekshiruv] ${text.slice(0, 600)}`, name);
+  await save(telegramId, 'assistant', answer.slice(0, 3800));
+  return { kind: 'text', answer: answer.slice(0, 3800), model: spec.id, tier: spec.tier, cost_uzs: access.charge };
+}
+
+async function generateMediaAction(body: any, telegramId: number, cap: 'image' | 'video') {
+  const prompt = String(body.text ?? body.prompt ?? '').trim().slice(0, 1800);
+  if (!prompt) throw new HttpError(400, cap === 'image' ? 'Qanday rasm chizishini yozing.' : 'Qanday video yaratishini yozing.');
+  const s = await settings();
+  const fallback = cap === 'image' ? 'nano-banana' : 'veo-3-fast';
+  let spec = body.model ? requiredModel(body.model, s) : resolveModel(fallback, s.customModels, fallback);
+  if (!body.model && cap === 'image' && spec.provider === 'google' && !effectiveKeys(s).google) {
+    const backup = findModel('flux-free', s.customModels);
+    if (backup && supportsCapability(backup, cap)) spec = backup;
+  }
+  if (!supportsCapability(spec, cap)) {
+    throw new HttpError(400, `«${spec.label}» ${cap === 'image' ? 'rasm' : 'video'} yaratmaydi. /modellar dan ${cap === 'image' ? 'rasm' : 'video'} modelini tanlang.`);
+  }
+  const prof = await meProfile(telegramId);
+  const access = await checkAccess(telegramId, spec, s, prof);
+  const out = await paidCall(telegramId, spec, cap, access.charge, async () => {
+    return cap === 'image'
+      ? await generateImage(spec, effectiveKeys(s), prompt)
+      : await generateVideo(spec, effectiveKeys(s), prompt);
+  });
+  return { kind: cap, ...out, model: spec.id, tier: spec.tier, cost_uzs: access.charge };
+}
+
+/* ---------------- SOZLAMALAR / HAMYON (admin va foydalanuvchi) ---------------- */
+async function configGet(telegramId: number) {
+  await requireAdmin(telegramId);
+  const s = await settings();
+  const k = effectiveKeys(s);
+  return {
+    keys: Object.fromEntries(Object.entries(k).map(([p, v]) => [p, { set: !!v, length: v.length }])),
+    defaultModel: s.defaultModel,
+    proModel: s.proModel,
+    auto: s.auto,
+    card: s.card,
+    customModels: s.customModels,
+  };
+}
+async function configSet(telegramId: number, patch: any) {
+  await requireAdmin(telegramId);
+  const p = patch ?? {};
+  if (p.keys && typeof p.keys === 'object') {
+    const cur: Keys = { ...((await getSetting<Keys>('ai_keys', {})) ?? {}) };
+    for (const [prov, val] of Object.entries(p.keys)) {
+      const k = String(prov).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30);
+      if (!k) continue;
+      if (!val) delete cur[k];
+      else cur[k] = String(val).trim().slice(0, 500);
+    }
+    await setSetting('ai_keys', cur);
+  }
+  if (p.auto !== undefined) await setSetting('ai_auto', { enabled: !!p.auto?.enabled });
+  if (p.card !== undefined) await setSetting('ai_card', p.card);
+  if (p.defaultModel) await setSetting('ai_default_model', String(p.defaultModel));
+  if (p.proModel) await setSetting('ai_pro_model', String(p.proModel));
+  if (p.customModels !== undefined) await setSetting('ai_models_custom', Array.isArray(p.customModels) ? p.customModels : []);
+  return await configGet(telegramId);
+}
+async function topupApprove(telegramId: number, id: string, amountOverride?: number) {
+  await requireAdmin(telegramId);
+  if (!id) throw new HttpError(400, 'To‘lov so‘rovining ID si kerak.');
+  const { data: row } = await sb.from('ai_topups').select('id,telegram_id,amount_uzs,status').eq('id', id).maybeSingle();
+  if (!row) throw new HttpError(404, 'To‘lov so‘rovi topilmadi.');
+  if (String((row as any).status) !== 'pending') throw new HttpError(400, 'Bu so‘rov allaqachon ko‘rilgan.');
+  const amount = Math.max(0, Math.round(Number(amountOverride ?? (row as any).amount_uzs ?? 0)));
+  if (!amount) throw new HttpError(400, 'To‘lov summasi 0 dan katta bo‘lishi kerak.');
+  // Status o'zgarishi va balansga pul qo'shilish bir SQL transaction'da.
+  const { error } = await sb.rpc('ai_approve_topup', {
+    p_id: id,
+    p_reviewed_by: telegramId,
+    p_amount: amountOverride === undefined || amountOverride === null ? null : amount,
+  });
+  if (error) throw new HttpError(400, `To‘lov tasdiqlanmadi: ${error.message}`);
+  return { ok: true, telegram_id: Number((row as any).telegram_id), credited: amount, is_allowed: true };
+}
+
+/** Chek rasmini so'nggi kutilayotgan so'rovga biriktirish (yangi dublikat yaratmaydi). */
+async function topupReceipt(telegramId: number, body: any) {
+  if (!telegramId) throw new HttpError(400, 'telegramId kerak');
+  const amount = Math.max(0, Math.round(Number(body.amount_uzs ?? 0)));
+  const receiptUrl = body.receipt_url ? String(body.receipt_url).slice(0, 1000) : null;
+  const note = body.note ? String(body.note).slice(0, 500) : null;
+  const { data: latest } = await sb.from('ai_topups').select('id,amount_uzs,receipt_url')
+    .eq('telegram_id', telegramId).eq('status', 'pending')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (latest) {
+    const patch: Record<string, unknown> = { receipt_url: receiptUrl ?? (latest as any).receipt_url ?? null, note };
+    if (amount > 0) patch.amount_uzs = amount;
+    const { data: updated, error } = await sb.from('ai_topups').update(patch)
+      .eq('id', (latest as any).id).eq('status', 'pending').select('id');
+    if (error) throw new HttpError(500, error.message);
+    if (!(updated ?? []).length) throw new HttpError(409, 'So‘rov boshqa vaqt tasdiqlandi yoki o‘zgardi.');
+    return { ok: true, id: (latest as any).id, status: 'pending' };
+  }
+  if (!amount) throw new HttpError(400, 'To‘lov summasi kerak; avval /tolov <summa> yozing.');
+  const { data, error } = await sb.from('ai_topups').insert({
+    telegram_id: telegramId, amount_uzs: amount, receipt_url: receiptUrl, note,
+  }).select('id,status').single();
+  if (error) throw new HttpError(500, error.message);
+  return data;
+}
+async function topupReject(telegramId: number, id: string) {
+  await requireAdmin(telegramId);
+  const { data, error } = await sb.from('ai_topups').update({
+    status: 'rejected', reviewed_by: telegramId, reviewed_at: new Date().toISOString(),
+  }).eq('id', id).eq('status', 'pending').select('id');
+  if (error) throw new HttpError(500, error.message);
+  if (!(data ?? []).length) throw new HttpError(400, 'Kutilayotgan so‘rov topilmadi.');
+  return { ok: true, id };
+}
+
 /** asosiy handler — loader shu funksiyani chaqiradi */
 export default async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const body = await req.json().catch(() => ({}));
+    const act = String(body.action ?? '');
     const botKey = req.headers.get('x-bot-key') ?? '';
     const initData = body.initData ?? req.headers.get('x-telegram-init-data') ?? '';
     let telegramId = 0;
     let name: string | undefined;
+    // Botning ichki test/diagramma chaqiruvlari telegramId siz ham ishlaydi;
+    // pullik yoki shaxsiy amallar uchun IDs shart.
+    const internalActions = ['ask', 'chat', 'agent', 'ai_chat', 'diagram', 'summary', 'models', 'tts', 'el_stt', 'vision'];
     if (BOT_TOKEN && botKey === BOT_TOKEN) {
       telegramId = Number(body.telegramId ?? 0);
       name = body.name;
-      if (!telegramId && !['tts', 'el_stt'].includes(body.action)) throw new HttpError(400, 'telegramId kerak');
+      if (!telegramId && !internalActions.includes(act)) throw new HttpError(400, 'telegramId kerak');
     } else if (initData) {
       const tg = await verifyInitData(initData);
       telegramId = Number(tg.id ?? 0);
@@ -809,8 +1008,75 @@ export default async function handle(req: Request): Promise<Response> {
     } else {
       throw new HttpError(403, 'forbidden');
     }
-    if (body.action === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
+    if (act === 'models') {
+      const s = await settings();
+      return json({ ok: true, data: { models: catalog(s.customModels), default: s.defaultModel, pro: s.proModel } });
+    }
+    if (act === 'ask') return json({ ok: true, data: await ask(body, telegramId, name) });
+    if (act === 'check') return json({ ok: true, data: await checkHomework(body, telegramId, name) });
+    if (act === 'image') return json({ ok: true, data: await generateMediaAction(body, telegramId, 'image') });
+    if (act === 'video') return json({ ok: true, data: await generateMediaAction(body, telegramId, 'video') });
+    if (act === 'wallet') {
+      const s = await settings();
+      return json({ ok: true, data: { ...await wallet(telegramId), card: s.card } });
+    }
+    if (act === 'card_get') {
+      const s = await settings();
+      return json({ ok: true, data: s.card });
+    }
+    if (act === 'settings_get') return json({ ok: true, data: await configGet(telegramId) });
+    if (act === 'settings_set') return json({ ok: true, data: await configSet(telegramId, body.patch) });
+    if (act === 'auto_get') {
+      await requireAdmin(telegramId);
+      return json({ ok: true, data: (await settings()).auto });
+    }
+    if (act === 'whitelist_set') {
+      await requireAdmin(telegramId);
+      const uid = Number(body.target ?? 0);
+      if (!uid) throw new HttpError(400, 'telegramId kerak');
+      const { error } = await sb.rpc('ai_set_wallet_allowed', {
+        p_telegram_id: uid,
+        p_allowed: !!body.allowed,
+      });
+      if (error) throw new HttpError(500, error.message);
+      return json({ ok: true, data: { telegram_id: uid, is_allowed: !!body.allowed } });
+    }
+    if (act === 'balance_set') {
+      await requireAdmin(telegramId);
+      const uid = Number(body.target ?? 0);
+      if (!uid) throw new HttpError(400, 'telegramId kerak');
+      const amount = Math.max(0, Math.round(Number(body.amount_uzs ?? 0)));
+      const { error } = await sb.rpc('ai_set_wallet_balance', {
+        p_telegram_id: uid,
+        p_amount: amount,
+        p_add: body.mode === 'add',
+      });
+      if (error) throw new HttpError(500, error.message);
+      const next = await wallet(uid);
+      return json({ ok: true, data: { telegram_id: uid, balance_uzs: next.balance_uzs } });
+    }
+    if (act === 'topup_request') {
+      const amount = Math.max(0, Math.round(Number(body.amount_uzs ?? 0)));
+      if (!amount) throw new HttpError(400, 'To‘lov summasini yozing, masalan /tolov 50000');
+      const { data, error } = await sb.from('ai_topups').insert({
+        telegram_id: telegramId, amount_uzs: amount,
+        receipt_url: body.receipt_url ?? null, note: body.note ? String(body.note).slice(0, 500) : null,
+      }).select('id,amount_uzs,status,created_at').single();
+      if (error) throw new HttpError(500, error.message);
+      return json({ ok: true, data });
+    }
+    if (act === 'topup_receipt') return json({ ok: true, data: await topupReceipt(telegramId, body) });
+    if (act === 'topup_reject') return json({ ok: true, data: await topupReject(telegramId, String(body.id ?? '')) });
+    if (act === 'topups_list') {
+      await requireAdmin(telegramId);
+      const { data } = await sb.from('ai_topups').select('*').eq('status', 'pending')
+        .order('created_at', { ascending: false }).limit(50);
+      return json({ ok: true, data: data ?? [] });
+    }
+    if (act === 'topup_approve') return json({ ok: true, data: await topupApprove(telegramId, String(body.id ?? ''), body.amount_uzs) });
+    if (act === 'summary') return json({ ok: true, data: await summary(body, telegramId) });
     if (body.action === 'chat' || body.action === 'agent' || body.action === 'ai_chat') {
+      if (body.model || body.pro) return json({ ok: true, data: await ask(body, telegramId, name) });
       return json({ ok: true, data: await chat(body, telegramId, name) });
     }
     if (body.action === 'vision') return json({ ok: true, data: await vision(body, telegramId, name) });
@@ -820,6 +1086,6 @@ export default async function handle(req: Request): Promise<Response> {
     return json({ ok: false, error: `Noma'lum action: ${body.action}` }, 400);
   } catch (e) {
     const err = e as HttpError;
-    return json({ ok: false, error: err.message ?? 'Server xatosi' }, err.status ?? 200);
+    return json({ ok: false, error: err.message ?? 'Server xatosi' }, err.status ?? 500);
   }
 }

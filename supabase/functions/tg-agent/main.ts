@@ -7,7 +7,7 @@
 //  · group_agent   — guruh ichida agentga savol → agent guruhga javob yozadi
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-export const version = 'v28';
+export const version = 'v29';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -21,9 +21,7 @@ const sb = createClient(
   { auth: { persistSession: false } },
 );
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
-const KEY = Deno.env.get('AI_API_KEY') ?? Deno.env.get('GEMINI_API_KEY') ?? '';
-const MODEL = Deno.env.get('AI_MODEL') ?? 'gemini-3.5-flash-lite';
-const BASE = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
+const AI_FN = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/tg-ai`;
 const AGENT_NAME = 'AI Ustoz';
 
 const json = (body: unknown, status = 200) =>
@@ -39,21 +37,22 @@ async function sign(key: Uint8Array, data: string) {
 }
 const hex = (buf: Uint8Array) => [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-/* ---------------- AI ---------------- */
-async function ask(prompt: string, system: string, maxTokens = 900): Promise<string> {
-  if (!KEY) throw new Error('AI kaliti sozlanmagan');
-  const res = await fetch(`${BASE}/models/${MODEL}:generateContent?key=${KEY}`, {
+/* ---------------- AI ----------------
+   Model, kalit va pullik ruxsat yagona tg-ai dvigatelida boshqariladi.
+   Agentlar ham oddiysi — bepul model; explicit pro so'rovi bo'lmaydi. */
+async function ask(prompt: string, system: string, maxTokens = 900, telegramId = 0): Promise<string> {
+  const res = await fetch(AI_FN, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.75, maxOutputTokens: maxTokens },
+      action: 'ask', telegramId, name: AGENT_NAME,
+      text: prompt, system, noHistory: true, maxTokens,
     }),
+    signal: AbortSignal.timeout(90000),
   });
   const out: any = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(out?.error?.message ?? `AI xatosi (${res.status})`);
-  const text = (out?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('').trim();
+  if (!res.ok || !out?.ok) throw new Error(out?.error ?? `AI xatosi (${res.status})`);
+  const text = String(out?.data?.answer ?? '').trim();
   if (!text) throw new Error('AI bo‘sh javob qaytardi');
   return text;
 }
@@ -147,7 +146,7 @@ async function brief(me: any) {
       '1) erishgan yutuqlarini aytib, samimiy maqtov;\n' +
       '2) bitta aniq keyingi qadam (qaysi dars, qaysi test yoki nechta karta);\n' +
       '3) rag‘batlantiruvchi yakuniy gap. Faqat matn, ro‘yxat belgilarisiz.',
-      SYSTEM_UZ, 500,
+      SYSTEM_UZ, 500, Number(me.telegram_id ?? 0),
     );
   } catch {
     text = `Salom, ${me.first_name ?? 'do‘stim'}! ` +
@@ -242,7 +241,7 @@ async function cmd(me: any, body: any) {
       '{"action":"message"|"poll"|"none","target":"all"|"group_name","text":"guruhga yuboriladigan matn",' +
       '"question":"so‘rovnoma savoli (poll bo‘lsa)","options":["v1","v2"]}\n' +
       'Qoidalar: matn o‘zbek tilida, qisqa va aniq; dars jadvali, eslatma, topshiriq yoki motivatsiya bo‘lsin.',
-      'Sen ustozning bosh agentisan. Faqat JSON qaytarasan, izohsiz.', 600,
+      'Sen ustozning bosh agentisan. Faqat JSON qaytarasan, izohsiz.', 600, Number(me.telegram_id ?? 0),
     );
     plan = JSON.parse(raw.replace(/```json|```/g, '').trim());
   } catch {
@@ -346,7 +345,6 @@ async function groupAgent(me: any, body: any) {
 
   const agentId = await agentProfile();
   await sb.from('chat_room_members').upsert({ room_id: roomId, profile_id: agentId }, { onConflict: 'room_id,profile_id' });
-  if (isStaff(me)) await postToRoom(agentId, roomId, `🎯 Yangi topshiriq: ${question}`);
 
   const { data: recent } = await sb.from('messages')
     .select('body,sender_id,created_at').eq('room_id', roomId)
@@ -361,7 +359,7 @@ async function groupAgent(me: any, body: any) {
       `Guruh suhbati (oxirgi xabarlar):\n${ctx || '(bo‘sh)'}\n\n` +
       `Savol/topshiriq: «${question}»\n\n` +
       'Guruhga qisqa (3-6 qator) foydali javob yoz. Arab tili yoki tibbiyot mavzusi bo‘lsa — misol bilan tushuntir.',
-      SYSTEM_UZ, 700,
+      SYSTEM_UZ, 700, Number(me.telegram_id ?? 0),
     );
   } catch {
     answer = 'Hozir javob bera olmadim, birozdan keyin qayta so‘rang.';

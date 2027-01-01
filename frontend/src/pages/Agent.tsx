@@ -8,6 +8,8 @@ import { haptic, notifyHaptic, popup } from '../lib/telegram';
 
 type Msg = { role: 'user' | 'assistant'; content: string; at: number };
 
+const normalizeSpeech = (raw: string) => String(raw ?? '').replace(/[*_#`]/g, '').trim();
+
 let audio: HTMLAudioElement | null = null;
 
 /** ovozni matnga (STT) — Gemini (tg-voice), xato bo'lsa ElevenLabs Scribe */
@@ -69,7 +71,7 @@ export default function Agent() {
 
   /** ElevenLabs bilan o'qib berish; sozlanmagan/xato bo'lsa brauzer ovozi */
   const speakText = useCallback(async (raw: string) => {
-    const clean = raw.replace(/[*_#`]/g, '').trim();
+    const clean = normalizeSpeech(raw);
     if (!clean) return;
     const seq = ++speakSeq.current;
     audio?.pause();
@@ -102,7 +104,8 @@ export default function Agent() {
   }, []);
 
   const toggleSpeak = useCallback((raw: string) => {
-    if (speaking === raw) {
+    const clean = normalizeSpeech(raw);
+    if (speaking === clean) {
       ++speakSeq.current;
       audio?.pause();
       audio = null;
@@ -128,14 +131,14 @@ export default function Agent() {
         : await call<any>('ai_chat', { text: question }, { timeoutMs: 45000 });
       const answer = String(r?.answer ?? '…');
       setMsgs((prev) => [...prev, { role: 'assistant', content: answer, at: Date.now() }]);
-      speakText(answer);
+      // Ovoz avtomatik chiqmaydi — faqat pastdagi 🔊 tugmasini bosganda.
       haptic('medium');
     } catch (e: any) {
       notifyHaptic('error');
       popup(e.message ?? 'AI javob bermadi');
       setMsgs((prev) => [...prev, { role: 'assistant', content: '⚠️ Javob kelmadi. Qayta urinib ko‘ring.', at: Date.now() }]);
     } finally { setBusy(false); }
-  }, [busy, staff, speakText]);
+  }, [busy, staff]);
 
   const mic = useCallback(async () => {
     if (listening || busy) return;
@@ -161,12 +164,12 @@ export default function Agent() {
               {m.content}
               {m.role === 'assistant' && (
                 <button
-                  className={`ai-voice-btn ${speaking === m.content ? 'on' : ''}`}
+                  className={`ai-voice-btn ${speaking === normalizeSpeech(m.content) ? 'on' : ''}`}
                   onClick={() => toggleSpeak(m.content)}
-                  aria-label={speaking === m.content ? 'ovozni to‘xtatish' : 'ovozda tinglash'}
-                  title={speaking === m.content ? 'To‘xtatish' : 'Tinglash'}
+                  aria-label={speaking === normalizeSpeech(m.content) ? 'ovozni to‘xtatish' : 'ovozda tinglash'}
+                  title={speaking === normalizeSpeech(m.content) ? 'To‘xtatish' : 'Tinglash'}
                 >
-                  {speaking === m.content ? '⏹' : '🔊'}
+                  {speaking === normalizeSpeech(m.content) ? '⏹' : '🔊'}
                 </button>
               )}
             </div>

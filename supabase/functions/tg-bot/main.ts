@@ -26,7 +26,7 @@ import { LESSONS } from './lessons.ts';
 import { cleanPayload, esc, plainText } from './tgtext.ts';
 import { slidePng, mindmapPng, tablePng, barsPng, flowPng, scorecardPng, notePng } from './diagram.ts';
 
-export const version = 'v35';
+export const version = 'v36';
 
 const BOT = Deno.env.get('BOT_TOKEN') ?? '';
 const APP = Deno.env.get('WEBAPP_URL') ?? '';
@@ -106,15 +106,15 @@ async function sendPhotoB64(chatId: number, b64: string, caption = '', replyTo?:
   } catch { return null; }
 }
 
-/** AI javobini ElevenLabs bilan ovozli xabar qilib yuborish (xato bo'lsa jim qolamiz) */
-async function sendVoiceText(chatId: number, text: string, replyTo?: number): Promise<boolean> {
+/** ElevenLabs ovoz — Faqat /ovoz buyrug‘ida chaqiriladi (avtomatik yubormaymiz). */
+async function sendVoiceText(chatId: number, text: string, replyTo?: number, userId?: number): Promise<boolean> {
   try {
     const clean = String(text ?? '').replace(/<[^>]+>/g, ' ').replace(/[*_`#]/g, '').trim();
-    if (clean.length < 12) return false;
+    if (!clean) return false;
     const r: any = await fetch(`${FN}/tg-ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
-      body: JSON.stringify({ action: 'tts', telegramId: chatId, text: clean.slice(0, 2400) }),
+      body: JSON.stringify({ action: 'tts', telegramId: userId ?? chatId, text: clean.slice(0, 2400) }),
     }).then((x) => x.json().catch(() => null)).catch(() => null);
     const b64 = String(r?.data?.audioBase64 ?? '');
     if (!r?.ok || !b64) {
@@ -146,18 +146,32 @@ async function sendVoiceText(chatId: number, text: string, replyTo?: number): Pr
   } catch { return false; }
 }
 
-/** tg-ai funksiyasini chaqirish */
-async function ai(action: 'chat' | 'summary', payload: Record<string, unknown>): Promise<string | null> {
+type AiResponse = { ok: boolean; data?: any; error?: string; status?: number };
+/** tg-ai funksiyasini to'liq javob bilan chaqirish — model, xato va xarajat saqlanadi. */
+async function aiRequest(action: string, payload: Record<string, unknown>): Promise<AiResponse> {
   try {
     const r = await fetch(`${FN}/tg-ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify({ ...payload, action }),
+      signal: AbortSignal.timeout(600000),
     });
     const j: any = await r.json().catch(() => null);
-    if (!j?.ok) return null;
-    return action === 'chat' ? String(j.data?.answer ?? '') : String(j.data?.summary ?? '');
-  } catch { return null; }
+    return {
+      ok: !!j?.ok, data: j?.data, status: r.status,
+      error: String(j?.error ?? (j ? `HTTP ${r.status}` : 'tg-ai javob bermadi')),
+    };
+  } catch (e) {
+    return { ok: false, status: 0, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+/** Eski handlerlar uchun qisqa matn qaytaruvchi wrapper. */
+async function ai(action: 'chat' | 'summary' | 'ask', payload: Record<string, unknown>): Promise<string | null> {
+  const r = await aiRequest(action, payload);
+  if (!r.ok) return null;
+  if (action === 'summary') return String(r.data?.summary ?? '') || null;
+  return String(r.data?.answer ?? '') || null;
 }
 
 /** diagramma chizish: AI tuzilma beradi → biz PNG chizamiz → sendPhoto */
@@ -746,7 +760,11 @@ async function genTestViaAI(topic: string, count: number): Promise<{ body: strin
     const r = await fetch(`${FN}/tg-ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT },
-      body: JSON.stringify({ action: 'chat', telegramId: 0, name: 'test-tuzuvchi', text: sys }),
+      body: JSON.stringify({
+        action: 'ask', telegramId: 0, name: 'test-tuzuvchi',
+        text: 'Yuqoridagi ko‘rsatma bo‘yicha faqat test JSONini qaytar.',
+        system: sys, noHistory: true, maxTokens: 1800,
+      }),
     });
     const j: any = await r.json().catch(() => null);
     const ans = j?.ok ? String(j?.data?.answer ?? '') : '';
@@ -834,12 +852,13 @@ function runSec(r: any, n: number): number {
   return v > 0 ? v : 40;
 }
 /** fonda ishga tushirish — webhook javobi darhol qaytadi */
-function bg(p: Promise<unknown>): void {
+function bg(p: Promise<unknown> | (() => Promise<unknown>)): void {
   try {
+    const task = Promise.resolve(typeof p === 'function' ? p() : p);
     const er: any = (globalThis as any).EdgeRuntime;
-    if (er && typeof er.waitUntil === 'function') { er.waitUntil(p); return; }
-  } catch { /* jim */ }
-  p.catch(() => { /* jim */ });
+    if (er && typeof er.waitUntil === 'function') { er.waitUntil(task); return; }
+    task.catch(() => { /* jim */ });
+  } catch { /* fon ishining xatosi webhook'ga ta'sir qilmasin */ }
 }
 /** navbatdagi runni atomik «egallash» (ikki yurituvchi bir savolni yubormasin) */
 async function claimRun(id: string, nowIso: string, legacy = false): Promise<any | null> {
@@ -1076,6 +1095,30 @@ async function reportStoppedRun(chatId: number, run: { id: string; question_ids?
     await sendScore(chatId, 0, true);
   }
   return true;
+}
+
+/**
+ * Faol testni atomik ravishda to'xtatadi. Har qanday guruh a'zosi /toxtat
+ * buyrug'ini bera oladi; byId faqat audit uchun saqlanadi.
+ * Status 'stopped' bo'lsa, /davom bilan qayta faollashtiriladi.
+ */
+async function stopQuizRuns(chatId: number, byId = 0): Promise<any | null> {
+  try {
+    const { data: active } = await sb.from('quiz_runs')
+      .select('id,chat_id,question_ids,sent_count,total,lesson_no,reported')
+      .eq('chat_id', chatId).eq('status', 'active')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!active) return null;
+    const { data: stopped } = await sb.from('quiz_runs').update({
+      status: 'stopped', stopped_at: new Date().toISOString(), stopped_by: byId || null,
+      next_at: null, heartbeat_at: new Date().toISOString(),
+    }).eq('id', (active as any).id).eq('status', 'active')
+      .select('id,chat_id,question_ids,sent_count,total,lesson_no,reported');
+    return (stopped ?? [])[0] ?? null;
+  } catch (e) {
+    logEvt(chatId, 'quiz_stop_error', String(e), false);
+    return null;
+  }
 }
 
 /** /toxtat buyrug'i: to'xtatadi + natijani darhol chiqaradi */
@@ -3115,7 +3158,6 @@ async function answerMedia(msg: any, chatId: number, prof: any, staff = false): 
       allow_sending_without_reply: true,
       disable_web_page_preview: true,
     });
-    if (ans) await sendVoiceText(chatId, ans, msg.message_id);
     logEvt(chatId, 'vision', cap ? cut(cap, 80) : 'rasm', !!ans);
     return true;
   }
@@ -3143,7 +3185,6 @@ async function answerMedia(msg: any, chatId: number, prof: any, staff = false): 
       reply_to_message_id: msg.message_id, allow_sending_without_reply: true,
       disable_web_page_preview: true,
     });
-    if (ans) await sendVoiceText(chatId, ans, msg.message_id);
     logEvt(chatId, 'voice_qa', cut(said, 90), !!ans);
     return true;
   }
@@ -3156,15 +3197,17 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
   if (!photo && !doc) return false;
 
   const caption: string = String(msg.caption ?? '');
+  const isAiTopup = /\/tolov|ai\s+(?:balans|to['‘’ʻ]?lov)|balans\s+to['‘’ʻ]?lov|ai-topup/i.test(caption);
   const amount = Number((caption.match(/(\d[\d\s.]{2,})/)?.[1] ?? '').replace(/\D/g, '') || 0);
   const name = [who?.first_name, who?.last_name].filter(Boolean).join(' ') || msg.from?.first_name || 'O‘quvchi';
+  const telegramId = Number(who?.telegram_id ?? msg.from?.id ?? 0);
 
   const head =
     `🧾 <b>To‘lov cheki</b>\n` +
-    `👤 ${name}\n` +
-    (msg.from?.username ? `🔗 @${msg.from.username}\n` : '') +
+    `👤 ${esc(name)}\n` +
+    (msg.from?.username ? `🔗 @${esc(msg.from.username)}\n` : '') +
     (amount ? `💰 ${fmtSom(amount)} so‘m\n` : '') +
-    (caption ? `📝 ${caption.slice(0, 300)}\n` : '') +
+    (caption ? `📝 ${esc(caption.slice(0, 300))}\n` : '') +
     `🕒 ${new Date().toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' })}`;
 
   const staff = await staffIds();
@@ -3181,8 +3224,9 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
   }));
   logEvt(chatId, 'receipt', `${name} · ${amount}`, true);
 
+  let receiptError = '';
   try {
-    if (who?.id) {
+    if (who?.id || telegramId || isAiTopup) {
       let receiptPath: string | null = null;
       const fileId = photo?.file_id ?? doc?.file_id;
       if (fileId) {
@@ -3193,7 +3237,7 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
           if (bin.ok) {
             const bytes = new Uint8Array(await bin.arrayBuffer());
             const ext = filePath.split('.').pop() || 'jpg';
-            const path = `receipts/${who.id}/${Date.now()}.${ext}`;
+            const path = `receipts/${who?.id ?? telegramId}/${Date.now()}.${ext}`;
             const up = await sb.storage.from('receipts').upload(path, bytes, {
               contentType: ext === 'png' ? 'image/png' : 'image/jpeg', upsert: true,
             });
@@ -3201,16 +3245,37 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
           }
         }
       }
-      await sb.from('payments').insert({
-        student_id: who.id, amount_uzs: amount || 0, method: 'telegram',
-        receipt_url: receiptPath, status: 'pending', period_days: 30,
-      });
+      if (isAiTopup) {
+        if (!telegramId) {
+          receiptError = 'Telegram ID topilmadi; AI to‘lov so‘rovi saqlanmadi.';
+        } else {
+          const r = await aiRequest('topup_receipt', {
+            telegramId, amount_uzs: amount, receipt_url: receiptPath, note: caption.slice(0, 500),
+          });
+          if (!r.ok) receiptError = r.error ?? 'AI to‘lov so‘rovi saqlanmadi';
+        }
+      } else if (who?.id) {
+        // Telegram cheki qo‘lda ko‘rib chiqiladi; live CHECK 'manual' ni qo‘llab-quvvatlaydi.
+        const { error } = await sb.from('payments').insert({
+          student_id: who.id, amount_uzs: amount || 0, method: 'manual',
+          receipt_url: receiptPath, status: 'pending', period_days: 30,
+        });
+        if (error) receiptError = error.message;
+      } else {
+        receiptError = 'Foydalanuvchi profili topilmadi; obuna cheki baza saqlanmadi.';
+      }
+    } else {
+      receiptError = 'Foydalanuvchi identifikatori topilmadi; obuna cheki baza saqlanmadi.';
     }
-  } catch { /* baza yozilmasa ham rasm ustozga bordi */ }
+  } catch (e) { receiptError = String((e as Error)?.message ?? e); }
 
   await api('sendMessage', {
     chat_id: chatId,
-    text: '✅ <b>Chekingiz ustozga yuborildi!</b>\n\nTekshirilgach obuna yangilanadi. Holatni ilovadagi «To‘lov» bo‘limida ko‘rishingiz mumkin.',
+    text: receiptError
+      ? `⚠️ Chek ustozga yuborildi, lekin baza saqlanmadi: ${cut(receiptError, 180)}`
+      : isAiTopup
+        ? '✅ <b>AI balans cheki ustozga yuborildi!</b>\n\nAdmin tasdiqlagach, balans va kuchli model ruxsati ochiladi.'
+        : '✅ <b>Chekingiz ustozga yuborildi!</b>\n\nTekshirilgach obuna yangilanadi. Holatni ilovadagi «To‘lov» bo‘limida ko‘rishingiz mumkin.',
     parse_mode: 'HTML', reply_markup: kb(chatId),
   });
   return true;
@@ -3222,7 +3287,7 @@ async function handleReceipt(msg: any, chatId: number, who: any) {
    ga tushadi. Ustoz ilovadagi «Topshiriqlar» bo'limida ko'rib qabul/redo qiladi. */
 const SUBMISSION_RE = /(topshiriq|vazifa|uyga\s*ish|homework|mashq\s*topshir)/i;
 
-async function captureSubmission(msg: any, chatId: number, prof: any): Promise<boolean> {
+async function captureSubmission(msg: any, chatId: number, prof: any, confirm = true): Promise<boolean> {
   if (!prof || chatId <= 0) return false;
   const cap = String(msg.caption ?? msg.text ?? '').trim();
   if (!SUBMISSION_RE.test(cap)) return false;
@@ -3290,14 +3355,16 @@ async function captureSubmission(msg: any, chatId: number, prof: any): Promise<b
     return true;
   }
   logEvt(chatId, 'submission', `${kind}${lesson ? ` · ${lesson.title}` : ''}`);
-  await api('sendMessage', {
-    chat_id: chatId,
-    text:
-      `✅ <b>Topshiriq qabul qilindi</b>${lesson ? ` · ${cut(String(lesson.title), 60)}` : ''}\n\n` +
-      'Ustoz tekshirib, qabul qiladi yoki qayta ishlashga yuboradi — javob shu chatga keladi.\n' +
-      '<i>Yana yuborish uchun ovoz/rasm izohiga «topshiriq» deb yozing.</i>',
-    parse_mode: 'HTML',
-  });
+  if (confirm) {
+    await api('sendMessage', {
+      chat_id: chatId,
+      text:
+        `✅ <b>Topshiriq qabul qilindi</b>${lesson ? ` · ${cut(String(lesson.title), 60)}` : ''}\n\n` +
+        'Ustoz tekshirib, qabul qiladi yoki qayta ishlashga yuboradi — javob shu chatga keladi.\n' +
+        '<i>Yana yuborish uchun /topshiriq buyrug‘ini yozing.</i>',
+      parse_mode: 'HTML',
+    });
+  }
   return true;
 }
 
@@ -3311,7 +3378,7 @@ async function mySubmissions(chatId: number, prof: any) {
   if (!rows.length) {
     await api('sendMessage', {
       chat_id: chatId,
-      text: 'Hali topshiriq yubormagansiz.\n\nOvoz yoki rasm yuborib izohiga <code>topshiriq</code> deb yozing — ustoz tekshiradi.',
+      text: 'Hali topshiriq yubormagansiz.\n\n/topshiriq buyrug‘i bilan matn, ovoz yoki rasm yuboring — ustoz tekshiradi.',
       parse_mode: 'HTML',
     });
     return;
@@ -3387,10 +3454,18 @@ const HELP = (admin: boolean) =>
   '<b>Savol va topshiriq</b>\n' +
   '/savol — ustozga savol yozish\n' +
   '/topshiriqim — topshiriqlarim holati\n' +
-  'Ovoz/rasm yuborib izohiga <code>topshiriq</code> yozing\n\n' +
+  '/topshiriq vazifa — topshiriqni yuborib AI tekshiruvi\n' +
+  'Ovoz/rasm bilan /topshiriq yoki /vazifatekshir buyrug‘ini yozing\n\n' +
   '/yordam — tugmali menyu\n\n' +
   '<b>AI</b>\n' +
-  '/ai savol — AI dan javob\n' +
+  '/ai savol — BEPUL Google modeli (oddiy xabar)\n' +
+  '/vazifapro savol — yuqori model (ruxsat/balans)\n' +
+  '/modellar — barcha model, rasm va video ro‘yxati\n' +
+  '/model MODEL_ID | savol — aynan shu xabarda model tanlash\n' +
+  '/vazifatekshir vazifa — topshiriqni aniq tekshirib tushuntirish\n' +
+  '/ovoz matn — ElevenLabs ovozini Faqat so‘raganda chiqarish\n' +
+  '/yangi_rasm model | tavsif · /yangi_video model | tavsif\n' +
+  '/balans · /tolov summa — AI balans va karta to‘lovi\n' +
   '/tuz mavzu 5 — AI test tuzish\n\n' +
   '<b>Guruh</b>\n' +
   '/kanallar — kanallar\n' +
@@ -3410,6 +3485,11 @@ const HELP = (admin: boolean) =>
       '/ban · /unban — bloklash / ochish\n' +
       '/broadcast matn — hammani xabardor qilish\n' +
       '/settings — sozlamalar\n' +
+      '/kalit google API_KALIT · /kalit_model — AI kalit/model sozlash\n' +
+      '/default_model · /pro_model — standart modeller\n' +
+      '/tolovlar · /tasdiq ID · /rad ID — AI to‘lovi\n' +
+      '/ruxsat TELEGRAM_ID · /ber TELEGRAM_ID SUMMA — AI ruxsati/balans\n' +
+      '/karta karta-ma’lumotlari — AI to‘lov kartasi\n' +
       '/live [nom] — jonli efir · /live tugat\n' +
       '/elon nom | matn — e’lon\n' +
       '/yangila — YouTube darslari va 15 testlik bankni sinxronlash\n' +
@@ -4072,6 +4152,441 @@ async function listAudio(chatId: number, arg: string) {
   });
 }
 
+/* ---------------- AI buyruqlari: model, balans, rasm/video, vazifani tekshirish ---------------- */
+async function botText(chatId: number, text: string, replyTo?: number): Promise<any> {
+  return api('sendMessage', {
+    chat_id: chatId, text: cut(plainText(text), 3800),
+    ...(replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {}),
+  });
+}
+
+function listedModel(models: any[], query: string): any | null {
+  const q = String(query ?? '').trim().toLowerCase().replace(/^@/, '');
+  if (!q) return null;
+  const n = Number(q);
+  if (Number.isInteger(n) && n > 0 && models[n - 1]) return models[n - 1];
+  const exact = models.find((m: any) => String(m.id).toLowerCase() === q || String(m.model).toLowerCase() === q);
+  if (exact) return exact;
+  const partial = models.filter((m: any) => String(m.id).toLowerCase().includes(q) || String(m.label).toLowerCase().includes(q));
+  return partial.length === 1 ? partial[0] : null;
+}
+
+/** `/model gpt-5 | savol`, `/vazifapro model=gpt-5 | savol` kabi yozilishlarni ajratadi. */
+function parseModelArg(raw: string, models: any[], requireModel = false): { model: string; text: string } {
+  let s = String(raw ?? '').trim();
+  let model = '';
+  const pipe = s.indexOf('|');
+  if (pipe >= 0) {
+    const left = s.slice(0, pipe).trim().replace(/^model=/i, '');
+    model = left;
+    s = s.slice(pipe + 1).trim();
+  } else {
+    const m = s.match(/^model=([^\s|]+)\s*([\s\S]*)$/i);
+    if (m) {
+      model = m[1];
+      s = m[2].trim();
+    } else {
+      const first = s.split(/\s+/)[0] ?? '';
+      const hit = listedModel(models, first);
+      if (hit && requireModel) {
+        model = String(hit.id);
+        s = s.slice(first.length).trim();
+      }
+    }
+  }
+  return { model, text: s.trim() };
+}
+
+async function modelList(userId: number): Promise<any[]> {
+  const r = await aiRequest('models', { telegramId: userId || 0 });
+  return r.ok && Array.isArray(r.data?.models) ? r.data.models : [];
+}
+
+async function sendModelList(chatId: number, rest: string, userId: number, replyTo?: number) {
+  const models = await modelList(userId);
+  if (!models.length) {
+    await botText(chatId, '⚠️ Model ro‘yxati olinmadi. Birozdan keyin /modellar ni qayta yozing.', replyTo);
+    return;
+  }
+  const page = Math.max(1, Number(rest) || 1);
+  const per = 8;
+  const pages = Math.max(1, Math.ceil(models.length / per));
+  const p = Math.min(page, pages);
+  const rows = models.slice((p - 1) * per, p * per).map((m: any, i: number) => {
+    const n = (p - 1) * per + i + 1;
+    const caps = (m.caps ?? []).map((c: string) => c === 'image' ? 'rasm' : c === 'video' ? 'video' : 'chat').join('+');
+    return `${n}. ${m.label ?? m.id}\n   id: ${m.id} · ${m.tier === 'pro' ? 'pullik' : 'bepul'} · ${caps}${m.price ? ` · ${fmtSom(Number(m.price))} so‘m` : ''}`;
+  });
+  await botText(chatId,
+    `🤖 <b>AI modellari</b> (${p}/${pages})\n\n${rows.join('\n')}\n\n` +
+    'Aniq bir xabarda tanlash: <code>/model MODEL_ID | savol</code>\n' +
+    'Yuqori model: <code>/vazifapro savol</code>\n' +
+    'Rasm/video: <code>/yangi_rasm model | tavsif</code> · <code>/yangi_video model | tavsif</code>\n' +
+    (p < pages ? `Yana: /modellar ${p + 1}` : 'Barcha modeller ko‘rsatildi.'),
+    replyTo,
+  );
+  // Telegram HTML parse xatolaridan himoya: above text is intentionally plain if needed.
+}
+
+async function sendAiAnswer(chatId: number, r: AiResponse, replyTo?: number): Promise<boolean> {
+  if (!r.ok) {
+    await botText(chatId, `⚠️ ${r.error || 'AI javob bera olmadi'}`, replyTo);
+    return false;
+  }
+  const answer = String(r.data?.answer ?? '').trim();
+  if (!answer) {
+    await botText(chatId, '⚠️ Model bo‘sh javob qaytardi. Qayta urinib ko‘ring.', replyTo);
+    return false;
+  }
+  const model = r.data?.model ? `\n\n<i>Model: ${esc(String(r.data.model))}</i>` : '';
+  const cost = Number(r.data?.cost_uzs ?? 0) > 0 ? ` · ${fmtSom(Number(r.data.cost_uzs))} so‘m` : '';
+  await api('sendMessage', {
+    chat_id: chatId, text: cut(esc(answer) + model + cost, 3800), parse_mode: 'HTML',
+    ...(replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {}),
+    disable_web_page_preview: true,
+  });
+  return true;
+}
+
+async function sendGeneratedMedia(chatId: number, data: any, kind: 'image' | 'video', prompt: string, replyTo?: number): Promise<boolean> {
+  const caption = `🤖 ${data?.model ?? (kind === 'image' ? 'rasm modeli' : 'video modeli')}\n${cut(prompt, 280)}`;
+  const method = kind === 'image' ? 'sendPhoto' : 'sendVideo';
+  const field = kind === 'image' ? 'photo' : 'video';
+  try {
+    if (data?.url) {
+      const r = await api(method, { chat_id: chatId, [field]: data.url, caption, ...(replyTo ? { reply_to_message_id: replyTo } : {}) });
+      if (r?.ok) return true;
+    }
+    if (data?.b64) {
+      const clean = String(data.b64).replace(/^data:[^,]+,/, '');
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      fd.append(field, new Blob([bytes], { type: data.mime || (kind === 'image' ? 'image/png' : 'video/mp4') }), kind === 'image' ? 'ai.png' : 'ai.mp4');
+      fd.append('caption', cut(caption, 900));
+      if (replyTo) { fd.append('reply_to_message_id', String(replyTo)); fd.append('allow_sending_without_reply', 'true'); }
+      const r: any = await fetch(`https://api.telegram.org/bot${BOT}/${method}`, { method: 'POST', body: fd })
+        .then((x) => x.json()).catch(() => null);
+      return !!r?.ok;
+    }
+  } catch { /* pastda umumiy xato xabarini ko'rsatamiz */ }
+  await botText(chatId, '⚠️ Tayyor fayl Telegramga yuborilmadi. Model javobini tekshiring yoki boshqa modelni tanlang.', replyTo);
+  return false;
+}
+
+async function runGeneratedCommand(chatId: number, userId: number, kind: 'image' | 'video', parsed: { model: string; text: string }, replyTo?: number): Promise<boolean> {
+  if (!parsed.text) {
+    await botText(chatId, kind === 'image'
+      ? '📷 Misol: /yangi_rasm nano-banana | o‘zbek alifbosi bilan kolorli rasm'
+      : '🎬 Misol: /yangi_video veo-3-fast | arab alifbosini o‘qiyotgan o‘quvchi', replyTo);
+    return true;
+  }
+  const r = await aiRequest(kind, {
+    telegramId: userId, text: parsed.text,
+    ...(parsed.model ? { model: parsed.model } : {}),
+  });
+  if (!r.ok) {
+    await botText(chatId, `⚠️ ${r.error || 'Media yaratilmadi'}`, replyTo);
+    return true;
+  }
+  await sendGeneratedMedia(chatId, r.data, kind, parsed.text, replyTo);
+  return true;
+}
+
+async function runCheckCommand(msg: any, chatId: number, userId: number, rest: string, replyTo?: number): Promise<boolean> {
+  const models = await modelList(userId);
+  const parsed = parseModelArg(rest, models, true);
+  const replied = msg.reply_to_message;
+  let source = parsed.text;
+  if (!source && replied) source = String(replied.text ?? replied.caption ?? '').trim();
+
+  let mediaMsg: any = msg;
+  const hasPhoto = (m: any) => !!(Array.isArray(m?.photo) && m.photo.length) || (m?.document && /image\//.test(String(m.document.mime_type ?? '')));
+  const hasVoice = (m: any) => !!(m?.voice || m?.video_note);
+  if (!hasPhoto(mediaMsg) && !hasVoice(mediaMsg) && replied && (hasPhoto(replied) || hasVoice(replied))) mediaMsg = replied;
+  const photo = Array.isArray(mediaMsg?.photo) && mediaMsg.photo.length ? mediaMsg.photo[mediaMsg.photo.length - 1] : null;
+  const imageDoc = mediaMsg?.document && /image\//.test(String(mediaMsg.document.mime_type ?? '')) ? mediaMsg.document : null;
+  const voice = mediaMsg?.voice ?? mediaMsg?.video_note ?? null;
+  let imageB64 = '';
+  let mime = 'image/jpeg';
+  if (photo || imageDoc) {
+    const img = await imageBase64(String((photo ?? imageDoc)?.file_id ?? ''));
+    if (!img) {
+      await botText(chatId, '⚠️ Rasmni o‘qib bo‘lmadi. Kichikroq rasm yuboring yoki matn yozing.', replyTo);
+      return true;
+    }
+    imageB64 = img.b64;
+    mime = img.mime;
+  }
+  if (voice) {
+    const said = await sttFromTelegram(String(voice.file_id ?? ''));
+    if (!said) {
+      await botText(chatId, '⚠️ Ovozli vazifani eshita olmadim. Matn ko‘rinishida yuboring.', replyTo);
+      return true;
+    }
+    source = source ? `${source}\n\n${said}` : said;
+  }
+  if (!source && !imageB64) {
+    await botText(chatId,
+      '✅ Vazifani tekshirish uchun matni yozing yoki rasm yuboring.\n' +
+      'Misol: <code>/vazifatekshir 3-darsda quyidagi ishni bajardim: …</code>\n' +
+      'Model tanlash: <code>/vazifatekshir gemini-pro | vazifa</code>', replyTo);
+    return true;
+  }
+  const r = await aiRequest('check', {
+    telegramId: userId, text: source, ...(imageB64 ? { imageBase64: imageB64, mime } : {}),
+    ...(parsed.model ? { model: parsed.model } : {}),
+  });
+  await sendAiAnswer(chatId, r, replyTo);
+  return true;
+}
+
+async function resolveAiTarget(rest: string): Promise<number> {
+  const q = String(rest ?? '').trim().replace(/^@/, '');
+  if (/^\d+$/.test(q)) return Number(q);
+  if (!q) return 0;
+  const { data } = await sb.from('profiles').select('telegram_id').ilike('username', `%${q}%`).limit(1).maybeSingle();
+  return Number(data?.telegram_id ?? 0);
+}
+
+/** AI bilan bog‘liq buyruqlarni bitta joyga jamladi; boshqa buyruqlar false qaytadi. */
+async function handleAiCommand(cmd: string, rest: string, msg: any, chatId: number, fromId: number, prof: any): Promise<boolean> {
+  const commands = new Set([
+    '/ai', '/vazifapro', '/modellar', '/model', '/vazifatekshir', '/tekshir', '/topshiriq',
+    '/kalit', '/kalit_model', '/default_model', '/pro_model', '/balans', '/karta',
+    '/tolov', '/tolovlar', '/tasdiq', '/rad', '/ruxsat', '/ber', '/ovoz',
+    '/yangi_rasm', '/rasm_yarat', '/suniy_rasm', '/yangi_video', '/video_yarat', '/suniy_video',
+  ]);
+  if (!commands.has(cmd)) return false;
+  const userId = fromId || (chatId > 0 ? chatId : 0);
+  const replyTo = msg.message_id;
+  const admin = String(prof?.role ?? '') === 'admin';
+  const needAdmin = async () => {
+    if (admin) return true;
+    await botText(chatId, '⛔ Bu buyruq faqat platforma egasi (admin) uchun.', replyTo);
+    return false;
+  };
+
+  if (cmd === '/modellar') { await sendModelList(chatId, rest, userId, replyTo); return true; }
+
+  if (cmd === '/ai' || cmd === '/vazifapro' || cmd === '/model') {
+    const models = await modelList(userId);
+    const parsed = parseModelArg(rest, models, cmd === '/model');
+    let question = parsed.text;
+    if (!question && msg.reply_to_message) question = String(msg.reply_to_message.text ?? msg.reply_to_message.caption ?? '').trim();
+    let imageB64 = '';
+    let imageMime = 'image/jpeg';
+    const mediaMsg = msg.reply_to_message && !msg.photo && !msg.document ? msg.reply_to_message : msg;
+    const mediaPhoto = Array.isArray(mediaMsg?.photo) && mediaMsg.photo.length ? mediaMsg.photo[mediaMsg.photo.length - 1] : null;
+    const mediaDoc = mediaMsg?.document && /image\//.test(String(mediaMsg.document.mime_type ?? '')) ? mediaMsg.document : null;
+    if (mediaPhoto || mediaDoc) {
+      const img = await imageBase64(String((mediaPhoto ?? mediaDoc)?.file_id ?? ''));
+      if (img) { imageB64 = img.b64; imageMime = img.mime; }
+    }
+    const mediaVoice = mediaMsg?.voice ?? mediaMsg?.video_note ?? null;
+    if (!question && mediaVoice) question = await sttFromTelegram(String(mediaVoice.file_id ?? ''));
+    if (!question && !imageB64) {
+      await botText(chatId, cmd === '/model'
+        ? 'Model va savol kerak: /model MODEL_ID | savol\n/Model ro‘yxati: /modellar'
+        : cmd === '/vazifapro'
+          ? 'Yuqori model uchun savol yozing: /vazifapro savol\nModel tanlash: /vazifapro model=MODEL_ID | savol'
+          : 'Savol yozing: /ai savol\nOddiy /ai doim bepul modelni ishlatadi.', replyTo);
+      return true;
+    }
+    if (cmd === '/model') {
+      if (!parsed.model) {
+        await botText(chatId, 'Model va savol kerak: /model MODEL_ID | savol\n/Model ro‘yxati: /modellar', replyTo);
+        return true;
+      }
+      const selected = listedModel(models, parsed.model);
+      if (!selected) {
+        await botText(chatId, `Model topilmadi: ${parsed.model}. /modellar ro‘yxatidan tanlang.`, replyTo);
+        return true;
+      }
+      const caps: string[] = selected?.caps ?? [];
+      if (!caps.includes('chat') && caps.includes('image')) return await runGeneratedCommand(chatId, userId, 'image', parsed, replyTo);
+      if (!caps.includes('chat') && caps.includes('video')) return await runGeneratedCommand(chatId, userId, 'video', parsed, replyTo);
+    }
+    const r = await aiRequest('ask', {
+      telegramId: userId, text: question,
+      ...(imageB64 ? { imageBase64: imageB64, mime: imageMime } : {}),
+      ...(cmd === '/vazifapro' && !parsed.model ? { pro: true } : {}),
+      ...(parsed.model ? { model: parsed.model } : {}),
+    });
+    await sendAiAnswer(chatId, r, replyTo);
+    return true;
+  }
+
+  if (cmd === '/topshiriq') {
+    // Explicit /topshiriq: submission saved first, then AI check.
+    await captureSubmission(msg, chatId, prof, false);
+    await runCheckCommand(msg, chatId, userId, rest, replyTo);
+    return true;
+  }
+
+  if (cmd === '/vazifatekshir' || cmd === '/tekshir') {
+    await runCheckCommand(msg, chatId, userId, rest, replyTo);
+    return true;
+  }
+
+  if (['/yangi_rasm', '/rasm_yarat', '/suniy_rasm', '/yangi_video', '/video_yarat', '/suniy_video'].includes(cmd)) {
+    const kind: 'image' | 'video' = cmd.includes('video') ? 'video' : 'image';
+    const models = await modelList(userId);
+    const parsed = parseModelArg(rest, models, true);
+    if (!parsed.model) parsed.model = kind === 'image' ? 'nano-banana' : 'veo-3-fast';
+    await runGeneratedCommand(chatId, userId, kind, parsed, replyTo);
+    return true;
+  }
+
+  if (cmd === '/ovoz') {
+    let spoken = rest.trim();
+    if (!spoken && msg.reply_to_message) spoken = String(msg.reply_to_message.text ?? msg.reply_to_message.caption ?? '').trim();
+    if (!spoken) {
+      await botText(chatId, '🎙 O‘qiladigan matn yozing: /ovoz Matn\nYoki bot javobiga reply qilib /ovoz yozing.', replyTo);
+      return true;
+    }
+    const ok = await sendVoiceText(chatId, spoken, replyTo, userId);
+    if (!ok) await botText(chatId, '⚠️ ElevenLabs ovozini tayyorlay olmadi. Kalit yoki tarifni tekshiring.', replyTo);
+    return true;
+  }
+
+  if (cmd === '/balans') {
+    const r = await aiRequest('wallet', { telegramId: userId });
+    if (!r.ok) { await botText(chatId, `⚠️ ${r.error}`, replyTo); return true; }
+    const w = r.data ?? {};
+    await botText(chatId,
+      `💳 <b>AI balansingiz</b>\n\nBalans: <b>${fmtSom(Number(w.balance_uzs ?? 0))} so‘m</b>\n` +
+      `Kuchli model ruxsati: ${w.is_allowed ? '✅ ochilgan' : '⛔ admin tomonidan yopiq'}\n` +
+      `Sarflangan: ${fmtSom(Number(w.total_spent_uzs ?? 0))} so‘m\n\n` +
+      (w.card?.text ? `Karta: ${esc(String(w.card.text))}\n\n` : '') +
+      '/tolov <summa> — balans to‘ldirish so‘rovi', replyTo);
+    return true;
+  }
+
+  if (cmd === '/karta') {
+    if (admin && rest.trim()) {
+      const r = await aiRequest('settings_set', { telegramId: userId, patch: { card: { text: rest.trim().slice(0, 1000) } } });
+      await botText(chatId, r.ok ? '✅ Karta ma’lumotlari saqlandi.' : `⚠️ ${r.error}`, replyTo);
+      return true;
+    }
+    const r = await aiRequest('card_get', { telegramId: userId });
+    await botText(chatId, r.ok && r.data?.text ? `💳 Platforma kartasi:\n${r.data.text}` : '💳 Karta hali qo‘shilmagan. Admin /karta <ma’lumotlar> yozar.', replyTo);
+    return true;
+  }
+
+  if (cmd === '/tolov') {
+    const amount = Math.max(0, Math.round(Number(rest.replace(/\D/g, '') || 0)));
+    if (!amount) {
+      const c = await aiRequest('card_get', { telegramId: userId });
+      await botText(chatId,
+        `💳 Balans to‘ldirish\n\n${c.ok && c.data?.text ? `Karta: ${c.data.text}\n\n` : ''}` +
+        '1) /tolov 50000 yozing\n2) Karta ga pul o‘tkazing\n3) Chek rasmini <code>/tolov</code> izohi bilan yuboring\n\n' +
+        'Admin chekni tasdiqlagach, kuchli model ruxsati va balans ochiladi.', replyTo);
+      return true;
+    }
+    const r = await aiRequest('topup_request', { telegramId: userId, amount_uzs: amount });
+    await botText(chatId, r.ok
+      ? `✅ So‘rov yaratildi: ${fmtSom(amount)} so‘m.\n\nEndi karta chekingiz rasmini <code>/tolov</code> izohi bilan yuboring. Admin tasdiqlagach balans ochiladi.`
+      : `⚠️ ${r.error}`, replyTo);
+    return true;
+  }
+
+  if (cmd === '/kalit') {
+    if (!await needAdmin()) return true;
+    if (chatId < 0) {
+      await botText(chatId, '🔐 API kalitini guruhda yubormang. Botga shaxsiy chatda /kalit yozing.', replyTo);
+      return true;
+    }
+    if (!rest.trim()) {
+      const r = await aiRequest('settings_get', { telegramId: userId });
+      const keys = r.data?.keys ?? {};
+      await botText(chatId, `🔑 AI kalitlari (qimmatlari ko‘rinmaydi):\n${Object.entries(keys).map(([k, v]: [string, any]) => `• ${k}: ${v.set ? 'sozlangan' : 'bo‘sh'}`).join('\n')}\n\n/Kalit qo‘shish: /kalit google API_KALIT`, replyTo);
+      return true;
+    }
+    const m = rest.match(/^([a-zA-Z0-9_]+)(?:\s+|=)([\s\S]+)$/);
+    if (!m) {
+      await botText(chatId, 'Format: /kalit google API_KALIT\nProvayderlar: google, openai, anthropic, openrouter, groq, replicate, elevenlabs', replyTo);
+      return true;
+    }
+    const r = await aiRequest('settings_set', { telegramId: userId, patch: { keys: { [m[1].toLowerCase()]: m[2].trim() } } });
+    await botText(chatId, r.ok ? `✅ ${m[1]} kaliti saqlandi.` : `⚠️ ${r.error}`, replyTo);
+    return true;
+  }
+
+  if (cmd === '/kalit_model') {
+    if (!await needAdmin()) return true;
+    const p = rest.trim().split(/\s+/);
+    if (p.length < 3) {
+      await botText(chatId, 'Format: /kalit_model id-provider-model [free|pro] [chat,image,video] [narx]\nMisol: /kalit_model nano-pro google gemini-3-pro-image-preview pro image 3000', replyTo);
+      return true;
+    }
+    const current = await aiRequest('settings_get', { telegramId: userId });
+    const custom = Array.isArray(current.data?.customModels) ? current.data.customModels : [];
+    const spec = {
+      id: p[0], provider: p[1], model: p[2], tier: p[3] === 'free' ? 'free' : 'pro',
+      caps: (p[4] ?? 'chat').split(',').map((x) => x.trim()).filter(Boolean),
+      price: Math.max(0, Number(p[5] ?? (p[3] === 'free' ? 0 : 3000)) || 0),
+      label: p[0],
+    };
+    const i = custom.findIndex((m: any) => m.id === spec.id);
+    if (i >= 0) custom[i] = spec; else custom.push(spec);
+    const r = await aiRequest('settings_set', { telegramId: userId, patch: { customModels: custom } });
+    await botText(chatId, r.ok ? `✅ Model qo‘shildi: ${spec.id}` : `⚠️ ${r.error}`, replyTo);
+    return true;
+  }
+
+  if (cmd === '/default_model' || cmd === '/pro_model') {
+    if (!await needAdmin()) return true;
+    if (!rest.trim()) { await botText(chatId, 'Model id kiriting. Ro‘yxat: /modellar', replyTo); return true; }
+    const r = await aiRequest('settings_set', {
+      telegramId: userId,
+      patch: cmd === '/default_model' ? { defaultModel: rest.trim() } : { proModel: rest.trim() },
+    });
+    await botText(chatId, r.ok ? `✅ Standart model saqlandi: ${rest.trim()}` : `⚠️ ${r.error}`, replyTo);
+    return true;
+  }
+
+  if (cmd === '/tolovlar') {
+    if (!await needAdmin()) return true;
+    const r = await aiRequest('topups_list', { telegramId: userId });
+    const rows = (r.data ?? []).slice(0, 10).map((t: any) => `• ${String(t.id).slice(0, 8)} · ${t.telegram_id} · ${fmtSom(Number(t.amount_uzs))} so‘m`);
+    await botText(chatId, rows.length ? `🧾 Kutilayotgan AI to‘lovlari:\n${rows.join('\n')}\n\n/Tasdiq: /tasdiq ID [summa]\nRad: /rad ID` : 'Kutilayotgan so‘rov yo‘q.', replyTo);
+    return true;
+  }
+
+  if (cmd === '/tasdiq' || cmd === '/rad') {
+    if (!await needAdmin()) return true;
+    const p = rest.trim().split(/\s+/);
+    if (!p[0]) { await botText(chatId, 'So‘rov ID ni yozing: /tasdiq ID', replyTo); return true; }
+    const r = await aiRequest(cmd === '/tasdiq' ? 'topup_approve' : 'topup_reject', {
+      telegramId: userId, id: p[0], ...(cmd === '/tasdiq' && p[1] ? { amount_uzs: Number(p[1]) } : {}),
+    });
+    await botText(chatId, r.ok ? (cmd === '/tasdiq' ? `✅ To‘lov tasdiqlandi va balans ochildi: ${fmtSom(Number(r.data?.credited ?? 0))} so‘m` : '✅ So‘rov rad etildi.') : `⚠️ ${r.error}`, replyTo);
+    return true;
+  }
+
+  if (cmd === '/ruxsat' || cmd === '/ber') {
+    if (!await needAdmin()) return true;
+    const p = rest.trim().split(/\s+/);
+    const target = await resolveAiTarget(p[0] ?? '');
+    if (!target) { await botText(chatId, 'Foydalanuvchi Telegram ID yoki @username yozing.', replyTo); return true; }
+    if (cmd === '/ruxsat') {
+      const r = await aiRequest('whitelist_set', { telegramId: userId, target, allowed: true });
+      await botText(chatId, r.ok ? `✅ ${target} uchun kuchli model ruxsati ochildi. Har bir ishlatishda balans ham yetarli bo‘lishi kerak.` : `⚠️ ${r.error}`, replyTo);
+    } else {
+      const amount = Math.max(0, Math.round(Number(p[1] ?? 0)));
+      if (!amount) { await botText(chatId, 'Format: /ber TELEGRAM_ID SUMMA', replyTo); return true; }
+      const r = await aiRequest('balance_set', { telegramId: userId, target, amount_uzs: amount, mode: 'add' });
+      await botText(chatId, r.ok ? `✅ ${target} balansiga ${fmtSom(amount)} so‘m qo‘shildi.` : `⚠️ ${r.error}`, replyTo);
+    }
+    return true;
+  }
+
+  return false;
+}
+
 /* ---------------- asosiy handler ---------------- */
 export default async function handle(req: Request): Promise<Response> {
   const reqUrl = new URL(req.url);
@@ -4129,38 +4644,19 @@ export default async function handle(req: Request): Promise<Response> {
       const msg = await seedRuleQuestions();
       return new Response(`cron rules: ${msg}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
-    /* ── GURUH JONLANTIRUVCHI: har kuni kechqurun guruhlarga qisqa mashq ──
-       Guruhlardagi o'quvchilarni faol ushlab turadi: 3 savollik mini-test.
-       Test navbat orqali ketadi — /toxtat darhol ishlaydi. */
+    /* Bot o'zidan avtomatik promo/kunlik/test yubormaydi. */
     if (reqUrl.searchParams.get('cron') === 'guruh') {
-      const { data: grps } = await sb.from('bot_groups').select('chat_id,title,kind').eq('kind', 'group').limit(20);
-      const list = grps ?? [];
-      let started = 0;
-      for (const g of list.slice(0, 8)) {
-        const cid = Number((g as any).chat_id);
-        if (!cid) continue;
-        try {
-          const busy = await quizLocked(cid);
-          if (busy) continue;                        /* allaqachon test ketmoqda */
-          await runQuiz(cid, ['1', '3']);
-          started += 1;
-          await sleep(500);
-        } catch { /* bitta guruh xatosi boshqasini to'xtatmaydi */ }
-      }
-      return new Response(`cron guruh: ${started} guruh`, {
+      return new Response('cron disabled: explicit command/reply required', {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
     if (reqUrl.searchParams.get('cron') === 'kunlik') {
-      const slot = reqUrl.searchParams.get('slot') === 'savol' ? 'savol' : 'kunlik';
-      const res = await dailyPost(false, undefined, slot);
-      return new Response(`cron kunlik: ${res}`, {
+      return new Response('cron disabled: explicit command/reply required', {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
     }
     if (reqUrl.searchParams.get('cron') === 'promo') {
-      const res = await promoBroadcast(false);
-      return new Response(`cron promo: ${res}`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      return new Response('cron disabled: explicit command/reply required', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
     if (reqUrl.searchParams.get('cron') === 'quizbank') {
       const msg = await seedQuizBank();
@@ -4315,7 +4811,7 @@ export default async function handle(req: Request): Promise<Response> {
           else await api('sendMessage', { chat_id: mcid, text: 'Savolni shaxsiy chatda yuboring: @' + botUname() });
         }
         else if (a === 'ai') {
-          await api('sendMessage', { chat_id: mcid, text: '🤖 AI ustozga savol yozing: <code>/ai savol</code> yoki shunchaki xabar yuboring.', parse_mode: 'HTML' });
+          await api('sendMessage', { chat_id: mcid, text: '🤖 AI ustozga savol yozing: <code>/ai savol</code>. Oddiy xabarga avtomatik javob bermaymiz; bot xabariga reply ham bo‘ladi.', parse_mode: 'HTML' });
         }
         else if (a === 'kitob') {
           await api('sendMessage', {
@@ -4346,17 +4842,8 @@ export default async function handle(req: Request): Promise<Response> {
     if (['member', 'administrator'].includes(status)) {
       await rememberChat(mc.chat, mc.from?.id);
       logEvt(mc.chat.id, 'join', `${mc.chat.title ?? ''} · ${status}`);
-      /* Qo'shilgan har bir guruh/kanalga avval qiymat: bugungi mini-dars + test */
-      await sendPromo(Number(mc.chat.id));
-      await api('sendMessage', {
-        chat_id: mc.chat.id,
-        text:
-          'Bu yerda buyruqlar:\n' +
-          '<code>/dars 3</code> — video dars · <code>/test 3 5</code> — test\n' +
-          '<code>/reyting</code> — ballar · <code>/promo</code> — bugungi mini-dars\n' +
-          '<i>Oddiy xabarlarga aralashmayman — buyruq yozsangiz yoki @belgi bilan murojaat qilsangiz, javob beraman.</i>',
-        parse_mode: 'HTML',
-      });
+      /* Qo'shilganda hech qanday avtomatik xabar/promot yubormaymiz.
+        Foydalanuvchi /start, /help yoki boshqa explicit buyruq bersa ishlaydi. */
     } else if (['left', 'kicked'].includes(status)) {
       await forgetChat(mc.chat.id);
       logEvt(mc.chat.id, 'leave', status);
@@ -4387,6 +4874,10 @@ export default async function handle(req: Request): Promise<Response> {
     const ownerRole = row?.added_by ? String((await profileOf(Number(row.added_by)))?.role ?? '') : '';
     const adminOk = ownerRole === 'admin' || ownerRole === 'teacher';
     logEvt(chatId, 'channel_cmd', `${cmd} ${rest}`.trim());
+    const channelActor = await profileOf(Number(row?.added_by ?? post.from?.id ?? 0));
+    if (await handleAiCommand(cmd, rest, post, chatId, Number(channelActor?.telegram_id ?? post.from?.id ?? 0), channelActor)) {
+      return new Response('ok');
+    }
 
     if (cmd === '/toxtat' || cmd === '/to‘xtat' || cmd === '/stop') {
       await stopQuiz(chatId, Number(row?.added_by ?? 0));
@@ -4440,7 +4931,11 @@ export default async function handle(req: Request): Promise<Response> {
       return new Response('ok');
     }
     if (cmd === '/start') {
-      await sendPromo(chatId);
+      await api('sendMessage', {
+        chat_id: chatId,
+        text: 'Salom! 👋 Buyruqlarni /help bilan ko‘ring. Dars: /dars 1 · Test: /test 1',
+        parse_mode: 'HTML',
+      });
       return new Response('ok');
     }
     if (cmd === '/help') {
@@ -4472,7 +4967,8 @@ export default async function handle(req: Request): Promise<Response> {
   const chatId = Number(msg.chat.id);
   const chatType = String(msg.chat.type ?? 'private');
   const isGroup = chatType === 'group' || chatType === 'supergroup';
-  const text = String(msg.text ?? '').trim();
+  // Buyruq matnli xabar yoki media caption'da bo'lishi mumkin.
+  const text = String(msg.text ?? msg.caption ?? '').trim();
   const fromId = Number(msg.from?.id ?? 0);
   const prof = await profileOf(fromId);
   const isStaff = ['admin', 'teacher'].includes(String(prof?.role ?? ''));
@@ -4489,13 +4985,10 @@ export default async function handle(req: Request): Promise<Response> {
   }
 
   if (isGroup) await rememberChat(msg.chat, fromId);
-  /* guruhga yangi a'zolar qo'shildi — salomlashamiz va 1-darsni taklif qilamiz */
+  /* Yangi a'zolarga avtomatik salom/xabar yubormaymiz.
+     Bot faqat explicit buyruq yoki bot xabariga reply bo'lganda ishlaydi. */
   if (isGroup && Array.isArray(msg.new_chat_members) && msg.new_chat_members.length) {
-    const humans = msg.new_chat_members.filter((m: any) => !m?.is_bot);
-    if (humans.length) {
-      try { await welcomeMembers(chatId, humans); } catch { /* jim */ }
-      return new Response('ok');
-    }
+    return new Response('ok');
   }
   /* guruh xabarlarini o'qib boramiz — bot suhbat kontekstini biladi */
   if (isGroup && (text || msg.caption || msg.photo || msg.voice)) {
@@ -4508,7 +5001,25 @@ export default async function handle(req: Request): Promise<Response> {
   }
 
   try {
-    /* guruhda: faqat buyruq, @mention yoki botga reply */
+    /* BOT O'ZIDAN GAPGA ARALASHMAYDI:
+       faqat / buyruq, bot xabariga reply, yoki explicitly receipt/media command.
+       Oddiy matn, @mention, ovoz, rasm yoki dars so'rovi jim qolsa — AI chaqirilmaydi. */
+    const earlyCmd = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : '';
+    const earlyRest = earlyCmd ? text.replace(/^\/\w+(@\w+)?\s*/, '').trim() : '';
+    const earlyReply = !!msg.reply_to_message?.from?.is_bot;
+    const receiptMedia = !!((Array.isArray(msg.photo) && msg.photo.length) || msg.document) && RECEIPT_RE.test(String(msg.caption ?? text));
+    // Chek /tolov yoki /chek buyruq bilan explicit yuborilsa, guruhda ham saqlanadi.
+    if (receiptMedia && (earlyCmd === '/tolov' || earlyCmd === '/chek')) {
+      await handleReceipt(msg, chatId, prof);
+      return new Response('ok');
+    }
+    if (earlyCmd && await handleAiCommand(earlyCmd, earlyRest, msg, chatId, fromId, prof)) return new Response('ok');
+    // Guruhda faqat slash-command yoki botga reply ishlaydi. Shaxsiy
+    // chatda esa chek/topshiriq/Q&A kabi buyruqsiz workflow'lar ham saqlanadi;
+    // AI javobi pastda alohida earlyReply sharti bilan cheklanadi.
+    if (isGroup && !earlyCmd && !earlyReply) return new Response('ok');
+
+    /* guruhda: faqat buyruq yoki botga reply */
     if (isGroup) {
       const uname = await myUsername();
       const capText = String(msg.caption ?? '');
@@ -4573,7 +5084,6 @@ export default async function handle(req: Request): Promise<Response> {
           reply_to_message_id: msg.message_id,
           allow_sending_without_reply: true,
         });
-        if (answer) await sendVoiceText(chatId, answer, msg.message_id);
         logEvt(chatId, 'ai_group', cut(qtext, 60));
         return new Response('ok');
       }
@@ -4612,10 +5122,6 @@ export default async function handle(req: Request): Promise<Response> {
         if (intent === 'dars') {
           await sendLesson(chatId, qtext || String(num || 1));
           /* «ovozli tushuntirib ber» so'ralgan bo'lsa — qisqa ovozli izoh ham yuboramiz */
-          if (/ovoz|gapir|tushuntir|aytib/i.test(qtext)) {
-            const voiceAns = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: `Qisqa ovozli tushuntirish yoz (3-5 gap, o'zbekcha): ${qtext}` });
-            if (voiceAns) await sendVoiceText(chatId, voiceAns, msg.message_id);
-          }
           return new Response('ok');
         }
         if (intent === 'havola') { await sendAllLinks(chatId, num ? String(num) : ''); return new Response('ok'); }
@@ -4652,7 +5158,12 @@ export default async function handle(req: Request): Promise<Response> {
         return new Response('ok');
       }
       if (cmd === '/start') {
-        await sendPromo(chatId);
+        await api('sendMessage', {
+          chat_id: chatId,
+          text: 'Salom! 👋 Buyruqlarni /help bilan ko‘ring. Dars: /dars 1 · Test: /test 1',
+          parse_mode: 'HTML',
+        });
+        await sendMenu(chatId, isStaff, false);
         return new Response('ok');
       }
       if (cmd === '/yordam' || cmd === '/menyu' || cmd === '/nima') { await sendMenu(chatId, isStaff, false); return new Response('ok'); }
@@ -4788,7 +5299,12 @@ export default async function handle(req: Request): Promise<Response> {
         return new Response('ok');
       }
 
-      // buyruq emas → AI javob
+      // Noma'lum / buyruq AI ga tushib ketmasin; faqat botga reply AI ga boradi.
+      if (isCmd) {
+        await botText(chatId, 'Buyruqni tanimadim. /help — ro‘yxat.', msg.message_id);
+        return new Response('ok');
+      }
+      if (!repliedToBot) return new Response('ok');
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
       const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: rest || 'Salom' });
       await api('sendMessage', {
@@ -4798,7 +5314,6 @@ export default async function handle(req: Request): Promise<Response> {
         allow_sending_without_reply: true,
         disable_web_page_preview: true,
       });
-      if (answer) await sendVoiceText(chatId, answer, msg.message_id);
       return new Response('ok');
     }
 
@@ -4821,8 +5336,9 @@ export default async function handle(req: Request): Promise<Response> {
       if (await captureMedia(msg, chatId, true)) return new Response('ok');
     }
 
-    /* rasm / ovoz: avval chek emasmi — keyin multimodal javob */
-    if (msg.voice || msg.video_note) {
+    /* Rasm/ovoz AI javobi faqat bot xabariga reply bo'lganda.
+       Chek va topshiriq workflow'lari explicit so'z/command bilan saqlanadi. */
+    if ((msg.voice || msg.video_note) && earlyReply) {
       if (await answerMedia(msg, chatId, prof, isStaff)) return new Response('ok');
     }
     if (msg.photo || msg.document) {
@@ -4831,9 +5347,7 @@ export default async function handle(req: Request): Promise<Response> {
         const receipt = await handleReceipt(msg, chatId, prof);
         if (receipt) return new Response('ok');
       }
-      if (await answerMedia(msg, chatId, prof, isStaff)) return new Response('ok');
-      const receipt2 = await handleReceipt(msg, chatId, prof);
-      if (receipt2) return new Response('ok');
+      if (earlyReply && await answerMedia(msg, chatId, prof, isStaff)) return new Response('ok');
     }
 
     const cmd = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : '';
@@ -4851,7 +5365,8 @@ export default async function handle(req: Request): Promise<Response> {
           '📝 <code>/test 1 3</code> — uchta mini-test, javobni tugmadan berasiz\n' +
           '📘 <code>/promo</code> — bugungi 1 daqiqalik dars\n' +
           '🤖 <code>/ai savol</code> — AI ustozga savol\n\n' +
-          '💳 To‘lov chekini rasm qilib shu chatga yuboring — ustozga darhol boradi.\n\n' +
+          '💳 Obuna cheki: rasmni /chek izohi bilan yuboring.\n' +
+          '🤖 AI balans: /tolov summa so‘m, so‘ng chekni /tolov izohi bilan yuboring.\n\n' +
           'To‘liq ilova — pastdagi tugmada 👇',
         parse_mode: 'HTML', reply_markup: kb(chatId),
       });
@@ -5081,7 +5596,11 @@ export default async function handle(req: Request): Promise<Response> {
     /* savolga rasm kerakmi — «chiz», «diagramma», «rasm», «ko'rsat» so'zlari bo'lsa */
     const wantsDiagram = /(diagramma|chiz|rasm\s*qil|rasmga|ko['‘’ʻ]?rsat|jadval|sxema)/i.test(text || '');
 
-    if (cmd === '/ai' || text.length > 1) {
+    if (cmd && cmd !== '/ai') {
+      await botText(chatId, 'Buyruqni tanimadim. /help — ro‘yxat.', msg.message_id);
+      return new Response('ok');
+    }
+    if (cmd === '/ai' || (!cmd && earlyReply)) {
       await api('sendChatAction', { chat_id: chatId, action: 'typing' });
       const q = cmd === '/ai' ? rest : text;
       const answer = await ai('chat', { telegramId: fromId || chatId, name: msg.from?.first_name, text: q || text });
@@ -5092,7 +5611,6 @@ export default async function handle(req: Request): Promise<Response> {
         disable_web_page_preview: true,
         reply_markup: wantsDiagram ? undefined : kb(chatId),
       });
-      if (answer) await sendVoiceText(chatId, answer);
       if (wantsDiagram) {
         await api('sendChatAction', { chat_id: chatId, action: 'upload_photo' });
         const ok = await sendDiagram(chatId, q || text);
@@ -5101,11 +5619,8 @@ export default async function handle(req: Request): Promise<Response> {
       return new Response('ok');
     }
 
-    await api('sendMessage', {
-      chat_id: chatId,
-      text: 'Savolingizni yozing yoki ilovani ochish uchun tugmani bosing 👇',
-      reply_markup: kb(chatId),
-    });
+    // Noma'lum oddiy matn AI ga ham, avtomatik promo/ovozga ham tushmaydi.
+    return new Response('ok');
   } catch (e) {
     logEvt(chatId, 'error', String(e), false);
   }

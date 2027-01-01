@@ -25,7 +25,7 @@ const GEMINI_BASE = (Deno.env.get('GEMINI_NATIVE') ?? 'https://generativelanguag
 const GEMINI_MODEL = Deno.env.get('BOT2_STT_MODEL') ?? Deno.env.get('AI_MODEL') ?? 'gemini-2.5-flash';
 
 const BOT_KEY = 'tg-me';
-export const version = 'v33';
+export const version = 'v34';
 const MAX_B64 = 9_000_000; // ~6.7 MB fayl
 
 const CORS = {
@@ -37,6 +37,23 @@ const CORS = {
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+/** Ikkinchi bot ham yagona AI dvigatelini (model/kalit/balans) ishlatadi. */
+async function tgAi(action: string, payload: Record<string, unknown>): Promise<any> {
+  const r = await fetch(`${FN}/tg-ai`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-bot-key': MAIN },
+    body: JSON.stringify({ ...payload, action }),
+    signal: AbortSignal.timeout(180000),
+  });
+  const j: any = await r.json().catch(() => null);
+  if (!r.ok || !j?.ok) {
+    const e: any = new Error(String(j?.error ?? `tg-ai xatosi (${r.status})`));
+    e.status = r.status;
+    throw e;
+  }
+  return j.data;
+}
 
 function plain(s: string): string {
   return String(s ?? '')
@@ -75,14 +92,14 @@ async function sendText(chatId: number, text: string, extra: Record<string, unkn
 }
 
 /** ElevenLabs orqali AI javobini ovozli xabar qilib yuborish */
-async function sendVoiceReply(chatId: number, text: string): Promise<void> {
+async function sendVoiceReply(chatId: number, text: string, userId?: number): Promise<void> {
   try {
     const clean = plain(text).replace(/<[^>]+>/g, ' ').trim();
-    if (clean.length < 12 || !MAIN) return;
+    if (!clean || !MAIN) return;
     const r: any = await fetch(`${FN}/tg-ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-bot-key': MAIN },
-      body: JSON.stringify({ action: 'tts', telegramId: chatId, text: clean.slice(0, 2400) }),
+      body: JSON.stringify({ action: 'tts', telegramId: userId ?? chatId, text: clean.slice(0, 2400) }),
       signal: AbortSignal.timeout(60000),
     }).then((x) => x.json().catch(() => null)).catch(() => null);
     const b64 = String(r?.data?.audioBase64 ?? '');
@@ -203,7 +220,7 @@ const SYSTEM = Deno.env.get('BOT2_AI_SYSTEM') ??
   'Arab tili: alifbo, tajvid, Madina kitobi, sarf, nahv, lug‘at — misol bilan tushuntir. ' +
   'Platforma bo‘limlari: Darslar, Testlar, Jonli dars, So‘z o‘yinlari, Chat, Natijalar, Moliya. ' +
   'Bilmagan narsani to‘qima — «ustozga so‘rang» de. 1500 belgidan oshmasin. ' +
-  'OVOZ: sen ovozli xabarlarni eshitasan va javobing ovozli xabar ko‘rinishida ham yuboriladi. «Ovozli xabar yubora olmayman», «faqat matnli yordamchiman» DEMA. Bajarmagan amalni (e’lon/xabar yuborish) «yuborildi/qilindi» deb yozma. ' +
+  'OVOZ: sen ovozli xabarlarni eshitasan, lekin ovozli javob Faqat /ovoz buyrug‘ida yuboriladi — avtomatik ovoz yubormaysan. Bajarmagan amalni (e’lon/xabar yuborish) «yuborildi/qilindi» deb yozma. ' +
   'Diniy ibora, duo-tabrik va diniy mavzularga kirishma — faqat dunyoviy til o‘rgatish. ' +
   'Rasmda matn, mashq yoki jadval bo‘lsa — uni o‘qib, kerak bo‘lsa yechib ber.';
 
@@ -290,7 +307,11 @@ async function completeMultimodal(messages: ApiMsg[], maxTokens = 1100, temp = 0
   throw lastErr ?? new Error('Multimodal AI sozlanmagan');
 }
 
-async function askText(key: number, text: string, name?: string): Promise<string> {
+async function askText(key: number, text: string, name?: string, telegramId = 0): Promise<string> {
+  if (telegramId) {
+    const data = await tgAi('ask', { telegramId, text, name });
+    return String(data?.answer ?? '').trim();
+  }
   const hist = await loadHistory(key);
   await saveMsg(key, 'user', text, name);
   const msgs: ApiMsg[] = [{ role: 'system', content: SYSTEM }, ...hist.map((m) => ({
@@ -303,9 +324,13 @@ async function askText(key: number, text: string, name?: string): Promise<string
 }
 
 /** Rasm bilan savol: Gemini native inline_data (asosiy), keyin OpenAI-mos */
-async function askVision(key: number, b64: string, mime: string, caption: string, name?: string): Promise<string> {
+async function askVision(key: number, b64: string, mime: string, caption: string, name?: string, telegramId = 0): Promise<string> {
   if (b64.length > MAX_B64) throw new Error('Rasm juda katta (6 MB dan oshmasin)');
   const question = caption || 'Rasmda nima bor? Qisqa tushuntir, matn yoki mashq bo‘lsa o‘qib ber.';
+  if (telegramId) {
+    const data = await tgAi('vision', { telegramId, imageBase64: b64, mime, text: question, name });
+    return String(data?.answer ?? '').trim();
+  }
   const hist = await loadHistory(key);
   await saveMsg(key, 'user', `[rasm] ${caption}`, name);
   const base: ApiMsg[] = [{ role: 'system', content: SYSTEM }, ...hist.map((m) => ({
@@ -376,14 +401,14 @@ async function transcribe(b64: string, mime: string, ext = ''): Promise<string> 
 }
 
 /** Hujjat → matn / PDF */
-async function askDocument(key: number, b64: string, mime: string, filename: string, caption: string, name?: string): Promise<string> {
+async function askDocument(key: number, b64: string, mime: string, filename: string, caption: string, name?: string, telegramId = 0): Promise<string> {
   if (b64.length > MAX_B64) throw new Error('Hujjat juda katta (6 MB dan oshmasin)');
   const question = caption || 'Hujjat mazmunini o‘zbek tilida qisqa tushuntir.';
   const isText = /^text\/|json|csv|xml/i.test(mime) || /\.(txt|md|json|csv)$/i.test(filename);
   if (isText) {
     let body = '';
     try { body = decodeURIComponent(escape(atob(b64))); } catch { body = atob(b64); }
-    return await askText(key, `📄 ${filename}\n\n${body.slice(0, 14000)}\n\n${question}`, name);
+    return await askText(key, `📄 ${filename}\n\n${body.slice(0, 14000)}\n\n${question}`, name, telegramId);
   }
   const hist = await loadHistory(key);
   await saveMsg(key, 'user', `[hujjat] ${filename} ${caption}`, name);
@@ -410,6 +435,257 @@ const kb = (isGroup: boolean) => ({
   ]],
 });
 
+async function bot2SendMedia(chatId: number, data: any, kind: 'image' | 'video'): Promise<void> {
+  const method = kind === 'image' ? 'sendPhoto' : 'sendVideo';
+  const field = kind === 'image' ? 'photo' : 'video';
+  if (data?.url) {
+    const r = await api(method, { chat_id: chatId, [field]: data.url, caption: `🤖 ${data.model ?? kind}` });
+    if (r?.ok) return;
+  }
+  if (data?.b64) {
+    const bin = atob(String(data.b64).replace(/^data:[^,]+,/, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append(field, new Blob([bytes], { type: data.mime || (kind === 'image' ? 'image/png' : 'video/mp4') }), kind === 'image' ? 'ai.png' : 'ai.mp4');
+    fd.append('caption', `🤖 ${data.model ?? kind}`);
+    const r: any = await fetch(`https://api.telegram.org/bot${BOT}/${method}`, { method: 'POST', body: fd })
+      .then((x) => x.json()).catch(() => null);
+    if (r?.ok) return;
+  }
+  await sendText(chatId, '⚠️ Tayyor media Telegramga yuborilmadi.');
+}
+
+async function bot2Receipt(msg: any, chatId: number, uid: number, caption: string): Promise<void> {
+  const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null;
+  const doc = msg.document && /image\//.test(String(msg.document.mime_type ?? '')) ? msg.document : null;
+  const fileId = String((photo ?? doc)?.file_id ?? '');
+  if (!fileId) { await sendText(chatId, 'Chek rasmini yuboring.'); return; }
+  const file = await download(fileId);
+  if (!file) throw new Error('Chek faylini yuklab bo‘lmadi');
+  const bin = atob(file.b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
+  const path = `receipts/bot2/${uid}/${Date.now()}.${ext}`;
+  const up = await fetch(`${SB_URL}/storage/v1/object/receipts/${path}`, {
+    method: 'POST',
+    headers: { ...dbHeaders(), 'Content-Type': file.mime || 'image/jpeg', 'x-upsert': 'true' },
+    body: bytes,
+  });
+  if (!up.ok) throw new Error(`Chek storage xatosi (${up.status})`);
+  const amount = Math.max(0, Math.round(Number(caption.replace(/\D/g, '') || 0)));
+  const data = await tgAi('topup_receipt', { telegramId: uid, amount_uzs: amount, receipt_url: path, note: caption });
+  // Admin/ustozlarga ham ko'rinish yuborish (agar bot ularni ochgan bo'lsa).
+  try {
+    const staff = await fetch(`${SB_URL}/rest/v1/profiles?select=telegram_id&or=(role.eq.admin,role.eq.teacher)`, { headers: dbHeaders() });
+    const rows: any[] = await staff.json().catch(() => []);
+    for (const s of rows ?? []) {
+      const sid = Number(s.telegram_id);
+      if (!sid) continue;
+      await api('sendPhoto', { chat_id: sid, photo: fileId, caption: `🧾 AI balans cheki · ${uid}\n${caption.slice(0, 250)}` });
+    }
+  } catch { /* asosiy so'rov saqlandi */ }
+  await sendText(chatId, `✅ AI balans cheki qabul qilindi${data?.id ? ` (${String(data.id).slice(0, 8)})` : ''}. Admin tasdiqlagach balans ochiladi.`);
+}
+
+function bot2ListedModel(models: any[], query: string): any | null {
+  const q = String(query ?? '').trim().toLowerCase().replace(/^@/, '');
+  if (!q) return null;
+  const n = Number(q);
+  if (Number.isInteger(n) && n > 0 && models[n - 1]) return models[n - 1];
+  const exact = models.find((m: any) => String(m.id).toLowerCase() === q || String(m.model).toLowerCase() === q);
+  if (exact) return exact;
+  const partial = models.filter((m: any) => String(m.id).toLowerCase().includes(q) || String(m.label).toLowerCase().includes(q));
+  return partial.length === 1 ? partial[0] : null;
+}
+
+function bot2ModelArg(raw: string, models: any[] = [], requireModel = false): { model: string; text: string } {
+  let s = String(raw ?? '').trim();
+  let model = '';
+  const pipe = s.indexOf('|');
+  if (pipe >= 0) {
+    model = s.slice(0, pipe).trim().replace(/^model=/i, '');
+    s = s.slice(pipe + 1).trim();
+  } else {
+    const m = s.match(/^model=([^\s|]+)\s*([\s\S]*)$/i);
+    if (m) {
+      model = m[1];
+      s = m[2].trim();
+    } else {
+      const first = s.split(/\s+/)[0] ?? '';
+      const hit = bot2ListedModel(models, first);
+      if (hit && requireModel) {
+        model = String(hit.id);
+        s = s.slice(first.length).trim();
+      }
+    }
+  }
+  return { model, text: s.trim() };
+}
+
+/** Ikkinchi botning explicit AI buyruqlari. Oddiy xabar bu funksiyaga kirmaydi. */
+async function bot2Command(msg: any, chatId: number, uid: number, text: string, caption: string): Promise<boolean> {
+  const cmd = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : '';
+  if (!cmd) return false;
+  const rest = text.replace(/^\/\w+(@\w+)?\s*/, '').trim();
+  const replied = msg.reply_to_message;
+  const replyText = String(replied?.text ?? replied?.caption ?? '').trim();
+  const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null;
+  const doc = msg.document && /image\//.test(String(msg.document.mime_type ?? '')) ? msg.document : null;
+  const voice = msg.voice ?? msg.video_note ?? null;
+  const commands = new Set([
+    '/ai', '/vazifapro', '/modellar', '/model', '/vazifatekshir', '/tekshir', '/topshiriq', '/ovoz',
+    '/balans', '/tolov', '/karta', '/yangi_rasm', '/rasm_yarat', '/yangi_video', '/video_yarat',
+    '/kalit', '/default_model', '/pro_model', '/ruxsat', '/ber', '/tolovlar', '/tasdiq', '/rad',
+  ]);
+  if (!commands.has(cmd)) return false;
+
+  if (cmd === '/tolov' && (photo || doc)) { await bot2Receipt(msg, chatId, uid, caption || text); return true; }
+  if (cmd === '/modellar') {
+    const data = await tgAi('models', { telegramId: uid });
+    const models = data?.models ?? [];
+    await sendText(chatId, models.length
+      ? `🤖 AI modellari\n\n${models.map((m: any, i: number) => `${i + 1}. ${m.label} [${m.id}] · ${m.tier === 'pro' ? 'pullik' : 'bepul'} · ${(m.caps ?? []).join('/')}`).join('\n')}\n\n/Model MODEL_ID | savol`
+      : 'Model ro‘yxati topilmadi.');
+    return true;
+  }
+  if (cmd === '/ai' || cmd === '/vazifapro' || cmd === '/model') {
+    const selected = await tgAi('models', { telegramId: uid });
+    const models = selected?.models ?? [];
+    const parsed = bot2ModelArg(rest, models, cmd === '/model');
+    const chosen = bot2ListedModel(models, parsed.model);
+    if (cmd === '/model' && !parsed.model) {
+      await sendText(chatId, 'Model va savol kerak: /model MODEL_ID | savol');
+      return true;
+    }
+    if (parsed.model && !chosen) {
+      await sendText(chatId, `Model topilmadi: ${parsed.model}. /modellar ro‘yxatidan tanlang.`);
+      return true;
+    }
+    let question = parsed.text || replyText;
+    let imageB64 = '';
+    let mime = 'image/jpeg';
+    if (photo || doc) {
+      const file = await download(String((photo ?? doc).file_id));
+      if (file) { imageB64 = file.b64; mime = file.mime || 'image/jpeg'; }
+    }
+    if (!question && voice) {
+      const file = await download(String(voice.file_id));
+      if (file) question = await transcribe(file.b64, String(voice.mime_type ?? ''), file.name);
+    }
+    if (!question && !imageB64) { await sendText(chatId, 'Savol yozing: /ai savol · Yuqori model: /vazifapro savol'); return true; }
+    if (cmd === '/model' && chosen && !chosen.caps?.includes('chat') && chosen.caps?.includes('image')) {
+      const data = await tgAi('image', { telegramId: uid, text: question, model: parsed.model });
+      await bot2SendMedia(chatId, data, 'image'); return true;
+    }
+    if (cmd === '/model' && chosen && !chosen.caps?.includes('chat') && chosen.caps?.includes('video')) {
+      const data = await tgAi('video', { telegramId: uid, text: question, model: parsed.model });
+      await bot2SendMedia(chatId, data, 'video'); return true;
+    }
+    const data = await tgAi('ask', {
+      telegramId: uid, text: question, name: msg.from?.first_name,
+      ...(imageB64 ? { imageBase64: imageB64, mime } : {}),
+      ...(cmd === '/vazifapro' && !parsed.model ? { pro: true } : {}),
+      ...(parsed.model ? { model: parsed.model } : {}),
+    });
+    await sendText(chatId, String(data?.answer ?? 'Javob bo‘sh'));
+    return true;
+  }
+  if (cmd === '/topshiriq' || cmd === '/vazifatekshir' || cmd === '/tekshir') {
+    const selected = await tgAi('models', { telegramId: uid });
+    const parsed = bot2ModelArg(rest, selected?.models ?? [], false);
+    if (parsed.model && !bot2ListedModel(selected?.models ?? [], parsed.model)) {
+      await sendText(chatId, `Model topilmadi: ${parsed.model}. /modellar ro‘yxatidan tanlang.`);
+      return true;
+    }
+    let source = parsed.text || replyText;
+    let imageB64 = '';
+    let mime = 'image/jpeg';
+    if (photo || doc) {
+      const file = await download(String((photo ?? doc).file_id));
+      if (file) { imageB64 = file.b64; mime = file.mime || 'image/jpeg'; }
+    }
+    if (!source && voice) {
+      const file = await download(String(voice.file_id));
+      if (file) source = await transcribe(file.b64, String(voice.mime_type ?? ''), file.name);
+    }
+    if (!source && !imageB64) { await sendText(chatId, 'Tekshirish uchun vazifa matni yoki rasm yuboring.'); return true; }
+    const data = await tgAi('check', {
+      telegramId: uid, text: source, ...(imageB64 ? { imageBase64: imageB64, mime } : {}),
+      ...(parsed.model ? { model: parsed.model } : {}),
+    });
+    await sendText(chatId, String(data?.answer ?? 'Tekshiruv javobi bo‘sh'));
+    return true;
+  }
+  if (cmd === '/ovoz') {
+    const spoken = rest || replyText;
+    if (!spoken) { await sendText(chatId, 'O‘qiladigan matn yozing: /ovoz Matn'); return true; }
+    await sendVoiceReply(chatId, spoken, uid);
+    return true;
+  }
+  if (cmd === '/balans' || cmd === '/karta' || cmd === '/tolov' || cmd === '/tolovlar' || cmd === '/tasdiq' || cmd === '/rad' || cmd === '/ruxsat' || cmd === '/ber') {
+    if (cmd === '/balans') {
+      const data = await tgAi('wallet', { telegramId: uid });
+      await sendText(chatId, `💳 Balans: ${Number(data?.balance_uzs ?? 0).toLocaleString('uz-UZ')} so‘m\nRuxsat: ${data?.is_allowed ? 'ochilgan' : 'yopiq'}`);
+    } else if (cmd === '/karta') {
+      if (rest) await tgAi('settings_set', { telegramId: uid, patch: { card: { text: rest } } });
+      const data = await tgAi('card_get', { telegramId: uid });
+      await sendText(chatId, data?.text ? `💳 Karta: ${data.text}` : 'Karta hali qo‘shilmagan.');
+    } else if (cmd === '/tolov') {
+      const amount = Math.max(0, Math.round(Number(rest.replace(/\D/g, '') || 0)));
+      if (!amount) { await sendText(chatId, 'Format: /tolov 50000. So‘ng chekni /tolov izohi bilan yuboring.'); return true; }
+      await tgAi('topup_request', { telegramId: uid, amount_uzs: amount });
+      await sendText(chatId, `✅ ${amount} so‘mlik so‘rov yaratildi. Chek rasmini /tolov izohi bilan yuboring.`);
+    } else if (cmd === '/tolovlar') {
+      const data = await tgAi('topups_list', { telegramId: uid });
+      await sendText(chatId, `Kutilayotgan so‘rovlar: ${(data ?? []).length}`);
+    } else if (cmd === '/tasdiq' || cmd === '/rad') {
+      const id = rest.split(/\s+/)[0] ?? '';
+      const data = await tgAi(cmd === '/tasdiq' ? 'topup_approve' : 'topup_reject', { telegramId: uid, id });
+      await sendText(chatId, cmd === '/tasdiq' ? `✅ Tasdiqlandi: ${data?.credited ?? 0} so‘m` : '✅ Rad etildi.');
+    } else if (cmd === '/ruxsat') {
+      const target = Number(rest.split(/\s+/)[0] ?? 0);
+      const data = await tgAi('whitelist_set', { telegramId: uid, target, allowed: true });
+      await sendText(chatId, `✅ ${data?.telegram_id ?? target} uchun ruxsati ochildi.`);
+    } else {
+      const [targetRaw, amountRaw] = rest.split(/\s+/);
+      const data = await tgAi('balance_set', { telegramId: uid, target: Number(targetRaw ?? 0), amount_uzs: Number(amountRaw ?? 0), mode: 'add' });
+      await sendText(chatId, `✅ Balans: ${data?.balance_uzs ?? 0} so‘m`);
+    }
+    return true;
+  }
+  if (cmd === '/kalit' || cmd === '/default_model' || cmd === '/pro_model') {
+    if (cmd === '/kalit') {
+      if (chatId < 0) { await sendText(chatId, '🔐 API kalitini guruhda yubormang. Shaxsiy chatda /kalit yozing.'); return true; }
+      const m = rest.match(/^([a-zA-Z0-9_]+)(?:\s+|=)([\s\S]+)$/);
+      if (!m) { await sendText(chatId, 'Format: /kalit google API_KALIT'); return true; }
+      await tgAi('settings_set', { telegramId: uid, patch: { keys: { [m[1].toLowerCase()]: m[2].trim() } } });
+      await sendText(chatId, `✅ ${m[1]} kaliti saqlandi.`);
+    } else {
+      await tgAi('settings_set', { telegramId: uid, patch: cmd === '/default_model' ? { defaultModel: rest } : { proModel: rest } });
+      await sendText(chatId, '✅ Standart model saqlandi.');
+    }
+    return true;
+  }
+  if (cmd === '/yangi_rasm' || cmd === '/rasm_yarat' || cmd === '/yangi_video' || cmd === '/video_yarat') {
+    const kind: 'image' | 'video' = cmd.includes('video') ? 'video' : 'image';
+    const selected = await tgAi('models', { telegramId: uid });
+    const parsed = bot2ModelArg(rest, selected?.models ?? [], true);
+    if (parsed.model && !bot2ListedModel(selected?.models ?? [], parsed.model)) {
+      await sendText(chatId, `Model topilmadi: ${parsed.model}. /modellar ro‘yxatidan tanlang.`);
+      return true;
+    }
+    if (!parsed.model) parsed.model = kind === 'image' ? 'nano-banana' : 'veo-3-fast';
+    if (!parsed.text) { await sendText(chatId, kind === 'image' ? 'Misol: /yangi_rasm nano-banana | tavsif' : 'Misol: /yangi_video veo-3-fast | tavsif'); return true; }
+    const data = await tgAi(kind, { telegramId: uid, text: parsed.text, model: parsed.model });
+    await bot2SendMedia(chatId, data, kind);
+    return true;
+  }
+  return false;
+}
+
 async function handleMessage(msg: any) {
   const chatId = Number(msg?.chat?.id ?? 0);
   if (!chatId || msg.from?.is_bot) return;
@@ -418,19 +694,23 @@ async function handleMessage(msg: any) {
   const key = isGroup ? -20_000_000_000 - Math.abs(chatId) : -10_000_000_000 - uid;
   const name = String(msg.from?.first_name ?? 'Aziz');
   const replyMarkup = kb(isGroup);
-  const text = String(msg.text ?? '').trim();
+  const text = String(msg.text ?? msg.caption ?? '').trim();
   const caption = String(msg.caption ?? '').trim();
+  const isCommand = text.startsWith('/');
+  const repliedToBot = !!msg.reply_to_message?.from?.is_bot;
+  // Ikkinchi bot ham o'zidan gapga aralashmaydi: faqat buyruq yoki botga reply.
+  if (!isCommand && !repliedToBot) return;
 
   if (/^\/start/.test(text)) {
     await sendText(chatId,
-      `Assalomu alaykum, ${name}! 👋\nMen matn, rasm, ovoz va hujjatlarni tushunaman, ovozli ham javob beraman.\n\n` +
-      '• Savol yozing yoki ovoz yuboring\n• Rasm/hujjat yuborib tushuntirish so‘rang\n• «🧹 Tozalash» — xotirani tozalaydi',
+      `Salom, ${name}! 👋\nMatn, rasm, ovoz va hujjatlarni tushunaman. Ovozli javob Faqat /ovoz buyrug‘ida.\n\n` +
+      '• /ai savol — bepul AI\n• /vazifapro savol — yuqori model\n• /modellar — model ro‘yxati\n• Bot xabariga reply ham bo‘ladi',
       { reply_markup: replyMarkup });
     return;
   }
   if (/^\/(yordam|help)/.test(text)) {
     await sendText(chatId,
-      'Matn · rasm · ovoz · PDF/TXT yuboring — javob beraman.\nBuyruqlar: /start · /yordam · /reset · /status',
+      'Faqat / buyruq yoki bot xabariga reply bo‘lganda javob beraman.\n/ai · /vazifapro · /modellar · /model · /vazifatekshir · /ovoz · /balans · /tolov',
       { reply_markup: replyMarkup });
     return;
   }
@@ -441,8 +721,21 @@ async function handleMessage(msg: any) {
   }
   if (/^\/status/.test(text)) {
     await sendText(chatId,
-      `Bot: faol · Matn AI: ${AI_KEY ? 'FreeModel' : 'Gemini'} · Ovoz: ElevenLabs · Rasm/Ovoz tahlili: Gemini`,
+      'Bot: faol · Oddiy AI: bepul Google modeli · Kuchli model: ruxsat/balans · Ovoz: ElevenLabs (faqat /ovoz)',
       { reply_markup: replyMarkup });
+    return;
+  }
+
+  try {
+    if (await bot2Command(msg, chatId, uid, text, caption)) return;
+  } catch (e) {
+    await sendText(chatId, `⚠️ ${(e as Error)?.message ?? 'Buyruq bajarilmadi'}`);
+    return;
+  }
+
+  // Noma'lum / buyruq AI suhbati emas: unga AI javobini yubormaymiz.
+  if (isCommand) {
+    await sendText(chatId, 'Buyruqni tanimadim. /yordam — ro‘yxat.');
     return;
   }
 
@@ -461,21 +754,21 @@ async function handleMessage(msg: any) {
       if (!file) throw new Error('Ovoz faylini topib bo‘lmadi');
       const said = await transcribe(file.b64, String(voice.mime_type ?? ''), file.name);
       prefix = `🎙 ${cut(said, 220)}\n\n`;
-      answer = await askText(key, said, name);
+      answer = await askText(key, said, name, uid);
     } else if (image?.file_id) {
       const file = await download(String(image.file_id));
       if (!file) throw new Error('Rasm faylini topib bo‘lmadi');
       answer = await askVision(key, file.b64,
         String(image.mime_type ?? (photo ? 'image/jpeg' : 'image/webp')).split(';')[0],
-        caption, name);
+        caption, name, uid);
     } else if (msg.document?.file_id) {
       const file = await download(String(msg.document.file_id));
       if (!file) throw new Error('Hujjat faylini topib bo‘lmadi');
       answer = await askDocument(key, file.b64,
         String(msg.document.mime_type ?? 'application/octet-stream').split(';')[0],
-        String(msg.document.file_name ?? file.name), caption, name);
+        String(msg.document.file_name ?? file.name), caption, name, uid);
     } else if (caption || text) {
-      answer = await askText(key, (caption || text).slice(0, 8000), name);
+      answer = await askText(key, (caption || text).slice(0, 8000), name, uid);
     } else if (msg.video) {
       answer = 'Video xabarni hozircha tahlil qilmayman. Undan olingan rasm yoki ovozni yuboring — albatta o‘qib beraman.';
     } else {
@@ -484,7 +777,6 @@ async function handleMessage(msg: any) {
 
     if (!answer) answer = 'Javob shakllanmadi — savolni boshqacha yozib ko‘ring.';
     await sendText(chatId, prefix + answer, { reply_markup: replyMarkup });
-    await sendVoiceReply(chatId, answer);
     await logEvent(chatId, 'bot2_ai', 'ok', true);
   } catch (e) {
     const msgErr = (e as Error)?.message ?? 'Noma’lum xato';
@@ -510,6 +802,13 @@ async function boot() {
       { command: 'yordam', description: 'Nimalar qila olaman' },
       { command: 'reset', description: 'Xotirani tozalash' },
       { command: 'status', description: 'Holat' },
+      { command: 'ai', description: 'Bepul AI savol' },
+      { command: 'vazifapro', description: 'Yuqori AI modeli' },
+      { command: 'modellar', description: 'AI modellari' },
+      { command: 'vazifatekshir', description: 'Vazifani tekshirish' },
+      { command: 'ovoz', description: 'ElevenLabs ovozi (faqat so‘rovda)' },
+      { command: 'balans', description: 'AI balans' },
+      { command: 'tolov', description: 'AI balans to‘lovi' },
     ] }),
   ]);
 }
@@ -520,7 +819,7 @@ export default async function handle(req: Request): Promise<Response> {
 
   if (req.method === 'GET') {
     if (url.searchParams.has('boot')) await boot();
-    return json({ ok: true, bot: Boolean(BOT), ai: Boolean(AI_KEY), gemini: Boolean(GEMINI_KEY), model: AI_MODEL, version: 'v32-multimodal-voice' });
+    return json({ ok: true, bot: Boolean(BOT), ai: Boolean(AI_KEY), gemini: Boolean(GEMINI_KEY), model: AI_MODEL, version });
   }
 
   if (HOOK_SECRET && (req.headers.get('x-telegram-bot-api-secret-token') ?? '') !== HOOK_SECRET) {
@@ -543,7 +842,7 @@ export default async function handle(req: Request): Promise<Response> {
         await sendText(chatId, '🧹 Suhbat xotirasi tozalandi.', { reply_markup: kb(isGroup) });
       } else if (data === 'help') {
         await sendText(chatId,
-          'Matn · rasm · ovoz · PDF/TXT yuboring — javob beraman.\nBuyruqlar: /start · /yordam · /reset · /status',
+          'Faqat / buyruq yoki bot xabariga reply bo‘lganda javob beraman.\n/ai · /vazifapro · /modellar · /model · /vazifatekshir · /ovoz · /balans · /tolov',
           { reply_markup: kb(isGroup) });
       }
     }
