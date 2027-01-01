@@ -4241,7 +4241,7 @@ export default async function handle(req: Request): Promise<Response> {
         const aiRes = await ai('chat', { telegramId: 0, name: 'diagram', text: ask });
         const m = String(aiRes ?? '').match(/digraph[\s\S]*\{[\s\S]*\}/i);
         const dot = m ? m[0].slice(0, 3000) : '';
-        lines.push(`dot_ai:${dot ? `bor(${dot.length}b)` : 'YOQ'}`);
+        lines.push(`dot_ai:${dot ? `bor(${dot.length}b)` : 'YOQ'} raw=${cut(String(aiRes ?? 'null').replace(/\n/g, '⏎'), 420)}`);
         if (dot) {
           const qr = await fetch(`https://quickchart.io/graphviz?format=png&w=900&h=640&graph=${encodeURIComponent(dot)}`);
           const qb = new Uint8Array(await qr.arrayBuffer());
